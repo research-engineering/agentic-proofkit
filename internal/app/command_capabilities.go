@@ -11,7 +11,7 @@ var contractEnvelopeCommands = commandNamesMatching(func(descriptor commandDescr
 })
 
 func agentEnvelopeCommandList() string {
-	return strings.Join(agentEnvelopeCommands, ", ")
+	return envelopeCommandRoutes(agentEnvelopeCommands)
 }
 
 func isAgentEnvelopeCommand(command string) bool {
@@ -24,5 +24,13 @@ func isAgentEnvelopeCommand(command string) bool {
 }
 
 func contractEnvelopeCommandList() string {
-	return strings.Join(contractEnvelopeCommands, ", ")
+	return envelopeCommandRoutes(contractEnvelopeCommands)
+}
+
+func envelopeCommandRoutes(commands []string) string {
+	routes := make([]string, len(commands))
+	for i, command := range commands {
+		routes[i] = commandRouteText(commandDescriptorByName[command].routeTokens)
+	}
+	return strings.Join(routes, ", ")
 }

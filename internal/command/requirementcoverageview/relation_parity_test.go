@@ -125,8 +125,9 @@ func TestCoverageRelationFullOutputParity(t *testing.T) {
 	// The same eight inputs retain the JSON, exit and human observations
 	// independently captured from main 3d760a1, except the unsupported selector
 	// absence sentence removed from baseline 5459a33. Full-output hashes also
-	// bind the admitted HTML changes: styles, display controls, table wrapping
-	// a textual report-state badge, hierarchy navigation and filter value sets.
+	// bind the admitted HTML changes: styles, display controls, table wrapping,
+	// a textual report-state badge, hierarchy navigation, filter value sets
+	// and the record ID column shared by the table header and body.
 	// HTML representation updates must retain protectedWants.
 	protectedWants := map[string]string{
 		"sparse":         "41ece738e6c5deb55588190878ff0ac7055ea61f2e09f9beede556908fb696ad",
@@ -139,14 +140,14 @@ func TestCoverageRelationFullOutputParity(t *testing.T) {
 		"compact":        "c0a6930a61e5068f698064da83b26b5eb38fef0c985fc00729527cad8649e7da",
 	}
 	frameWants := map[string]string{
-		"sparse":         "8d7eb48bff901ae02ab71148223e4fa8ad2c89367bd2284e6b846b9241cc861f",
-		"dense":          "92de20e9455f119e94590d78339af458448ffeac1aef9c9d8c5d9bf5c8246202",
-		"no-match":       "05acfc194a84f84fdee65d83fd040e48258d04ab7919954cba7f5a8fcf6f7ef3",
-		"missing":        "f7a1d0e44c8de29259154662930ea457bca1fdae4983fd30f2a0a6b0e3cff9cf",
-		"failed":         "9d877950800287bb2106905fad839a6b0854ca51cee9890facb66c48427f4778",
-		"mixed-negative": "068745bdb5a5b3f225df66360c0e80f03c822aa755a898f2dd080788f4c4e3c3",
-		"owner-scope":    "ebdd5437d0c232e52b31a663e4719352dcfb4b168c0d2c0f49d7532ea747be05",
-		"compact":        "caaa62d48fff5f267268d1848dabecc7312443e0c0bf3e2b503923ee839b7f86",
+		"sparse":         "03b429324a983737dd6fb110339283aa59efe28a435d28e5f37e1c3d9a8c573e",
+		"dense":          "1b449f89b017dd8e8b6b27cd6486f1ed90f5d1d76166b3e8267ca3c075a7ce02",
+		"no-match":       "8607ab0e238c05cbe3aededaf934131a41ed410a06ca232f8bddec7553d68614",
+		"missing":        "62e7de2fc5d06bb0846741dd1809fac990eba228ccb78e1d22b7c1dba4e665a1",
+		"failed":         "bade4e8e76177b64a3081377d3b8c80667cef10476475a2bea334c169b95275e",
+		"mixed-negative": "119adc8f4a828f871fbe598a3e30cb1d1879216c8d4396f92c0f81353100fb8e",
+		"owner-scope":    "32c847cd5c4ff67516e1a45cecb351c7f2064ffad8739402b9e18d796e8ce167",
+		"compact":        "67abdeec7901307ec86f0fb4e276d06cc9adb4e47a03e3f950fd3d0df91959d1",
 	}
 	for _, name := range []string{"sparse", "dense", "no-match", "missing", "failed", "mixed-negative", "owner-scope", "compact"} {
 		t.Run(name, func(t *testing.T) {

@@ -177,7 +177,11 @@ func TestIntegrationCapabilityIdentityScope(t *testing.T) {
 		t.Fatal("unconsumed metadata altered integration capabilities")
 	}
 	for _, command := range agentintegration.ConsumedCommands() {
-		for _, operand := range []string{"route", "flags", "contract"} {
+		operands := []string{"route", "flags", "contract"}
+		if len(commandDescriptorByName[command].flagPresenceRequirements) > 0 {
+			operands = append(operands, "flag requirements")
+		}
+		for _, operand := range operands {
 			descriptors := maps.Clone(commandDescriptorByName)
 			descriptor := descriptors[command].clone()
 			metadata := maps.Clone(generatedCommandContractMetadataByName)
@@ -186,6 +190,8 @@ func TestIntegrationCapabilityIdentityScope(t *testing.T) {
 				descriptor.routeTokens = []string{"new", "route"}
 			case "flags":
 				descriptor.requiredFlags = append(descriptor.requiredFlags, "--new-flag")
+			case "flag requirements":
+				descriptor.flagPresenceRequirements = nil
 			case "contract":
 				changed := metadata[command]
 				changed.OutputContractSHA256 = digest.SHA256TextRef("changed consumed record")

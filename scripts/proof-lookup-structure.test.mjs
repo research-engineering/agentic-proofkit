@@ -340,6 +340,16 @@ const declaredStreamDeltas = Object.freeze([Object.freeze({
     end: focusListener,
     predecessor: searchListener + previousHierarchyLinks,
   }),
+}), Object.freeze({
+  id: 'UI-TABLE-RECORD-ID',
+  reason: 'Show IDs controls the record column header and its cell in each single-row proof table.',
+  rows: Object.freeze(['compact-html', 'maliciousCompact-html', 'structured-html']),
+  replacements: Object.freeze([
+    Object.freeze({inside: true, from: 'html[data-show-ids=false] .proofkit-id{display:none}',
+      to: 'html[data-show-ids=false] :is(.proofkit-id,[data-proofkit-record-id]){display:none}'}),
+    Object.freeze({inside: false, from: '<thead>\n<tr>\n<th scope="col">', to: '<thead>\n<tr>\n<th scope="col" data-proofkit-record-id>'}),
+    Object.freeze({inside: false, from: '">\n<td>', to: '">\n<td data-proofkit-record-id>'}),
+  ]),
 })]);
 const count = (text, needle) => text.split(needle).length - 1;
 // tableBreaks mirrors browserdoc's table cell break opportunities: in the text
@@ -492,21 +502,25 @@ test('lookup contracts conserve73actual predecessor process and rendered streams
 });
 
 test('the declared stream deltas are exact, positioned and limited to their rows', () => {
-  const [kernel, tokens, accessibility, redesign, hierarchy, arrays, compact, structured, history] = declaredStreamDeltas;
-  assert.deepEqual(declaredStreamDeltas.map(delta => delta.id), ['KERNEL-02', 'UI-DESIGN-01', 'UI-DESIGN-01-ACCESSIBILITY', 'UI-DESIGN-01-REDESIGN', 'UI-DESIGN-01-NAVIGATION', 'UI-FILTER-ARRAYS', 'UI-FILTER-COMPACT', 'UI-FILTER-STRUCTURED', 'UI-HIERARCHY-HISTORY']);
+  const [kernel, tokens, accessibility, redesign, hierarchy, arrays, compact, structured, history, recordID] = declaredStreamDeltas;
+  assert.deepEqual(declaredStreamDeltas.map(delta => delta.id), ['KERNEL-02', 'UI-DESIGN-01', 'UI-DESIGN-01-ACCESSIBILITY', 'UI-DESIGN-01-REDESIGN', 'UI-DESIGN-01-NAVIGATION', 'UI-FILTER-ARRAYS', 'UI-FILTER-COMPACT', 'UI-FILTER-STRUCTURED', 'UI-HIERARCHY-HISTORY', 'UI-TABLE-RECORD-ID']);
   const rows = baseline.observations.filter(row => row.format === 'html');
-  for (const delta of [kernel, tokens, accessibility, redesign, hierarchy, arrays, history]) assert.deepEqual(rows.map(row => row.name), [...delta.rows]);
+  for (const delta of [kernel, tokens, accessibility, redesign, hierarchy, arrays, history, recordID]) assert.deepEqual(rows.map(row => row.name), [...delta.rows]);
   assert.deepEqual([...compact.rows], ['compact-html', 'maliciousCompact-html']);
   assert.deepEqual([...structured.rows], ['structured-html']);
   const row = rows[0];
-  const withHistory = assertCLITransport(spawnWithInputFile(binary, row.argv, {input: row.input, encoding: 'utf8', timeout: 10000,
+  const withRecordID = assertCLITransport(spawnWithInputFile(binary, row.argv, {input: row.input, encoding: 'utf8', timeout: 10000,
     maxBuffer: 2 << 20}), row.name).stdout;
-  assert.ok(conservesPredecessor(row, withHistory), 'current stdout must carry every declared delta');
-  const beforeHistory = declaredStreamDeltas.slice(0, -1);
+  assert.ok(conservesPredecessor(row, withRecordID), 'current stdout must carry every declared delta');
+  const beforeRecordID = declaredStreamDeltas.slice(0, -1);
+  assert.equal(conservesPredecessor(row, withRecordID, beforeRecordID), false, 'the record column must be declared');
+  const withHistory = invertDelta(recordID, withRecordID);
+  assert.ok(withHistory !== null && conservesPredecessor(row, withHistory, beforeRecordID), 'the record column restores the preceding stream');
+  const beforeHistory = beforeRecordID.slice(0, -1);
   assert.equal(conservesPredecessor(row, withHistory, beforeHistory), false, 'the history protocol must be declared');
   const changedHistory = withHistory.replace('window.addEventListener("hashchange"', 'window.addEventListener("popstate"');
   assert.notEqual(changedHistory, withHistory);
-  assert.equal(conservesPredecessor(row, changedHistory), false, 'an unapproved shared script must not conserve the predecessor');
+  assert.equal(conservesPredecessor(row, changedHistory, beforeRecordID), false, 'an unapproved shared script must not conserve the predecessor');
   const withArrays = invertDelta(history, withHistory);
   assert.ok(withArrays !== null && conservesPredecessor(row, withArrays, beforeHistory), 'inversion restores the exact earlier stream');
   const earlier = [kernel, tokens, accessibility, redesign, hierarchy];
@@ -514,7 +528,18 @@ test('the declared stream deltas are exact, positioned and limited to their rows
   for (const candidate of rows) {
     const rendered = assertCLITransport(spawnWithInputFile(binary, candidate.argv, {input: candidate.input, encoding: 'utf8', timeout: 10000,
       maxBuffer: 2 << 20}), candidate.name).stdout;
-    const text = invertDelta(history, rendered);
+    for (const {from, to} of recordID.replacements) {
+      for (const mutant of [rendered.replace(to, from), rendered.replace(to, to + to)]) {
+        assert.notEqual(mutant, rendered);
+        assert.equal(conservesPredecessor(candidate, mutant), false, 'record ID replacements cannot be missing or repeated');
+      }
+    }
+    for (const tag of ['<th scope="col"', '<td']) {
+      const moved = rendered.replace(tag + '>', tag + ' data-proofkit-record-id>').replace(tag + ' data-proofkit-record-id>', tag + '>');
+      assert.notEqual(moved, rendered);
+      assert.equal(conservesPredecessor(candidate, moved), false, 'the marker cannot move to the next column');
+    }
+    const text = invertDelta(history, invertDelta(recordID, rendered));
     assert.notEqual(text, null);
     for (const delta of [arrays, candidate.name === 'structured-html' ? structured : compact]) {
       for (const replacement of delta.replacements) {

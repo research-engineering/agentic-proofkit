@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -43,15 +44,16 @@ func run() error {
 	if err := os.MkdirAll(artifactRoot, 0o755); err != nil {
 		return err
 	}
-	isGitHubActions := os.Getenv("GITHUB_ACTIONS") == "true"
-	admission := producerAdmissionFromEnvironment(isGitHubActions, os.Getenv("GITHUB_REF_PROTECTED"), os.Getenv("PROOFKIT_MERGE_SATISFYING_PRODUCER"))
 	trustInputs := ciTrustInputs()
+	isGitHubActions := trustInputs["GITHUB_ACTIONS"] == "true"
+	admission := producerAdmissionFromEnvironment(isGitHubActions, stringField(trustInputs, "GITHUB_REF_PROTECTED"), stringField(trustInputs, "PROOFKIT_MERGE_SATISFYING_PRODUCER"))
 	trustInputDigest := digestJSON(trustInputs)
 	executionRecord, err := packageartifactrecord.Read(".")
 	if err != nil {
 		return fmt.Errorf("read package artifact execution record: %w", err)
 	}
-	if err := packageartifactrecord.ValidateCurrent(".", executionRecord); err != nil {
+	snapshotRefs, err := packageartifactrecord.CurrentReceiptArtifacts(context.Background(), ".", executionRecord)
+	if err != nil {
 		return err
 	}
 
@@ -83,9 +85,9 @@ func run() error {
 		"generatedAt":            timestamp,
 		"producerAdmissionClass": admission.ProducerAdmissionClass,
 		"producerId":             admission.ProducerID,
-		"runAttempt":             nullableEnv("GITHUB_RUN_ATTEMPT"),
-		"runId":                  nullableEnv("GITHUB_RUN_ID"),
-		"runUrl":                 runURL(isGitHubActions),
+		"runAttempt":             trustInputs["GITHUB_RUN_ATTEMPT"],
+		"runId":                  trustInputs["GITHUB_RUN_ID"],
+		"runUrl":                 runURL(trustInputs),
 		"sourceRevision":         sourceRevision,
 	}
 	if err := writeJSON(filepath.Join(artifactRoot, "ci-provenance.json"), provenance); err != nil {
@@ -95,6 +97,15 @@ func run() error {
 	artifactRefs, err := packageArtifactRefs(packageJSON)
 	if err != nil {
 		return err
+	}
+	if len(artifactRefs) != len(snapshotRefs) {
+		return fmt.Errorf("package receipt inventory does not match the execution snapshot")
+	}
+	for index, ref := range snapshotRefs {
+		item := artifactRefs[index]
+		if stringField(item, "kind") != ref.Kind || stringField(item, "path") != ref.Path || stringField(item, "sha256") != ref.SHA256 {
+			return fmt.Errorf("package receipt artifact does not match the execution snapshot")
+		}
 	}
 	proofBindingDigest := digestFile("proofkit/requirement-bindings.json")
 	witnessPlanDigest := digestFile("proofkit/witness-plan.json")
@@ -130,7 +141,7 @@ func run() error {
 		"environmentClass":       packageGateEnvironmentClass,
 		"environmentDigest":      environmentDigest,
 		"evidenceRefs":           packageGateEvidenceRefs(),
-		"exitCode":               0,
+		"exitCode":               executionRecord.ExitCode,
 		"finishedAt":             executionRecord.FinishedAt,
 		"lockfileDigest":         nil,
 		"nonClaims":              aggregatePackageGateNonClaims(),
@@ -147,7 +158,7 @@ func run() error {
 		"runnerIdentity":         admission.RunnerIdentity,
 		"sourceRevision":         sourceRevision,
 		"startedAt":              executionRecord.StartedAt,
-		"status":                 "passed",
+		"status":                 executionRecord.Status,
 		"toolchainDigest":        "sha256:" + executionRecord.ToolchainDigest,
 		"witnessSelectorDigest":  digestJSON(stringsToAny(witnessSelectors)),
 		"witnessSelectors":       stringsToAny(witnessSelectors),
@@ -568,18 +579,11 @@ func digestJSON(value any) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func nullableEnv(name string) any {
-	if value := os.Getenv(name); value != "" {
-		return value
-	}
-	return nil
-}
-
-func runURL(isGitHubActions bool) any {
-	if !isGitHubActions || os.Getenv("GITHUB_SERVER_URL") == "" || os.Getenv("GITHUB_REPOSITORY") == "" || os.Getenv("GITHUB_RUN_ID") == "" {
+func runURL(inputs map[string]any) any {
+	if inputs["GITHUB_ACTIONS"] != "true" || inputs["GITHUB_SERVER_URL"] == nil || inputs["GITHUB_REPOSITORY"] == nil || inputs["GITHUB_RUN_ID"] == nil {
 		return nil
 	}
-	return fmt.Sprintf("%s/%s/actions/runs/%s", os.Getenv("GITHUB_SERVER_URL"), os.Getenv("GITHUB_REPOSITORY"), os.Getenv("GITHUB_RUN_ID"))
+	return fmt.Sprintf("%s/%s/actions/runs/%s", inputs["GITHUB_SERVER_URL"], inputs["GITHUB_REPOSITORY"], inputs["GITHUB_RUN_ID"])
 }
 
 func receiptID(isGitHubActions bool) string {

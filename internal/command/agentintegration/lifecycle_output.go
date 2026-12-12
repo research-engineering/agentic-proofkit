@@ -105,7 +105,15 @@ func (plan LifecyclePlan) Text() string {
 }
 
 func (receipt LifecycleReceipt) Text() string {
-	text := fmt.Sprintf("Integration %s: %s\nTransaction: %s\n", receipt.operation, receipt.state, receipt.expectedTransactionID)
+	text := fmt.Sprintf("Integration %s: %s\n", receipt.operation, receipt.state)
+	if receipt.state == repositorytransaction.StateRecoveryRequired {
+		text += "Expected transaction: " + receipt.expectedTransactionID + "\n"
+		if receipt.result != nil && receipt.result.TransactionID != "" {
+			text += "Pending transaction: " + receipt.result.TransactionID + "\n"
+		}
+	} else {
+		text += "Transaction: " + receipt.expectedTransactionID + "\n"
+	}
 	if receipt.failure != "" {
 		text += "Reason: " + receipt.failure + "\n"
 	}

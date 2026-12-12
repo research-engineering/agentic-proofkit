@@ -2,8 +2,10 @@ package receiptcurrentnessscope
 
 import (
 	"encoding/json"
-	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
+	"strings"
 	"testing"
+
+	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
 
 const digestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -40,6 +42,30 @@ func TestBuildUsesPathPolicyForEvidenceReferenceArrays(t *testing.T) {
 	receipt["scopeChecks"].([]any)[0].(map[string]any)["evidenceRefs"] = []any{path}
 	if _, _, err := Build(input); err != nil {
 		t.Fatalf("Build() applied prose admission to canonical evidence paths: %v", err)
+	}
+}
+
+func TestCheckIDsAreUniqueAcrossBothListsOfOneObligationReceipt(t *testing.T) {
+	input := validReceiptCurrentnessScopeInput()
+	first := input["obligationReceipts"].([]any)[0].(map[string]any)
+	other := validReceiptCurrentnessScopeInput()["obligationReceipts"].([]any)[0].(map[string]any)
+	other["obligationId"] = "proofkit.test.other"
+	input["obligationReceipts"] = []any{first, other}
+	if record, code, err := Build(input); err != nil || code != 0 || record.Summary["currentReceiptCount"] != 2 {
+		t.Fatalf("check ID reuse across obligation receipts: %v, %d, %v", err, code, record.Summary)
+	}
+	other["scopeChecks"].([]any)[0].(map[string]any)["checkId"] = other["currentnessChecks"].([]any)[0].(map[string]any)["checkId"]
+	if _, code, err := Build(input); code != 1 || err == nil || !strings.Contains(err.Error(), "check ids must be unique") {
+		t.Fatalf("cross-list duplicate: code=%d error=%v", code, err)
+	}
+	for _, list := range []string{"currentnessChecks", "scopeChecks"} {
+		input := validReceiptCurrentnessScopeInput()
+		row := input["obligationReceipts"].([]any)[0].(map[string]any)
+		checks := row[list].([]any)
+		row[list] = append(checks, checks[0])
+		if _, code, err := Build(input); code != 1 || err == nil || !strings.Contains(err.Error(), "check ids must be unique") {
+			t.Errorf("%s duplicate: code=%d error=%v", list, code, err)
+		}
 	}
 }
 

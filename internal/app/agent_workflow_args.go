@@ -12,7 +12,6 @@ type agentWorkflowArgs struct {
 	pointerPresent bool
 	format         string
 	color          string
-	colorExplicit  bool
 	agentEnvelope  bool
 }
 
@@ -51,7 +50,6 @@ func parseAgentWorkflowArgs(command string, args []string) (agentWorkflowArgs, e
 					return agentWorkflowArgs{}, fmt.Errorf("--color requires one of: auto, never")
 				}
 				options.color = value
-				options.colorExplicit = true
 			case "--format":
 				if value != "json" && value != "text" {
 					return agentWorkflowArgs{}, fmt.Errorf("--format requires one of: json, text")
@@ -73,9 +71,6 @@ func parseAgentWorkflowArgs(command string, args []string) (agentWorkflowArgs, e
 	}
 	if command == "change-workflow-plan" && options.inputPath == "" {
 		return agentWorkflowArgs{}, fmt.Errorf("%s requires --input <path|->", diagnosticRoute)
-	}
-	if options.colorExplicit && options.format != "text" {
-		return agentWorkflowArgs{}, fmt.Errorf("--color is valid only with --format text")
 	}
 	if options.agentEnvelope && options.format != "json" {
 		return agentWorkflowArgs{}, fmt.Errorf("--agent-envelope is valid only with JSON output")

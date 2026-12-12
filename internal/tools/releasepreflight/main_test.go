@@ -66,6 +66,7 @@ func TestReleaseWorkflowAdmitsCurrentPackageLicense(t *testing.T) {
 
 func TestRetainedEvidenceCommandWritesArtifactRootManifest(t *testing.T) {
 	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "release", "attempt-manifest.json"), "attempt\n")
 	writeFile(t, filepath.Join(root, "release", "github-release.json"), "release\n")
 	writeFile(t, filepath.Join(root, "attestations", "github-artifact-attestations.json"), "attestation\n")
 	if err := run([]string{"retained-evidence", "--artifact-root", root}); err != nil {
@@ -75,7 +76,7 @@ func TestRetainedEvidenceCommandWritesArtifactRootManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"attestations/github-artifact-attestations.json", "release/github-release.json"} {
+	for _, path := range []string{"attestations/github-artifact-attestations.json", "release/github-release.json", "release/attempt-manifest.json"} {
 		if !strings.Contains(string(content), "  "+path+"\n") {
 			t.Fatalf("retained evidence manifest missing %s:\n%s", path, content)
 		}
@@ -219,7 +220,7 @@ func TestReleaseWorkflowAdmitsNPMAbsenceOnlyAfterFailedView(t *testing.T) {
 		indent string
 	}{
 		{"candidate", "Build publish dry-run evidence", "/tmp/proofkit-candidate-view", "  else\n", "    "},
-		{"publish", "Publish to npm", "/tmp/proofkit-npm-view", "    continue\n  fi\n", "  "},
+		{"publish", "Publish to npm", "/tmp/proofkit-npm-view", "  else\n", "    "},
 	} {
 		t.Run(consumer.job, func(t *testing.T) {
 			var runs []string
@@ -233,7 +234,12 @@ func TestReleaseWorkflowAdmitsNPMAbsenceOnlyAfterFailedView(t *testing.T) {
 			}
 			run := runs[0]
 			capture := `if npm view "${package_name}@${package_version}" name version dist --json --registry="${REGISTRY_URL}" >` + consumer.path + ".json 2>" + consumer.path + ".err; then\n"
-			branch := consumer.prefix + consumer.indent + "go run ./internal/tools/releasepreflight npm-absent \\\n" + consumer.indent + "  --error-file " + consumer.path + ".json\n" + consumer.indent + "npm publish "
+			branch := consumer.prefix + consumer.indent + "go run ./internal/tools/releasepreflight npm-absent \\\n" + consumer.indent + "  --error-file " + consumer.path + ".json\n"
+			if consumer.job == "candidate" {
+				branch += consumer.indent + "npm publish "
+			} else {
+				branch += "    test \"$(<artifacts/original/archive-mode)\" = \"--new-archive\"\n    lineage_state=\"unpublished\"\n  fi\n  npm view \"${package_name}@latest\""
+			}
 			if !strings.HasPrefix(run, "set -euo pipefail\n") || strings.Count(run, capture) != 1 || strings.Count(run, branch) != 1 {
 				t.Fatal("absence consumer must admit failed-view stdout before publish under errexit")
 			}

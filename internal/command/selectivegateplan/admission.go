@@ -290,11 +290,7 @@ func admitCommand(raw any) (command, error) {
 	}
 	var sourcePath *string
 	if rawSource, ok := record["sourcePath"]; ok {
-		source, ok := rawSource.(string)
-		if !ok {
-			return command{}, fmt.Errorf("%s sourcePath must be a repository-relative POSIX path", id)
-		}
-		pathValue, err := admit.SafeRepoRelativePath(source, id+" sourcePath")
+		pathValue, err := admit.RepoRelativePath(rawSource, id+" sourcePath")
 		if err != nil {
 			return command{}, err
 		}
@@ -317,7 +313,7 @@ func generatedArtifactRules(raw any) ([]generatedArtifactRule, error) {
 		if err := admit.KnownKeys(record, []string{"command", "generator", "path", "sourceOfTruthPatterns"}, "generated artifact rule"); err != nil {
 			return nil, err
 		}
-		pathValue, err := safePath(record["path"], "generated artifact path")
+		pathValue, err := admit.RepoRelativePath(record["path"], "generated artifact path")
 		if err != nil {
 			return nil, err
 		}
@@ -359,7 +355,7 @@ func artifactPolicies(raw any) ([]artifactIntegrityPolicy, error) {
 		if err != nil {
 			return nil, err
 		}
-		pathPatternValue, err := safePath(record["pathPattern"], "artifact integrity pathPattern")
+		pathPatternValue, err := admit.RepoRelativePath(record["pathPattern"], "artifact integrity pathPattern")
 		if err != nil {
 			return nil, err
 		}
@@ -390,7 +386,7 @@ func witnessObligations(raw any) ([]witnessObligation, error) {
 		if err := admit.KnownKeys(record, []string{"commands", "path", "requirementIds"}, "requirement witness"); err != nil {
 			return nil, err
 		}
-		pathValue, err := safePath(record["path"], "requirement witness path")
+		pathValue, err := admit.RepoRelativePath(record["path"], "requirement witness path")
 		if err != nil {
 			return nil, err
 		}
@@ -511,7 +507,7 @@ func unknownEdgeArray(raw any) ([]unknownEdge, error) {
 		if err != nil {
 			return nil, err
 		}
-		pathValue, err := safePath(record["path"], "selective gate unknown edge "+edgeID+" path")
+		pathValue, err := admit.RepoRelativePath(record["path"], "selective gate unknown edge "+edgeID+" path")
 		if err != nil {
 			return nil, err
 		}
@@ -561,36 +557,17 @@ func sortedPrefixes(raw any) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := make([]string, 0, len(values))
-	for _, value := range values {
-		prefix, err := nonEmpty(value, "private path prefix")
-		if err != nil {
+	for _, prefix := range values {
+		dir, ok := strings.CutSuffix(prefix, "/")
+		if !ok {
+			return nil, fmt.Errorf("private path prefix must identify a repository-relative directory prefix")
+		}
+		if _, err := admit.SafeRepoRelativePath(dir, "private path prefix"); err != nil {
 			return nil, err
 		}
-		if !strings.HasSuffix(prefix, "/") {
-			return nil, fmt.Errorf("private path prefix must identify a repository-relative directory prefix: %s", prefix)
-		}
-		withoutSlash := strings.TrimSuffix(prefix, "/")
-		normalized, err := admit.SafeRepoRelativePath(withoutSlash, "private path prefix")
-		if err != nil {
-			return nil, err
-		}
-		if normalized != withoutSlash {
-			return nil, fmt.Errorf("private path prefix must not escape the repository root")
-		}
-		result = append(result, prefix)
 	}
-	sort.Strings(result)
-	result, err = unique(result, "private path prefix", true)
-	if err != nil {
-		return nil, err
-	}
-	for _, value := range result {
-		if !strings.HasSuffix(value, "/") {
-			return nil, fmt.Errorf("private path prefix must identify a repository-relative directory prefix: %s", value)
-		}
-	}
-	return result, nil
+	sort.Strings(values)
+	return unique(values, "private path prefix", true)
 }
 
 func sortedRuleIDs(raw any, context string) ([]string, error) {
@@ -680,14 +657,6 @@ func textArray(raw any, context string, allowEmpty bool) ([]string, error) {
 
 func nonEmpty(raw any, context string) (string, error) {
 	return admit.NonEmptyText(raw, context)
-}
-
-func safePath(raw any, context string) (string, error) {
-	value, err := nonEmpty(raw, context)
-	if err != nil {
-		return "", err
-	}
-	return admit.SafeRepoRelativePath(value, context)
 }
 
 func unique(values []string, context string, allowEmpty bool) ([]string, error) {

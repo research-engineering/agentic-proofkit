@@ -2,9 +2,11 @@ package migrationplan
 
 import (
 	"encoding/json"
-	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
 
 func TestSortedFollowUpCommandsRejectsShellControlTokens(t *testing.T) {
@@ -88,6 +90,33 @@ func TestMigrationNestedRecordsRejectUnknownFields(t *testing.T) {
 				t.Fatalf("nested parser error=%v, want unsupported field rejection", err)
 			}
 		})
+	}
+}
+
+func TestBuildGroupsParityBlockersByOwnerAndReasonWithoutLosingEvidence(t *testing.T) {
+	input := validMigrationPlanInput()
+	refs := []any{
+		map[string]any{"evidenceId": "e1", "sourceOwnerId": "old.owner", "targetId": "missing.a", "evidenceRef": "a.json", "nonClaim": "Caller evidence."},
+		map[string]any{"evidenceId": "e2", "sourceOwnerId": "old.owner", "targetId": "missing.b", "evidenceRef": "b.json", "nonClaim": "Caller evidence."},
+		map[string]any{"evidenceId": "e3", "sourceOwnerId": "other", "targetId": "missing.b", "evidenceRef": "c.json", "nonClaim": "Caller evidence."},
+	}
+	input["parityEvidenceRefs"] = []any{refs[1], refs[2], refs[0]}
+	plan, code, err := Build(input)
+	if err != nil || code != 1 || plan["planState"] != "blocked" {
+		t.Fatalf("expected a blocked plan, got exit=%d err=%v plan=%v", code, err, plan)
+	}
+	want := []string{
+		"proofkit.migration-plan.blocker.old.owner.parity-evidence-must-reference-a-target-proofkit-ref",
+		"proofkit.migration-plan.blocker.old.owner.retirement-candidate-requires-caller-provided-parity-evidence-for-a-declared-target",
+		"proofkit.migration-plan.blocker.other.parity-evidence-must-reference-a-source-proof-owner",
+		"proofkit.migration-plan.blocker.other.parity-evidence-must-reference-a-target-proofkit-ref",
+	}
+	var got []string
+	for _, row := range plan["blockers"].([]any) {
+		got = append(got, row.(map[string]any)["blockerId"].(string))
+	}
+	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(plan["parityEvidenceRefs"], refs) {
+		t.Fatalf("unexpected blocker IDs or evidence refs: %v, %v", got, plan["parityEvidenceRefs"])
 	}
 }
 

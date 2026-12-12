@@ -108,6 +108,32 @@ func TestJSONFieldsCaseFoldedDiagnosticsDeterministic(t *testing.T) {
 	}
 }
 
+func TestJSONFieldsCaseErrorsFollowSortedKeysAcrossObjects(t *testing.T) {
+	type metadata struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	type record struct {
+		Metadata metadata            `json:"metadata"`
+		Entries  map[string]metadata `json:"entries"`
+	}
+	for _, row := range []struct{ input, field string }{
+		{`{"metadata":{"Name":"x","Version":"1"}}`, "name"},
+		{`{"metadata":{"Version":"1","Name":"x"}}`, "name"},
+		{`{"entries":{"a":{"Version":"1"},"z":{"Name":"x"}}}`, "version"},
+		{`{"entries":{"z":{"Name":"x"},"a":{"Version":"1"}}}`, "version"},
+		{`{"metadata":{"Name":"x"},"entries":{"a":{"Version":"1"}}}`, "version"},
+	} {
+		want := `invalid JSON input: object key must use exact declared field "` + row.field + `"`
+		for range 32 {
+			_, err := DecodeTypedJSON[record](strings.NewReader(row.input), int64(len(row.input)))
+			if err == nil || err.Error() != want {
+				t.Fatalf("input %s: got %v, want %q", row.input, err, want)
+			}
+		}
+	}
+}
+
 func TestJSONFieldsPrivatePointerPromotion(t *testing.T) {
 	type record struct{ *privateJSONFields }
 	for _, key := range []string{"value", "VALUE"} {

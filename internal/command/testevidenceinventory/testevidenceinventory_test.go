@@ -487,6 +487,82 @@ func TestBuildAdmitsSameEquivalenceFalsifierSupersessionWithOwnedDeclaration(t *
 	}
 }
 
+func TestSupersessionOrdersOnThreeEquivalentFalsifiers(t *testing.T) {
+	// Enumerate all graphs, including self edges. An independent reference
+	// checks whether a linear order exists and exactly one vertex is active.
+	ids := []string{"a", "b", "c"}
+	accepted := 0
+	for mask := 0; mask < 1<<9; mask++ {
+		edge := func(i, j int) bool { return mask&(1<<(3*i+j)) != 0 }
+		group := make([]falsifierLedgerEntry, len(ids))
+		active := 0
+		for i, id := range ids {
+			group[i] = falsifierLedgerEntry{Key: "group", TestID: "test." + id, FalsifierID: id, DeclarationRef: "owner", DeclarationRefs: []string{"owner"}}
+			for j, target := range ids {
+				if edge(i, j) {
+					group[i].Supersedes = append(group[i].Supersedes, target)
+				}
+			}
+			if !edge(0, i) && !edge(1, i) && !edge(2, i) {
+				active++
+			}
+		}
+		ordered := false
+		for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+			a, b, c := order[0], order[1], order[2]
+			if !edge(a, a) && !edge(b, b) && !edge(c, c) && !edge(b, a) && !edge(c, b) && !edge(c, a) {
+				ordered = true
+				break
+			}
+		}
+		failures := classifyFalsifierSupersession(group)
+		if (len(failures) == 0) != (ordered && active == 1) {
+			t.Fatalf("graph %09b: ordered=%v active=%d failures=%v", mask, ordered, active, failures)
+		}
+		if len(failures) == 0 {
+			accepted++
+		}
+	}
+	if accepted != 15 {
+		t.Fatalf("accepted %d supersession graphs, want 15", accepted)
+	}
+}
+
+func TestInventoryRejectsSelfSupersessionWithAnIndependentActiveFalsifier(t *testing.T) {
+	input := validInventory(t).(map[string]any)
+	entries := input["entries"].([]any)
+	second := cloneMap(entries[0].(map[string]any))
+	second["testId"] = "test.second"
+	second["ownerInvariantRefs"] = []any{"owner.declaration"}
+	falsifier := cloneMap(second["falsifier"].(map[string]any))
+	falsifier["falsifierId"] = "falsifier.second"
+	falsifier["supersedes"] = []any{"falsifier.second"}
+	falsifier["supersessionDeclarationRef"] = "owner.declaration"
+	second["falsifier"] = falsifier
+	input["entries"] = append(entries, second)
+	for _, withOracle := range []bool{true, false} {
+		reason := "blocked_by_cycle"
+		if !withOracle {
+			second["oracle"] = nil
+			second["evidenceClass"] = "proof_route_candidate"
+			falsifier["supersedes"] = []any{"falsifier.inventory.semantic"}
+			reason = "missing_oracle"
+		}
+		report, exitCode, err := BuildNormalized(input)
+		if err != nil || exitCode != 1 || report["state"] != "failed" {
+			t.Fatalf("oracle=%v: normalized exit=%d, error=%v", withOracle, exitCode, err)
+		}
+		requireAgentAction(t, report, "invalid_falsifier_supersession", "failure")
+		requireDiagnosticClassifications(t, report, "failureClassifications", "failure", map[string]string{
+			"invalid_falsifier_supersession:test.second:" + reason: "invalid_falsifier_supersession",
+		})
+	}
+	falsifier["supersedes"] = []any{}
+	if _, code, err := BuildNormalized(input); err != nil || code != 0 {
+		t.Fatalf("ordinary candidate without supersession: exit=%d, error=%v", code, err)
+	}
+}
+
 func TestBuildAdmitsSupersessionIndependentOfTestIDSortOrder(t *testing.T) {
 	input := validInventory(t)
 	entries := input.(map[string]any)["entries"].([]any)

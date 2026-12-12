@@ -1,5 +1,5 @@
 import {expect} from "@playwright/test";
-import {lookupTest, pagingTest, test} from "./workspace-test-harness.mjs";
+import {coverageTest, lookupTest, pagingTest, test} from "./workspace-test-harness.mjs";
 import {openWorkspace} from "./workspace-navigation-harness.mjs";
 
 for (const status of [403, 409]) {
@@ -95,7 +95,11 @@ for (const status of [403, 409]) {
   }
 }
 
-for (const status of [403, 409]) {
+for (const [status, message] of [
+  [403, "Access to this workspace was denied."],
+  [409, "The workspace snapshot has changed."],
+  [410, "This one-shot session has already ended. No further handoff can be created."],
+]) {
   for (const refresh of [false, true]) {
     test(`handoff ${status} locks requests in the ${refresh ? "new" : "submitting"} view`, async ({baseURL, page}) => {
       const handoff = await holdFirstHandoff(page, status);
@@ -113,6 +117,14 @@ for (const status of [403, 409]) {
         await expect(page.locator("body")).toHaveAttribute("data-state", refresh ? "specifications" : "handoff-failed");
         await expect(page.locator("#handoff-preview")).toBeEmpty();
         await expect(page.locator("#handoff-packet")).toBeEmpty();
+        const reason = page.locator("#workspace-recovery p");
+        await expect(reason).toBeVisible();
+        await expect(reason).toHaveText(message);
+        if (refresh) await expect(reason).toHaveAttribute("role", "alert");
+        else await page.locator("#clear-selection").click();
+        await expect(page.locator("#handoff-status")).toHaveText("No source-bound text selected.");
+        await expect(reason).toHaveText(message);
+        await expect(page.getByRole("button", {name: "Retry", exact: true})).toHaveCount(0);
         await expect(page.getByRole("textbox", {name: "Question", exact: true})).toHaveValue("First pending question.");
         await expect(page.getByRole("button", {name: "Reload workspace", exact: true})).toHaveCount(status === 409 ? 1 : 0);
         await submit.dispatchEvent("click");
@@ -121,6 +133,83 @@ for (const status of [403, 409]) {
       } finally { handoff.release(); }
     });
   }
+}
+
+for (const first of ["denied", "stale"]) {
+  test(`a terminal denial prevents stale reload when ${first} arrives first`, async ({baseURL, page}) => {
+    const handoff = await holdFirstHandoff(page, 403);
+    const stale = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    try {
+      await startPendingHandoff(page, baseURL, handoff.started);
+      await page.route("**/api/v1/requirements", async route => {
+        started.resolve();
+        await stale.promise;
+        await route.fulfill({status: 409});
+      });
+      await page.locator('[data-view="specifications"]').click();
+      await started.promise;
+      const reload = page.getByRole("button", {name: "Reload workspace", exact: true});
+      const reason = page.locator("#workspace-recovery p");
+      if (first === "stale") {
+        stale.resolve();
+        await expect(reload).toBeVisible();
+        await expect(reason).toHaveText("The workspace snapshot has changed.");
+      }
+      handoff.release();
+      await handoff.settled();
+      await expect(reason).toHaveText("Access to this workspace was denied.");
+      stale.resolve();
+      await expect(page.locator("#workspace-content")).toHaveAttribute("aria-busy", "false");
+      await expect(reason).toHaveText("Access to this workspace was denied.");
+      await expect(reload).toHaveCount(0);
+      await expect(page.locator("#submit-question")).toBeDisabled();
+    } finally { handoff.release(); stale.resolve(); }
+  });
+}
+
+for (const state of ["pending", "locked", "resized"]) {
+  coverageTest(`closing the evidence inspector restores toolbar focus while ${state}`, async ({compactURL, page}) => {
+    const mobile = {width: 390, height: 844};
+    await page.setViewportSize(mobile);
+    const handoff = await holdFirstHandoff(page, 403);
+    try {
+      await openWorkspace(page, compactURL);
+      await page.locator('[data-view="coverage"]').click();
+      const ask = page.locator("[data-evidence-question]").first();
+      const close = page.getByRole("button", {name: "Close inspector", exact: true});
+      await ask.press("Enter");
+      await expect(page.locator("dialog:modal")).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(ask).toBeFocused();
+      await ask.press("Enter");
+      const question = page.locator("#annotation-question");
+      await question.fill("Keep this draft.");
+      await page.locator("#submit-question").click();
+      await handoff.started;
+      if (state === "locked") {
+        handoff.release();
+        await handoff.settled();
+        await expect(page.locator("#handoff-status")).toHaveText("Access to this workspace was denied.");
+      }
+      await expect(ask).toBeDisabled();
+      if (state === "resized") {
+        await page.setViewportSize({width: 1440, height: 900});
+        await expect(page.locator("dialog:modal")).toHaveCount(0);
+        await question.focus();
+        await page.setViewportSize(mobile);
+      } else if (state === "locked") await close.click();
+      else await page.keyboard.press("Escape");
+      await expect(page.locator("dialog:modal")).toHaveCount(0);
+      await expect(page.locator("#open-inspector")).toBeFocused();
+      await expect(question).toHaveValue("Keep this draft.");
+      await expect(page.locator("#submit-question")).toBeDisabled();
+      handoff.release();
+      await handoff.settled();
+      await expect(page.locator("#open-inspector")).toBeFocused();
+      expect(await handoff.count()).toBe(1);
+    } finally { handoff.release(); }
+  });
 }
 
 async function holdFirstHandoff(page, outcome) {

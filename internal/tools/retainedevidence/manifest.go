@@ -14,6 +14,7 @@ const ManifestPath = "retained-evidence-checksums.sha256"
 
 var evidencePaths = []string{
 	"attestations/github-artifact-attestations.json",
+	"release/attempt-manifest.json",
 	"release/github-release.json",
 }
 

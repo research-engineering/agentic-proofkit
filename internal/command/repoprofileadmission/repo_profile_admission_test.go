@@ -2,10 +2,55 @@ package repoprofileadmission
 
 import (
 	"encoding/json"
-	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 	"strings"
 	"testing"
+
+	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
+
+func TestFactIndexesRequireUnambiguousValues(t *testing.T) {
+	input := validRepoProfileInput()
+	profile := input["profile"].(map[string]any)
+	facts := input["facts"].(map[string]any)
+	matcher := profile["commandMatchers"].([]any)[0].(map[string]any)
+	delete(matcher, "allowedArgv")
+	matcher["kind"], matcher["allowedScripts"] = "bun_workspace_package_script", []any{"test"}
+	facts["commandEnvironmentPairs"].([]any)[0].(map[string]any)["command"] = "bun run --filter demo test"
+	facts["trackedFiles"] = append(facts["trackedFiles"].([]any), "gen.go", "other.go", "out.md")
+	artifact := func(path, generator, source string) map[string]any {
+		return map[string]any{"path": path, "generator": generator, "sourceOfTruth": []any{source}}
+	}
+	good := artifact("out.md", "gen.go", "docs/INDEX.md")
+	profile["documents"].(map[string]any)["generatedArtifacts"] = []any{good}
+	scripts := map[string]any{"packageName": "demo", "scripts": []any{"check", "test"}}
+	facts["docsPolicyGeneratedArtifacts"] = []any{good, artifact(" out.md ", "gen.go", "docs/INDEX.md")}
+	facts["packageScripts"] = []any{scripts, map[string]any{"packageName": " demo ", "scripts": []any{"test", "check"}}}
+	if report, exit, err := Build(input); err != nil || exit != 0 {
+		t.Fatalf("equivalent repeated facts: exit=%d err=%v rules=%v", exit, err, report.RuleResults)
+	}
+	for _, row := range []struct {
+		name, field, reason string
+		valid, conflict     any
+	}{
+		{"generator", "docsPolicyGeneratedArtifacts", "conflicting generated artifact", good, artifact(" out.md ", "other.go", "docs/INDEX.md")},
+		{"source", "docsPolicyGeneratedArtifacts", "conflicting generated artifact", good, artifact("out.md", "gen.go", "docs/docs-policy.yaml")},
+		{"package", "packageScripts", "conflicting script sets", scripts, map[string]any{"packageName": " demo ", "scripts": []any{"check"}}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			original := facts[row.field]
+			defer func() { facts[row.field] = original }()
+			var reason string
+			for _, records := range [][]any{{row.valid, row.conflict}, {row.conflict, row.valid}, {row.valid, row.conflict, row.valid}} {
+				facts[row.field] = records
+				_, exit, err := Build(input)
+				if exit != 1 || err == nil || !strings.Contains(err.Error(), row.reason) || reason != "" && reason != err.Error() {
+					t.Fatalf("inconsistent refusal: exit=%d err=%v", exit, err)
+				}
+				reason = err.Error()
+			}
+		})
+	}
+}
 
 func TestBuildAdmitsValidRepoProfileAndRejectsRootPackageMismatch(t *testing.T) {
 	commandcoverage.SemanticRoute(t, "proofkit.command_coverage.source_oracle.v1.027996698767714019826017834835995643014194594460281065828476658982639257237081")

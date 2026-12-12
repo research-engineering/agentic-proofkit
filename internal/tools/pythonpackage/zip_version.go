@@ -9,6 +9,10 @@ import (
 // PKWARE APPNOTE 4.4.3 requires ZIP 2.0 for a ZIP32 Deflate entry.
 const zipDeflateReaderVersion = 20
 
+// CreateRaw writes DOS fields verbatim. Year zero is 1980, month and day
+// are one-based. Midnight on January 1 is the earliest valid ZIP timestamp.
+const wheelDOSDate = 1<<5 | 1
+
 // archive/zip exposes the central version but does not verify the local one.
 // Follow the central records' offsets in the wheel writer's ZIP32 layout.
 func verifyWheelZIPVersions(content []byte, files []*zip.File) error {
@@ -52,6 +56,12 @@ func verifyWheelZIPVersions(content []byte, files []*zip.File) error {
 		if binary.LittleEndian.Uint16(content[local+4:]) != zipDeflateReaderVersion ||
 			binary.LittleEndian.Uint16(content[local+8:]) != zip.Deflate {
 			return errors.New("invalid local ZIP extraction version or compression method")
+		}
+		if binary.LittleEndian.Uint16(directory[14:]) != wheelDOSDate ||
+			binary.LittleEndian.Uint16(directory[12:]) != 0 ||
+			binary.LittleEndian.Uint16(content[local+12:]) != wheelDOSDate ||
+			binary.LittleEndian.Uint16(content[local+10:]) != 0 {
+			return errors.New("wheel ZIP timestamp must be 1980-01-01 00:00:00 in both headers")
 		}
 		// With no data descriptor, both headers carry the resolved sizes
 		// directly. The caller's bounds exclude the ZIP64 size sentinel.

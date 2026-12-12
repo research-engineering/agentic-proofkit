@@ -3,14 +3,67 @@ package agentintegration
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/repositorytransaction"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/stablejson"
 )
 
+func testLifecyclePendingReceipt(t *testing.T) {
+	root := t.TempDir()
+	doc, _ := lifecycleDocuments(t, "codex")
+	plan, err := PlanLifecycle(t.Context(), root, doc, OperationInstall)
+	if err != nil || plan.transaction == nil {
+		t.Fatalf("plan: %v", err)
+	}
+	tx := plan.transaction
+	journal := tx.JSONValue()
+	delete(journal, "transactionKind")
+	delete(journal, "nonClaims")
+	journal["journalKind"] = "proofkit.repository-write-journal"
+	encoded, err := stablejson.Marshal(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := filepath.Join(root, repositorytransaction.ControlDirectory, "active")
+	checkMkdir(t, active)
+	// First observe an empty active directory, then the same journal with
+	// both a different reviewed ID and an exact match.
+	for _, test := range []struct{ expected, pending string }{
+		{tx.TransactionID, ""},
+		{"sha256:" + strings.Repeat("c", 64), tx.TransactionID},
+		{tx.TransactionID, tx.TransactionID},
+	} {
+		if test.pending != "" {
+			if err := os.WriteFile(filepath.Join(active, "journal.json"), encoded, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		receipt, err := ApplyLifecycle(t.Context(), root, doc, OperationInstall, test.expected, tx.DesiredStateID)
+		if err != nil || receipt.ExitCode() != 1 || receipt.state != "recovery_required" {
+			t.Fatalf("pending transaction classification: %v", err)
+		}
+		value := receipt.JSONValue()
+		if value["expectedTransactionId"] != test.expected || value["transactionResult"].(map[string]any)["transactionId"] != lifecycleNullable(test.pending) {
+			t.Fatal("expected and pending transaction identities disagreed with the native result")
+		}
+		text := receipt.Text()
+		if !strings.Contains(text, "\nExpected transaction: "+test.expected+"\n") || strings.Contains(text, "Pending transaction:") != (test.pending != "") ||
+			test.pending != "" && !strings.Contains(text, "\nPending transaction: "+test.pending+"\n") {
+			t.Fatalf("pending transaction %q: %q", test.pending, text)
+		}
+	}
+	if result, err := RecoverLifecycle(t.Context(), root, tx.TransactionID, repositorytransaction.RecoveryRollback); err != nil || result.ExitCode() != 0 {
+		t.Fatalf("reported pending transaction could not be recovered: %v", err)
+	}
+}
+
 func testLifecycleTerminalResultProjection(t *testing.T) {
+	t.Run("pending transaction", testLifecyclePendingReceipt)
 	id := "sha256:" + strings.Repeat("a", 64)
 	desired := "sha256:" + strings.Repeat("b", 64)
 	for _, test := range []struct {
@@ -68,6 +121,9 @@ func testLifecycleTerminalResultProjection(t *testing.T) {
 					wantCode = 0
 				}
 				text := fmt.Sprintf("Integration %s: %s\nTransaction: %s\n", operation, want, id)
+				if want == "recovery_required" {
+					text = fmt.Sprintf("Integration %s: %s\nExpected transaction: %s\nPending transaction: %s\n", operation, want, id, id)
+				}
 				if test.failure != "" {
 					text += "Reason: " + test.failure + "\n"
 				}

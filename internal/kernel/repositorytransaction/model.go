@@ -1,6 +1,7 @@
 package repositorytransaction
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 
@@ -104,13 +105,29 @@ func (plan Plan) BeforeContent(operationIndex int) ([]byte, bool) {
 	return append([]byte(nil), plan.Operations[operationIndex].beforeContent...), true
 }
 
+// A v3 unchanged operation retains one payload, including on replay. A
+// replacement (even a mode-only change) needs both images for rollback.
+// Retained v1 and v2 journals keep their original two-image admission bound.
+func (plan Plan) operationBytes(operation Operation) int64 {
+	if plan.version == "3" && operation.Action == ActionUnchanged {
+		return operation.Before.ByteCount
+	}
+	return operation.Before.ByteCount + operation.After.ByteCount
+}
+
 func clonePlan(plan Plan) Plan {
 	clone := plan
 	clone.CreatedDirectories = append([]string(nil), plan.CreatedDirectories...)
 	clone.Operations = append([]Operation(nil), plan.Operations...)
-	for index := range clone.Operations {
-		clone.Operations[index].afterContent = append([]byte(nil), plan.Operations[index].afterContent...)
-		clone.Operations[index].beforeContent = append([]byte(nil), plan.Operations[index].beforeContent...)
+	for index, operation := range plan.Operations {
+		owned := &clone.Operations[index]
+		owned.beforeContent = bytes.Clone(operation.beforeContent)
+		// Preserve inconsistent payloads for execution admission to reject.
+		if operation.Action == ActionUnchanged && bytes.Equal(operation.beforeContent, operation.afterContent) {
+			owned.afterContent = owned.beforeContent
+		} else {
+			owned.afterContent = bytes.Clone(operation.afterContent)
+		}
 	}
 	return clone
 }

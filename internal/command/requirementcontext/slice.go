@@ -230,16 +230,15 @@ func selectNodes(tree requirementspectree.Tree, query SliceQuery) (nodeSelection
 			selected[id] = struct{}{}
 		}
 	}
-	maxDepthOmitted := 0
+	maxDepthOmitted, maxNodesOmitted := 0, 0
 	for id := range fullReachable {
-		if _, ok := depthEligible[id]; !ok {
-			maxDepthOmitted++
+		if _, included := selected[id]; included {
+			continue
 		}
-	}
-	maxNodesOmitted := 0
-	for id := range depthEligible {
-		if _, ok := selected[id]; !ok {
+		if _, eligible := depthEligible[id]; eligible {
 			maxNodesOmitted++
+		} else {
+			maxDepthOmitted++
 		}
 	}
 	sourceIDs := map[string]struct{}{}

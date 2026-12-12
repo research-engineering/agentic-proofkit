@@ -28,6 +28,10 @@ obligations, and decide merge, release, rollout, and production policy.
   node is unchanged, without executing native witnesses or approving merge.
   A reused plan ID with a changed node does not link that node's earlier
   receipts; edits to other nodes or to prose do not unlink them.
+  Each scheduler command retains its binding-declared environments.
+  Shared requirement and scenario IDs accumulate all covered commands.
+  A merge-satisfying receipt and its producer row agree on the exact
+  provenance path.
 
 ## Non-Claims
 

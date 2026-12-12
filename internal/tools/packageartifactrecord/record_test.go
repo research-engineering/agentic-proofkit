@@ -2,6 +2,8 @@ package packageartifactrecord
 
 import (
 	"bytes"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +54,61 @@ func TestValidateCurrentBindsSourceAndArtifactSnapshots(t *testing.T) {
 	if err := ValidateCurrent(root, record); err != nil {
 		t.Fatalf("ValidateCurrent() valid record error = %v", err)
 	}
+	if err := Write(root, record); err != nil {
+		t.Fatal(err)
+	}
+	admitted, err := Read(root)
+	if err != nil || ValidateCurrent(root, admitted) != nil {
+		t.Fatalf("explicit successful execution did not round-trip: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(root, RecordPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(content, &fields); err != nil {
+		t.Fatal(err)
+	}
+	checkInvalid := func(mutant map[string]any) {
+		t.Helper()
+		wire, err := json.Marshal(mutant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, root, RecordPath, string(wire))
+		if _, err := Read(root); err == nil {
+			t.Fatal("incomplete or mistyped execution record was admitted")
+		}
+	}
+	for field := range fields {
+		t.Run(field, func(t *testing.T) {
+			mutant := maps.Clone(fields)
+			delete(mutant, field)
+			checkInvalid(mutant)
+			mutant[field] = nil
+			checkInvalid(mutant)
+			mutant[field] = true
+			checkInvalid(mutant)
+		})
+	}
+	for _, invalid := range []any{"0", 0.5, json.Number("-0")} {
+		fields["exitCode"] = invalid
+		checkInvalid(fields)
+	}
+	fields["exitCode"] = 0
+	for _, field := range []string{"argv", "executionArgv"} {
+		mutant := maps.Clone(fields)
+		mutant[field] = []any{nil}
+		checkInvalid(mutant)
+	}
+	record.ExitCode = 1
+	if err := Write(root, record); err != nil {
+		t.Fatal(err)
+	}
+	if failed, err := Read(root); err != nil || failed.ExitCode != 1 || ValidateCurrent(root, failed) == nil {
+		t.Fatal("nonzero observation must remain readable but cannot prove success")
+	}
+	record.ExitCode = 0
 	legacyRecord := record
 	legacyRecord.SchemaVersion = 1
 	if err := ValidateCurrent(root, legacyRecord); err == nil {
@@ -202,16 +259,20 @@ func TestPrepareCandidateArtifactOutputsRemovesOnlyCandidateOwnedOutputs(t *test
 }
 
 func TestPrepareCandidateArtifactOutputsRejectsProviderEvidenceBeforeMutation(t *testing.T) {
-	root := t.TempDir()
-	writeFixture(t, root, "artifacts/package/package.tgz", "candidate")
-	writeFixture(t, root, "artifacts/registry/npm-registry.json", "provider")
+	for _, path := range []string{"artifacts/registry/npm-registry.json", "artifacts/release/attempt-manifest.json"} {
+		t.Run(path, func(t *testing.T) {
+			root := t.TempDir()
+			writeFixture(t, root, "artifacts/package/package.tgz", "candidate")
+			writeFixture(t, root, path, "provider")
 
-	err := PrepareCandidateArtifactOutputs(root)
-	if err == nil || !strings.Contains(err.Error(), "rejects ambient provider evidence") {
-		t.Fatalf("PrepareCandidateArtifactOutputs() error = %v", err)
-	}
-	if content, readErr := os.ReadFile(filepath.Join(root, "artifacts/package/package.tgz")); readErr != nil || string(content) != "candidate" {
-		t.Fatalf("candidate output changed before provider-evidence rejection: content=%q err=%v", content, readErr)
+			err := PrepareCandidateArtifactOutputs(root)
+			if err == nil || !strings.Contains(err.Error(), "rejects ambient provider evidence") {
+				t.Fatalf("PrepareCandidateArtifactOutputs() error = %v", err)
+			}
+			if content, readErr := os.ReadFile(filepath.Join(root, "artifacts/package/package.tgz")); readErr != nil || string(content) != "candidate" {
+				t.Fatalf("candidate output changed before provider-evidence rejection: content=%q err=%v", content, readErr)
+			}
+		})
 	}
 }
 
@@ -383,5 +444,37 @@ func writeFixture(t *testing.T, root string, relativePath string, content string
 	}
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReceiptArchivesExactlyMatchPackReports(t *testing.T) {
+	npm := []byte(`[{"filename":"candidate.tgz"}]`)
+	wheelDigest := strings.Repeat("a", 64)
+	wheelSubject := `{"filename":"candidate.whl","sha256":"` + wheelDigest + `"}`
+	wheel := []byte(`{"packages":[` + wheelSubject + `]}`)
+	refs := []ReceiptArtifact{
+		{Kind: "artifact", Path: "artifacts/package/candidate.tgz", SHA256: "sha256:" + strings.Repeat("b", 64)},
+		{Kind: "artifact", Path: "artifacts/pypi/candidate.whl", SHA256: "sha256:" + wheelDigest},
+	}
+	if !matchesPackReports(refs, npm, wheel) {
+		t.Fatal("complete report subjects rejected")
+	}
+	for _, tc := range []struct {
+		name       string
+		refs       []ReceiptArtifact
+		npm, wheel []byte
+	}{
+		{"missing tarball", refs[1:], npm, wheel},
+		{"missing wheel", refs[:1], npm, wheel},
+		{"extra wheel", append(refs, ReceiptArtifact{Kind: "artifact", Path: "artifacts/pypi/extra.whl", SHA256: "sha256:" + strings.Repeat("c", 64)}), npm, wheel},
+		{"renamed tarball", refs, []byte(`[{"filename":"renamed.tgz"}]`), wheel},
+		{"stale wheel", refs, npm, bytes.ReplaceAll(wheel, []byte(wheelDigest), []byte(strings.Repeat("f", 64)))},
+		{"duplicate wheel", refs, npm, []byte(`{"packages":[` + wheelSubject + "," + wheelSubject + `]}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if matchesPackReports(tc.refs, tc.npm, tc.wheel) {
+				t.Fatal("mismatched report subjects admitted")
+			}
+		})
 	}
 }

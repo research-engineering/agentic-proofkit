@@ -1,5 +1,6 @@
 import axeMin from "axe-core/axe.min.js";
 import {expect} from "@playwright/test";
+import {decodePNG} from "../../visual/exact-png.mjs";
 
 // The oracles of one accessibility-matrix cell. Each oracle observes the page
 // and hands its observation to a pure judgement; the negative controls feed
@@ -378,18 +379,40 @@ export async function controlContrastOracle(page) {
 export async function observeReflow(page) {
   return page.evaluate(() => {
     const root = document.documentElement;
+    // CSSOM rounds the two widths independently. For a one-pixel difference,
+    // distinguish rounding from an actual scroll range, including RTL and a
+    // viewport or region already scrolled to either end.
+    const overflow = (element) => {
+      const difference = element.scrollWidth - element.clientWidth;
+      if (difference !== 1) return difference;
+      const target = element === root ? window : element;
+      const position = () => element === root ? window.scrollX : element.scrollLeft;
+      const move = left => target.scrollTo({left, behavior: "instant"});
+      const start = position();
+      try {
+        for (const left of [1, -1, 0]) {
+          move(left);
+          if (position() !== start) return difference;
+        }
+        return 0;
+      } finally {
+        move(start);
+        if (position() !== start) throw new Error("could not restore the horizontal scroll position");
+      }
+    };
     const name = (element) => {
       const labelledBy = element.getAttribute("aria-labelledby");
       if (labelledBy) return labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim() ?? "").join(" ").trim();
       return (element.getAttribute("aria-label") ?? "").trim();
     };
-    const overflowing = [...document.querySelectorAll("body *")]
-      .filter((element) => element.clientWidth > 0 && element.scrollWidth - element.clientWidth > 1)
+    const overflowing = [...document.querySelectorAll("body, body *")]
+      .filter((element) => element.clientWidth > 0 && overflow(element) > 0)
       .map((element) => ({
         tagName: element.tagName,
         id: element.id,
         className: typeof element.className === "string" ? element.className : "",
         role: element.getAttribute("role"),
+        label: element.getAttribute("aria-label"),
         name: name(element),
         tabIndex: element.tabIndex,
         overflowX: getComputedStyle(element).overflowX,
@@ -397,12 +420,12 @@ export async function observeReflow(page) {
         scrollWidth: element.scrollWidth,
         clientWidth: element.clientWidth,
       }));
-    return {documentOverflow: root.scrollWidth - root.clientWidth, overflowing};
+    return {documentOverflow: overflow(root), overflowing};
   });
 }
 
 export function judgeReflow(observation) {
-  if (observation.documentOverflow > 1) throw new OracleFailure("reflow", "the document scrolls horizontally", observation);
+  if (observation.documentOverflow !== 0) throw new OracleFailure("reflow", "the document scrolls horizontally", observation);
   const unlabelled = observation.overflowing.filter((element) => element.role !== "region" || element.name === "" || element.tabIndex < 0 ||
     !["auto", "scroll"].includes(element.overflowX) || !element.holdsGraphOrTable);
   if (unlabelled.length > 0) throw new OracleFailure("reflow", "content overflows an element that is not a labelled focusable graph or table region", unlabelled);
@@ -421,10 +444,77 @@ export async function reflowOracle(page) {
 // Graph exceptions cover only the canonical label/identity with their full exact
 // visible alternate: summary clamping, or a canvas hidden at 48rem or less.
 
+// A pseudo-element can win the hit test as its own text's parent, or paint
+// without hit-testing. Compare the glyphs that respond to two highlight colors
+// in the actual stack with those responding when generated paint is hidden.
+// Comparing the color *changes* keeps a decorative background behind the text
+// from counting as a cover. A line with no measurable ink proves nothing.
+export function glyphsSurvive([black, white, bareBlack, bareWhite]) {
+  if ([white, bareBlack, bareWhite].some(image => image.width !== black.width || image.height !== black.height)) return false;
+  const response = (a, b, i) => Math.max(Math.abs(a.rgba[i] - b.rgba[i]),
+    Math.abs(a.rgba[i + 1] - b.rgba[i + 1]), Math.abs(a.rgba[i + 2] - b.rgba[i + 2]));
+  let ink = false;
+  for (let i = 0; i < black.rgba.length; i += 4) {
+    // At antialiased edges WebKit loses up to two 8-bit levels of response
+    // even for the paired opaque background *behind* this text.
+    if (response(bareBlack, bareWhite, i) <= 2) continue;
+    ink = true;
+    if (response(black, white, i) === 0) return false;
+  }
+  return ink;
+}
+
+async function checkGeneratedPaint(page, observation, index) {
+  const probe = await observation.evaluateHandle(({probes}, index) => {
+    const {range, line} = probes[index];
+    const owner = range.startContainer.parentElement;
+    const lines = () => [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+    const rect = globalThis.proofkitMatrix.revealLine(owner, line, lines);
+    if (!rect || !globalThis.Highlight || !CSS.highlights) return null;
+    const x = Math.max(0, Math.floor(rect.left)), y = Math.max(0, Math.floor(rect.top));
+    const width = Math.min(innerWidth, Math.ceil(rect.right)) - x;
+    const height = Math.min(innerHeight, Math.ceil(rect.bottom)) - y;
+    if (width <= 0 || height <= 0 || CSS.highlights.has("proofkit-probe")) return null;
+    const sheet = new CSSStyleSheet();
+    document.adoptedStyleSheets.push(sheet);
+    CSS.highlights.set("proofkit-probe", new Highlight(range));
+    return {
+      async paint(color, bare) {
+        sheet.replaceSync("::highlight(proofkit-probe){color:" + color + "}" + (bare ? "::before,::after{visibility:hidden!important}" : ""));
+        // A style flush can update layout before WebKit paints the new
+        // highlight. Let a frame render before checking and capturing it.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const current = lines()[line];
+        if (!current || ["left", "top", "width", "height"].some(key => current[key] !== rect[key])) return null;
+        return {x, y, width, height};
+      },
+      restore() {
+        CSS.highlights.delete("proofkit-probe");
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
+      },
+    };
+  }, index);
+  try {
+    const samples = [];
+    for (const bare of [false, true]) {
+      for (const color of ["black", "white"]) {
+        const clip = await probe.evaluate((probe, args) => probe?.paint(...args), [color, bare]);
+        if (!clip) return false;
+        samples.push(decodePNG(await page.screenshot({clip, caret: "hide"})));
+      }
+    }
+    return glyphsSurvive(samples);
+  } finally {
+    await probe.evaluate(probe => probe?.restore());
+    await probe.dispose();
+  }
+}
+
 export async function observeContent(page, recordSelector) {
-  return page.evaluate((selector) => {
+  const observation = await page.evaluateHandle((selector) => {
     const records = [...document.querySelectorAll(selector)].filter((record) => !record.closest("[hidden]"));
     const findings = [];
+    const probes = [];
     let texts = 0;
     const paintByRoot = new Map();
     const listed = new Map([...document.querySelectorAll(".graph-records [data-graph-select]")]
@@ -445,6 +535,12 @@ export async function observeContent(page, recordSelector) {
       }
       return false;
     };
+    // Closed disclosure bodies can still have computed pseudo-element
+    // styles. Apply the same visibility boundary as the text walker.
+    const generated = [...document.querySelectorAll("*")].some(element => ["::before", "::after"].some(pseudo => {
+      const style = getComputedStyle(element, pseudo);
+      return !["", "none", "normal"].includes(style.content) && style.display !== "none" && style.visibility === "visible" && Number(style.opacity) > 0;
+    }) && !closedDetailsContent(element));
     for (const record of records) {
       // Modal boxes escape document-ancestor clips and ordinary document paint;
       // their own descendants still clip and cover one another normally.
@@ -545,13 +641,27 @@ export async function observeContent(page, recordSelector) {
             if (!painted) break;
           }
           if (!painted) break;
+          if (generated) probes.push({text, range, line: index});
         }
         if (!painted) findings.push({text, problem: "visibility refused", probe});
       }
     }
     window.scrollTo(0, 0);
-    return {records: records.length, texts, findings};
+    return {result: {records: records.length, texts, findings}, probes};
   }, recordSelector);
+  try {
+    const {result, count} = await observation.evaluate(({result, probes}) => ({result, count: probes.length}));
+    for (let index = 0; index < count && result.findings.length === 0; index++) {
+      if (!await checkGeneratedPaint(page, observation, index)) {
+        const {text, line} = await observation.evaluate(({probes}, index) => ({text: probes[index].text, line: probes[index].line}), index);
+        result.findings.push({text, line, problem: "generated paint covers text or its visibility is undecidable"});
+      }
+    }
+    return result;
+  } finally {
+    await observation.dispose();
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
 }
 
 export function judgeContent(observation, expectedRecords) {

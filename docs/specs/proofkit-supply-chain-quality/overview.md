@@ -68,7 +68,9 @@ vulnerability absence, or consumer rollout safety by itself.
   cancellation or output overflow, confines atomic artifact publication and
   invalidation to non-symlink repository paths, and fails closed on incomplete
   command coverage or event, source, selection, producer-reachability, and
-  identity drift. A versioned counterfeit corpus owns checked-in expected
+  identity drift. Each binding names a command. A paused test cannot
+  report completion or enter a second parallel pause.
+  A versioned counterfeit corpus owns checked-in expected
   decisions for every required policy axis, evidence class, record coordinate,
   and substitution axis; its mutations execute the production admission and
   lifecycle owners rather than a generated expectation copy. Passing selected
@@ -117,7 +119,10 @@ vulnerability absence, or consumer rollout safety by itself.
   overflow-safe exact producer relations plus the complete command inventory,
   and binds coverage v2 to the current command-oracle diagnostic through the
   ledger owner's one-read canonical admission, current-owner revalidation, and
-  record, candidate-set, corpus, revision, and source-snapshot digests. Package
+  record, candidate-set, corpus, revision, and source-snapshot digests.
+  Closeout requires a recorded exit code, exact artifact references and
+  producer identity, owner-derived counts and one row per required channel.
+  Package
   builders admit selected public metadata before resetting their one owned
   output directory, reject static active symlink routes, and preserve outside
   referents. npm packing disables lifecycle hooks and publishes only captured,
@@ -182,7 +187,9 @@ vulnerability absence, or consumer rollout safety by itself.
   bounded, identity-checked non-symlink handles; wheels bind advertised platform
   compatibility to decoded executable bytes, reject version, identity,
   presence, and digest drift, and carry Core Metadata 2.4 plus an exact,
-  RECORD-closed repository license payload.
+  RECORD-closed repository license payload. Closeout compares every target's
+  wheel binary to its npm member. Both ZIP headers record midnight on the
+  first valid DOS date, January 1, 1980.
 - `REQ-PROOFKIT-QUALITY-024`: a closed version-bound machine record binds the
   exact previous/current SemVer pair and compatible/breaking class, declares the
   exact complete current breaking, addition, and migration inventories
@@ -195,7 +202,9 @@ vulnerability absence, or consumer rollout safety by itself.
   of exact `error.code == "E404"`, never from diagnostic prose. One retained-
   evidence owner builds and verifies checksums against exact
   downloadable artifact-relative paths without inferring change completeness
-  from the source diff.
+  from the source diff. Publication rechecks package lineage inside the
+  serialized release attempt. Replay verifies the original archive while
+  retaining the new attempt's evidence separately.
 - `REQ-PROOFKIT-QUALITY-025`: exact workflow inventory, closed raw-YAML keys
   before typed decoding, exact release deployment environments, two exact
   job containers, one for the visual reference job and one for the

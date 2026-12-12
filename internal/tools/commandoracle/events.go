@@ -22,11 +22,11 @@ const (
 
 type testEvent struct {
 	Action      string
-	FailedBuild string
-	Key         string
+	FailedBuild string `json:",omitempty"`
+	Key         string `json:",omitempty"`
 	Package     string
 	Test        string
-	Value       string
+	Value       string `json:",omitempty"`
 }
 
 type selectedTestKey struct {
@@ -34,17 +34,24 @@ type selectedTestKey struct {
 	Test    string
 }
 
-type selectedTestState struct {
-	attributes map[string]struct{}
-	passed     bool
-	paused     bool
-	run        bool
+// A test can call Parallel only once. Resuming must preserve that fact.
+type testPhase uint8
+
+const (
+	testPending testPhase = iota
+	testRunning
+	testPaused
+	testResumed
+	testPassed
+)
+
+func (phase testPhase) active() bool {
+	return phase == testRunning || phase == testResumed
 }
 
-type descendantTestState struct {
-	passed bool
-	paused bool
-	run    bool
+type selectedTestState struct {
+	attributes map[string]struct{}
+	phase      testPhase
 }
 
 type packageEventState struct {
@@ -54,7 +61,7 @@ type packageEventState struct {
 
 type eventLedger struct {
 	expectedAttributes map[selectedTestKey]map[string]struct{}
-	descendants        map[selectedTestKey]*descendantTestState
+	descendants        map[selectedTestKey]testPhase
 	packages           map[string]*packageEventState
 	tests              map[selectedTestKey]*selectedTestState
 }
@@ -62,7 +69,7 @@ type eventLedger struct {
 func newEventLedger(candidates []app.CommandCoverageOracleCandidate, packageImports map[string]string) (*eventLedger, error) {
 	ledger := &eventLedger{
 		expectedAttributes: map[selectedTestKey]map[string]struct{}{},
-		descendants:        map[selectedTestKey]*descendantTestState{},
+		descendants:        map[selectedTestKey]testPhase{},
 		packages:           map[string]*packageEventState{},
 		tests:              map[selectedTestKey]*selectedTestState{},
 	}
@@ -154,6 +161,19 @@ func admitEvent(line []byte) (testEvent, error) {
 			return testEvent{}, decision("event.field_type_invalid")
 		}
 	}
+	if _, exists := record["FailedBuild"]; exists && (action != "fail" || stringField(record, "Test") != "") {
+		return testEvent{}, decision("event.failed_build_wrong_context")
+	}
+	for _, key := range []string{"Key", "Value"} {
+		if _, exists := record[key]; exists && action != "attr" {
+			return testEvent{}, decision("event.attribute_field_wrong_context")
+		}
+	}
+	for _, key := range []string{"Output", "OutputType", "Path"} {
+		if _, exists := record[key]; exists && action != "output" {
+			return testEvent{}, decision("event.output_field_wrong_context")
+		}
+	}
 	return testEvent{
 		Action:      action,
 		FailedBuild: stringField(record, "FailedBuild"),
@@ -181,6 +201,9 @@ func validEventAction(action string) bool {
 func (ledger *eventLedger) observe(event testEvent) error {
 	if !validEventAction(event.Action) {
 		return decision("event.action_unknown")
+	}
+	if event.FailedBuild != "" && (event.Action != "fail" || event.Test != "") {
+		return decision("event.failed_build_wrong_context")
 	}
 	key := selectedTestKey{Package: event.Package, Test: event.Test}
 	state, selected := ledger.tests[key]
@@ -213,7 +236,7 @@ func (ledger *eventLedger) observe(event testEvent) error {
 		if !selected {
 			return decision("event.reserved_attribute_unknown_test")
 		}
-		if !state.run || state.passed {
+		if !state.phase.active() {
 			return decision("event.reserved_attribute_wrong_order")
 		}
 		if _, expected := ledger.expectedAttributes[key][event.Value]; !expected {
@@ -233,33 +256,33 @@ func (ledger *eventLedger) observe(event testEvent) error {
 	}
 	if descendant {
 		parent := ledger.selectedParent(key)
-		if parent == nil || !parent.run || parent.passed {
+		if parent == nil || !parent.phase.active() {
 			return decision("event.selected_descendant_wrong_order")
 		}
 		descendantState := ledger.descendants[key]
 		switch event.Action {
 		case "run":
-			if descendantState != nil {
+			if descendantState != testPending {
 				return decision("event.selected_descendant_run_duplicate")
 			}
-			ledger.descendants[key] = &descendantTestState{run: true}
+			ledger.descendants[key] = testRunning
 		case "pause":
-			if descendantState == nil || !descendantState.run || descendantState.paused || descendantState.passed {
+			if descendantState != testRunning {
 				return decision("event.selected_descendant_pause_wrong_order")
 			}
-			descendantState.paused = true
+			ledger.descendants[key] = testPaused
 		case "cont":
-			if descendantState == nil || !descendantState.run || !descendantState.paused || descendantState.passed {
+			if descendantState != testPaused {
 				return decision("event.selected_descendant_cont_wrong_order")
 			}
-			descendantState.paused = false
+			ledger.descendants[key] = testResumed
 		case "pass":
-			if descendantState == nil || !descendantState.run || descendantState.paused || descendantState.passed {
+			if !descendantState.active() {
 				return decision("event.selected_descendant_pass_wrong_order")
 			}
-			descendantState.passed = true
+			ledger.descendants[key] = testPassed
 		case "attr", "output":
-			if descendantState == nil || !descendantState.run || descendantState.passed {
+			if descendantState == testPending || descendantState == testPassed {
 				return decision("event.selected_descendant_auxiliary_wrong_order")
 			}
 		case "bench", "start":
@@ -270,32 +293,32 @@ func (ledger *eventLedger) observe(event testEvent) error {
 	if selected {
 		switch event.Action {
 		case "run":
-			if state.run || state.passed {
+			if state.phase != testPending {
 				return decision("event.test_run_duplicate")
 			}
-			state.run = true
+			state.phase = testRunning
 		case "pass":
-			if !state.run || state.paused || state.passed || !ledger.descendantsPassed(key) {
+			if !state.phase.active() || !ledger.descendantsPassed(key) {
 				return decision("event.test_pass_wrong_order")
 			}
 			if len(state.attributes) != len(ledger.expectedAttributes[key]) {
 				return decision("event.test_pass_missing_attributes")
 			}
-			state.passed = true
+			state.phase = testPassed
 		case "fail", "skip":
 			return decision("event.selected_test_failed_or_skipped")
 		case "pause":
-			if !state.run || state.paused || state.passed {
+			if state.phase != testRunning || len(state.attributes) != 0 {
 				return decision("event.test_pause_wrong_order")
 			}
-			state.paused = true
+			state.phase = testPaused
 		case "cont":
-			if !state.run || !state.paused || state.passed {
+			if state.phase != testPaused {
 				return decision("event.test_cont_wrong_order")
 			}
-			state.paused = false
+			state.phase = testResumed
 		case "attr", "output":
-			if !state.run || state.passed {
+			if state.phase == testPending || state.phase == testPassed {
 				return decision("event.selected_test_auxiliary_wrong_order")
 			}
 		case "bench", "start":
@@ -318,7 +341,7 @@ func (ledger *eventLedger) observe(event testEvent) error {
 
 func (ledger *eventLedger) descendantsPassed(parent selectedTestKey) bool {
 	for key, state := range ledger.descendants {
-		if key.Package == parent.Package && strings.HasPrefix(key.Test, parent.Test+"/") && !state.passed {
+		if key.Package == parent.Package && strings.HasPrefix(key.Test, parent.Test+"/") && state != testPassed {
 			return false
 		}
 	}
@@ -340,7 +363,7 @@ func (ledger *eventLedger) selectedParent(key selectedTestKey) *selectedTestStat
 
 func (ledger *eventLedger) packageTestsPassed(packageImport string) bool {
 	for key, state := range ledger.tests {
-		if key.Package == packageImport && !state.passed {
+		if key.Package == packageImport && state.phase != testPassed {
 			return false
 		}
 	}
@@ -369,10 +392,10 @@ func (ledger *eventLedger) finalize() error {
 	})
 	for _, key := range keys {
 		state := ledger.tests[key]
-		if !state.run {
+		if state.phase == testPending {
 			return decision("event.test_run_missing")
 		}
-		if !state.passed {
+		if state.phase != testPassed {
 			return decision("event.test_pass_missing")
 		}
 		if len(state.attributes) != len(ledger.expectedAttributes[key]) {
@@ -380,7 +403,7 @@ func (ledger *eventLedger) finalize() error {
 		}
 	}
 	for _, state := range ledger.descendants {
-		if !state.run || state.paused || !state.passed {
+		if state != testPassed {
 			return decision("event.selected_descendant_incomplete")
 		}
 	}

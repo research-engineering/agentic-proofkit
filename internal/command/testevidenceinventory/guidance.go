@@ -47,7 +47,7 @@ func instructionForDiagnostic(diagnostic string, classificationID string) string
 	case "declared_duplicate_falsifier":
 		return "Keep one active falsifier per equivalence class, or use same-equivalence supersession to retire the older falsifier explicitly."
 	case "invalid_falsifier_supersession":
-		return "Point supersedes only at an existing same-equivalence falsifier and cite a caller-owned supersession declaration ref, or remove the supersession declaration."
+		return "Declare the oracle and an owned supersession reference. Link only to older falsifiers of the same equivalence class and keep one active owner with no cycles."
 	case "missing_executable_command_ref":
 		return "Add the caller-declared executable commandRef for this route, or reclassify the entry as nonsemantic evidence."
 	case "missing_declared_route_anchor":

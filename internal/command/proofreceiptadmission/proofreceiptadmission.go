@@ -90,6 +90,7 @@ type ReceiptProjection struct {
 	ProducerID             string
 	ProofNodeDigest        string
 	ProofPlanID            string
+	ProvenanceRef          *string
 	ReceiptID              string
 	ReceiptKind            string
 	Status                 string
@@ -158,6 +159,7 @@ func projection(input admittedInput) Projection {
 			ProducerID:             item.ProducerID,
 			ProofNodeDigest:        item.ProofNodeDigest,
 			ProofPlanID:            item.ProofPlanID,
+			ProvenanceRef:          item.ProvenanceRef,
 			ReceiptID:              item.ReceiptID,
 			ReceiptKind:            item.ReceiptKind,
 			Status:                 item.Status,
@@ -406,7 +408,7 @@ func admitArtifactRef(record map[string]any) (artifactRef, error) {
 	if err != nil {
 		return artifactRef{}, err
 	}
-	path, err := pathField(record["path"], "proof receipt admission artifactRef.path")
+	path, err := admit.RepoRelativePath(record["path"], "proof receipt admission artifactRef.path")
 	if err != nil {
 		return artifactRef{}, err
 	}
@@ -548,7 +550,7 @@ func optionalPath(raw any, context string) (*string, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	value, err := pathField(raw, context)
+	value, err := admit.RepoRelativePath(raw, context)
 	if err != nil {
 		return nil, err
 	}
@@ -564,7 +566,7 @@ func sortedText(raw any, context string, allowEmpty bool) ([]string, error) {
 }
 
 func sortedPaths(raw any, context string, allowEmpty bool) ([]string, error) {
-	return sortedMapped(raw, context, allowEmpty, pathField)
+	return sortedMapped(raw, context, allowEmpty, admit.RepoRelativePath)
 }
 
 func sortedMapped(raw any, context string, allowEmpty bool, mapper func(any, string) (string, error)) ([]string, error) {
@@ -595,14 +597,6 @@ func preserveSortedUnique(values []string, context string, allowEmpty bool) ([]s
 		}
 	}
 	return values, nil
-}
-
-func pathField(raw any, context string) (string, error) {
-	value, err := admit.NonEmptyText(raw, context)
-	if err != nil {
-		return "", err
-	}
-	return admit.SafeRepoRelativePath(value, context)
 }
 
 func arrayOfRecords(raw any, context string) ([]map[string]any, error) {

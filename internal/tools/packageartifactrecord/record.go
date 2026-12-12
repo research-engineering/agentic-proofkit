@@ -85,6 +85,7 @@ var providerEvidencePaths = []string{
 	"artifacts/pypi-registry",
 	"artifacts/registry",
 	"artifacts/retained-evidence-checksums.sha256",
+	"artifacts/release/attempt-manifest.json",
 	"artifacts/release/github-release.json",
 }
 
@@ -117,6 +118,12 @@ type ArtifactEvidence struct {
 	SnapshotDigest string
 }
 
+type ReceiptArtifact struct {
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
 func Read(root string) (Record, error) {
 	content, err := artifactfile.ReadBounded(root, RecordPath, maxRecordBytes)
 	if err != nil {
@@ -130,8 +137,32 @@ func Read(root string) (Record, error) {
 	if !ok {
 		return Record{}, fmt.Errorf("package artifact execution record must be an object")
 	}
-	if err := admit.KnownKeys(object, []string{"argv", "artifactSnapshotDigest", "commandId", "environmentDigest", "executionArgv", "exitCode", "finishedAt", "schemaVersion", "sourceRevision", "sourceSnapshotDigest", "startedAt", "status", "toolchainDigest"}, "package artifact execution record"); err != nil {
+	fields := []string{"argv", "artifactSnapshotDigest", "commandId", "environmentDigest", "executionArgv", "exitCode", "finishedAt", "schemaVersion", "sourceRevision", "sourceSnapshotDigest", "startedAt", "status", "toolchainDigest"}
+	if err := admit.KnownKeys(object, fields, "package artifact execution record"); err != nil {
 		return Record{}, err
+	}
+	// Unmarshal otherwise projects both absent and null scalar fields to their
+	// zero values, including the exit code that would admit a successful run.
+	for _, field := range fields {
+		if object[field] == nil {
+			return Record{}, fmt.Errorf("package artifact execution record requires a non-null %s", field)
+		}
+	}
+	for _, field := range []string{"exitCode", "schemaVersion"} {
+		if _, err := admit.CanonicalInteger(object[field], "package artifact execution record "+field); err != nil {
+			return Record{}, err
+		}
+	}
+	for _, field := range []string{"argv", "executionArgv"} {
+		arguments, ok := object[field].([]any)
+		if !ok {
+			return Record{}, fmt.Errorf("package artifact execution record %s must be an array", field)
+		}
+		for _, argument := range arguments {
+			if _, ok := argument.(string); !ok {
+				return Record{}, fmt.Errorf("package artifact execution record %s requires string arguments", field)
+			}
+		}
 	}
 	encoded, err := json.Marshal(raw)
 	if err != nil {
@@ -403,6 +434,81 @@ func ValidateCurrent(root string, record Record) error {
 }
 
 func ValidateCurrentContext(ctx context.Context, root string, record Record) error {
+	return validateCurrent(ctx, root, record, nil)
+}
+
+// CurrentReceiptArtifacts derives the ordered package receipt projection from
+// the same bytes as the execution snapshot. Release files belong only to the
+// aggregate digest. No partial projection survives a stale or failed run.
+func CurrentReceiptArtifacts(ctx context.Context, root string, record Record) ([]ReceiptArtifact, error) {
+	var refs []ReceiptArtifact
+	var npmReport, pythonReport []byte
+	collect := func(path string, content []byte) {
+		kind := "artifact"
+		switch path {
+		case "artifacts/package/npm-pack.json":
+			kind, npmReport = "report", content
+		case "artifacts/pypi/python-packages.json":
+			kind, pythonReport = "report", content
+		default:
+			if !(filepath.Dir(path) == "artifacts/package" && filepath.Ext(path) == ".tgz" ||
+				filepath.Dir(path) == "artifacts/pypi" && filepath.Ext(path) == ".whl") {
+				return
+			}
+		}
+		refs = append(refs, ReceiptArtifact{Kind: kind, Path: path, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(content))})
+	}
+	if err := validateCurrent(ctx, root, record, collect); err != nil {
+		return nil, err
+	}
+	if !matchesPackReports(refs, npmReport, pythonReport) {
+		return nil, fmt.Errorf("package artifact execution lacks an exact package receipt inventory")
+	}
+	return refs, nil
+}
+
+// Pack reports select the subjects. A file with an archive extension alone
+// cannot introduce a subject or substitute for a missing declared archive.
+func matchesPackReports(refs []ReceiptArtifact, npmReport, pythonReport []byte) bool {
+	type tarball struct {
+		Filename string `json:"filename"`
+	}
+	type wheelSet struct {
+		Packages []struct {
+			Filename string `json:"filename"`
+			SHA256   string `json:"sha256"`
+		} `json:"packages"`
+	}
+	packs, err := admission.DecodeTypedJSON[[]tarball](bytes.NewReader(npmReport), maxReleaseManifestBytes)
+	if err != nil || len(packs) != 1 {
+		return false
+	}
+	wheels, err := admission.DecodeTypedJSON[wheelSet](bytes.NewReader(pythonReport), maxReleaseManifestBytes)
+	if err != nil || len(wheels.Packages) == 0 {
+		return false
+	}
+	archives := make(map[string]string)
+	for _, ref := range refs {
+		if ref.Kind == "artifact" {
+			archives[ref.Path] = ref.SHA256
+		}
+	}
+	npmPath := "artifacts/package/" + packs[0].Filename
+	if _, ok := archives[npmPath]; !ok {
+		return false
+	}
+	delete(archives, npmPath)
+	for _, wheel := range wheels.Packages {
+		path := "artifacts/pypi/" + wheel.Filename
+		if archives[path] != "sha256:"+wheel.SHA256 {
+			return false
+		}
+		delete(archives, path)
+	}
+	return len(archives) == 0
+}
+
+func validateCurrent(ctx context.Context, root string, record Record, collect func(string, []byte)) error {
 	if record.SchemaVersion != SchemaVersion || record.CommandID != CommandID || !equalStrings(record.Argv, commandArgv) || !equalStrings(record.ExecutionArgv, executionArgv) {
 		return fmt.Errorf("package artifact execution record identity is invalid")
 	}
@@ -430,7 +536,7 @@ func ValidateCurrentContext(ctx context.Context, root string, record Record) err
 	if revision != record.SourceRevision || sourceDigest != record.SourceSnapshotDigest {
 		return fmt.Errorf("package artifact execution record source snapshot is stale")
 	}
-	artifactEvidence, err := ArtifactEvidenceSnapshot(root)
+	artifactEvidence, err := artifactEvidenceSnapshot(root, collect)
 	if err != nil {
 		return err
 	}
@@ -473,6 +579,10 @@ func ArtifactSnapshot(root string) (string, error) {
 }
 
 func ArtifactEvidenceSnapshot(root string) (ArtifactEvidence, error) {
+	return artifactEvidenceSnapshot(root, nil)
+}
+
+func artifactEvidenceSnapshot(root string, collect func(string, []byte)) (ArtifactEvidence, error) {
 	rootFS, err := os.OpenRoot(root)
 	if err != nil {
 		return ArtifactEvidence{}, fmt.Errorf("open artifact snapshot root: %w", err)
@@ -497,7 +607,7 @@ func ArtifactEvidenceSnapshot(root string) (ArtifactEvidence, error) {
 	if len(paths) == 0 {
 		return ArtifactEvidence{}, fmt.Errorf("package artifact execution produced no artifacts")
 	}
-	snapshotDigest, err := digestPathsAtRoot(rootFS, paths)
+	snapshotDigest, err := digestPathsAtRoot(rootFS, paths, collect)
 	if err != nil {
 		return ArtifactEvidence{}, err
 	}
@@ -556,10 +666,10 @@ func digestPaths(root string, paths []string) (string, error) {
 		return "", fmt.Errorf("open snapshot root: %w", err)
 	}
 	defer rootFS.Close()
-	return digestPathsAtRoot(rootFS, paths)
+	return digestPathsAtRoot(rootFS, paths, nil)
 }
 
-func digestPathsAtRoot(rootFS *os.Root, paths []string) (string, error) {
+func digestPathsAtRoot(rootFS *os.Root, paths []string, collect func(string, []byte)) (string, error) {
 	orderedPaths := append([]string(nil), paths...)
 	sort.Strings(orderedPaths)
 	hash := sha256.New()
@@ -593,6 +703,9 @@ func digestPathsAtRoot(rootFS *os.Root, paths []string) (string, error) {
 		writeDigestField(hash, []byte("regular"))
 		writeDigestField(hash, []byte(normalizedFileMode(info)))
 		writeDigestField(hash, content)
+		if collect != nil {
+			collect(normalizedPath, content)
+		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }

@@ -99,7 +99,9 @@ func Build(raw any) (report.Record, int, error) {
 	if receiptAdmission != nil && receiptAdmission.State != "passed" {
 		failures = append(failures, "receipt admission report must pass before bundle admission")
 	}
-	failures = append(failures, linkageFailures(witnessProjection, requirementResult.Graph, receiptAdmission, receiptProducer, mergeRequiredReceiptIDs)...)
+	links, bindingFailures := linkBindings(witnessProjection, requirementResult.Input)
+	failures = append(failures, bindingFailures...)
+	failures = append(failures, links.receiptFailures(receiptAdmission, receiptProducer, mergeRequiredReceiptIDs)...)
 	failures = sortedUnique(failures)
 	state := "passed"
 	if len(failures) > 0 {
@@ -113,13 +115,13 @@ func Build(raw any) (report.Record, int, error) {
 		ReportID:      bundleID,
 		State:         state,
 		Summary: map[string]any{
-			"bindingCommandCount":       graphCommandCount(requirementResult.Graph),
-			"bindingCount":              intValue(requirementResult.Graph["bindingCount"]),
+			"bindingCommandCount":       len(links.boundCommands),
+			"bindingCount":              len(requirementResult.Input.Bindings),
 			"failureCount":              len(failures),
 			"mergeRequiredReceiptCount": len(mergeRequiredReceiptIDs),
-			"receiptCount":              len(receiptsOrNil(receiptAdmission)),
+			"receiptCount":              len(projectedReceipts(receiptAdmission)),
 			"receiptProducerAttached":   receiptProducer != nil,
-			"requirementCount":          intValue(requirementResult.Graph["requirementCount"]),
+			"requirementCount":          len(requirementResult.Input.Requirements),
 			"witnessCommandCount":       len(witnessProjection.Commands),
 		},
 		Diagnostics: []report.Diagnostic{
@@ -176,7 +178,7 @@ func optionalChild(raw any, label string, expectedKind string) (*childReport, er
 	if !ok {
 		return nil, fmt.Errorf("spec proof bundle %s nonClaims must be an array", label)
 	}
-	state, err := text(reportRecord["state"], "spec proof bundle "+label+".state")
+	state, err := admit.NonEmptyText(reportRecord["state"], "spec proof bundle "+label+".state")
 	if err != nil {
 		return nil, err
 	}
@@ -333,55 +335,90 @@ func binaryExitCode(raw any, context string) (int, error) {
 	return 0, nil
 }
 
-func linkageFailures(witnessPlan witnessschedulerplan.Projection, graph map[string]any, receiptAdmission *childReport, receiptProducer *childReport, mergeRequiredReceiptIDs []string) []string {
-	failures := []string{}
-	commandIDs := map[string]struct{}{}
-	commandEnvironments := map[string][]string{}
-	commandNodeDigests := map[string]string{}
-	for _, command := range witnessPlan.Commands {
-		commandIDs[command.ID] = struct{}{}
-		commandEnvironments[command.ID] = append([]string{}, command.EnvironmentClasses...)
-		commandNodeDigests[command.ID] = command.ProofNodeDigest
+type bundleLinks struct {
+	planID           string
+	planCommands     map[string]witnessschedulerplan.CommandProjection
+	boundCommands    map[string]struct{}
+	selectorCommands map[string]map[string]struct{}
+}
+
+func linkBindings(plan witnessschedulerplan.Projection, input requirementbinding.Input) (bundleLinks, []string) {
+	links := bundleLinks{
+		planID:           plan.SchedulerPlanID,
+		planCommands:     make(map[string]witnessschedulerplan.CommandProjection, len(plan.Commands)),
+		boundCommands:    map[string]struct{}{},
+		selectorCommands: map[string]map[string]struct{}{},
 	}
-	bindingCommandIDs := map[string]struct{}{}
-	selectorCommandIDs := map[string]map[string]struct{}{}
-	for _, requirement := range graphRequirements(graph) {
-		requirementID, _ := text(requirement["requirementId"], "graph requirementId")
-		selectorCommandIDs[requirementID] = map[string]struct{}{}
-		for _, scenario := range graphScenarios(requirement) {
-			scenarioID, _ := text(scenario["scenarioId"], "graph scenarioId")
-			if _, exists := selectorCommandIDs[scenarioID]; !exists {
-				selectorCommandIDs[scenarioID] = map[string]struct{}{}
-			}
-			environmentClasses := stringArrayFromAny(scenario["environmentClasses"])
-			scenarioCommandEnvironments := map[string]struct{}{}
-			for _, commandID := range stringArrayFromAny(scenario["commandIds"]) {
-				bindingCommandIDs[commandID] = struct{}{}
-				selectorCommandIDs[requirementID][commandID] = struct{}{}
-				selectorCommandIDs[scenarioID][commandID] = struct{}{}
-				if _, ok := commandIDs[commandID]; !ok {
-					failures = append(failures, "binding command lacks witness-plan command: "+commandID)
-					continue
-				}
-				for _, environmentClass := range commandEnvironments[commandID] {
-					scenarioCommandEnvironments[environmentClass] = struct{}{}
-					if !contains(environmentClasses, environmentClass) {
-						failures = append(failures, fmt.Sprintf("binding scenario %s omits witness-plan command %s environment %s", scenarioID, commandID, environmentClass))
-					}
-				}
-			}
-			for _, environmentClass := range environmentClasses {
-				if _, ok := scenarioCommandEnvironments[environmentClass]; !ok {
-					failures = append(failures, fmt.Sprintf("binding scenario %s declares environment %s not present on any witness-plan command", scenarioID, environmentClass))
-				}
+	for _, command := range plan.Commands {
+		links.planCommands[command.ID] = command
+	}
+	failures := []string{}
+	// A plan may expand a command's environments. A scenario-wide union
+	// cannot establish whether each command retained its own declarations.
+	for _, declaration := range input.WitnessCommands {
+		command, ok := links.planCommands[declaration.CommandID]
+		if !ok {
+			// The binding rows below report missing plan commands.
+			continue
+		}
+		for _, environment := range declaration.EnvironmentClasses {
+			if !slices.Contains(command.EnvironmentClasses, environment) {
+				failures = append(failures, fmt.Sprintf("witness-plan command %s omits binding environment %s", command.ID, environment))
 			}
 		}
 	}
-	for commandID := range commandIDs {
-		if _, ok := bindingCommandIDs[commandID]; !ok {
+	// Selectors are untyped. Seed every requirement before accumulating all
+	// witnesses, including scenarios that share an ID with a requirement.
+	requirements := make(map[string]struct{}, len(input.Requirements))
+	for _, requirement := range input.Requirements {
+		requirements[requirement.RequirementID] = struct{}{}
+		links.selectorCommands[requirement.RequirementID] = map[string]struct{}{}
+	}
+	for _, binding := range input.Bindings {
+		if _, known := requirements[binding.RequirementID]; !known {
+			// A scenario alone cannot introduce a requirement. The binding
+			// owner reports the unknown requirement on the failed child.
+			continue
+		}
+		requirementCommands := links.selectorCommands[binding.RequirementID]
+		scenarioCommands := links.selectorCommands[binding.ScenarioID]
+		if scenarioCommands == nil {
+			scenarioCommands = map[string]struct{}{}
+			links.selectorCommands[binding.ScenarioID] = scenarioCommands
+		}
+		scenarioEnvironments := map[string]struct{}{}
+		for _, commandID := range binding.CommandIDs {
+			links.boundCommands[commandID] = struct{}{}
+			requirementCommands[commandID] = struct{}{}
+			scenarioCommands[commandID] = struct{}{}
+			command, planned := links.planCommands[commandID]
+			if !planned {
+				failures = append(failures, "binding command lacks witness-plan command: "+commandID)
+				continue
+			}
+			for _, environment := range command.EnvironmentClasses {
+				scenarioEnvironments[environment] = struct{}{}
+				if !slices.Contains(binding.EnvironmentClasses, environment) {
+					failures = append(failures, fmt.Sprintf("binding scenario %s omits witness-plan command %s environment %s", binding.ScenarioID, commandID, environment))
+				}
+			}
+		}
+		for _, environment := range binding.EnvironmentClasses {
+			if _, ok := scenarioEnvironments[environment]; !ok {
+				failures = append(failures, fmt.Sprintf("binding scenario %s declares environment %s not present on any witness-plan command", binding.ScenarioID, environment))
+			}
+		}
+	}
+	for commandID := range links.planCommands {
+		if _, ok := links.boundCommands[commandID]; !ok {
 			failures = append(failures, "witness-plan command is not referenced by requirement bindings: "+commandID)
 		}
 	}
+	return links, failures
+}
+
+func (links bundleLinks) receiptFailures(receiptAdmission, receiptProducer *childReport, mergeRequiredReceiptIDs []string) []string {
+	failures := []string{}
 	if receiptAdmission == nil {
 		if len(mergeRequiredReceiptIDs) > 0 {
 			failures = append(failures, "mergeRequiredReceiptIds require an attached receiptAdmission report")
@@ -408,22 +445,23 @@ func linkageFailures(witnessPlan witnessschedulerplan.Projection, graph map[stri
 	for _, receipt := range receiptAdmission.ReceiptProjection.Receipts {
 		receiptID := receipt.ReceiptID
 		receiptKind := receipt.ReceiptKind
-		if receipt.ProofPlanID != witnessPlan.SchedulerPlanID {
+		if receipt.ProofPlanID != links.planID {
 			failures = append(failures, "receipt "+receiptID+" proofPlanId does not match witness scheduler plan")
 		}
 		// The plan ID is caller-chosen and reusable; the receipt links only to
 		// the unchanged execution decision of its own plan node.
-		if nodeDigest, ok := commandNodeDigests[receiptKind]; !ok || receipt.ProofNodeDigest != nodeDigest {
+		command, planned := links.planCommands[receiptKind]
+		if !planned || receipt.ProofNodeDigest != command.ProofNodeDigest {
 			failures = append(failures, "receipt "+receiptID+" proofNodeDigest does not match witness scheduler plan node "+receiptKind)
 		}
-		if _, ok := bindingCommandIDs[receiptKind]; !ok {
+		if _, ok := links.boundCommands[receiptKind]; !ok {
 			failures = append(failures, "receipt "+receiptID+" receiptKind must match a requirement binding command id")
 		}
-		if environments, known := commandEnvironments[receiptKind]; known && !contains(environments, receipt.EnvironmentClass) {
+		if planned && !slices.Contains(command.EnvironmentClasses, receipt.EnvironmentClass) {
 			failures = append(failures, "receipt "+receiptID+" environmentClass must match its witness-plan command")
 		}
 		for _, selector := range receipt.WitnessSelectors {
-			commandSet, ok := selectorCommandIDs[selector]
+			commandSet, ok := links.selectorCommands[selector]
 			if !ok {
 				failures = append(failures, "receipt "+receiptID+" witness selector is not a requirement or scenario id: "+selector)
 				continue
@@ -456,18 +494,18 @@ func linkageFailures(witnessPlan witnessschedulerplan.Projection, graph map[stri
 			failures = append(failures, "merge_satisfying receipt lacks producer admission row: "+receiptID)
 			continue
 		}
-		for _, pair := range []struct {
-			value   string
-			field   string
-			message string
+		for _, field := range []struct {
+			name  string
+			equal bool
 		}{
-			{producerReceipt.ProducerID, "producerId", "producerId"},
-			{producerReceipt.ReceiptKind, "receiptKind", "receiptKind"},
-			{producerReceipt.EnvironmentClass, "environmentClass", "environmentClass"},
-			{producerReceipt.Status, "status", "status"},
+			{"producerId", producerReceipt.ProducerID == receipt.ProducerID},
+			{"receiptKind", producerReceipt.ReceiptKind == receipt.ReceiptKind},
+			{"environmentClass", producerReceipt.EnvironmentClass == receipt.EnvironmentClass},
+			{"status", producerReceipt.Status == receipt.Status},
+			{"provenanceRef", producerReceipt.ProvenanceRef != nil && receipt.ProvenanceRef != nil && *producerReceipt.ProvenanceRef == *receipt.ProvenanceRef},
 		} {
-			if pair.value != receiptProjectionField(receipt, pair.field) {
-				failures = append(failures, fmt.Sprintf("merge_satisfying receipt %s does not match producer admission row: %s", pair.message, receiptID))
+			if !field.equal {
+				failures = append(failures, fmt.Sprintf("merge_satisfying receipt %s does not match producer admission row: %s", field.name, receiptID))
 			}
 		}
 		if !producerReceipt.SatisfiesMergeObligation {
@@ -477,62 +515,11 @@ func linkageFailures(witnessPlan witnessschedulerplan.Projection, graph map[stri
 	return failures
 }
 
-func graphRequirements(graph map[string]any) []map[string]any {
-	values, _ := graph["requirements"].([]any)
-	result := make([]map[string]any, 0, len(values))
-	for _, value := range values {
-		record, ok := value.(map[string]any)
-		if ok {
-			result = append(result, record)
-		}
-	}
-	return result
-}
-
-func graphScenarios(requirement map[string]any) []map[string]any {
-	values, _ := requirement["scenarios"].([]any)
-	result := make([]map[string]any, 0, len(values))
-	for _, value := range values {
-		record, ok := value.(map[string]any)
-		if ok {
-			result = append(result, record)
-		}
-	}
-	return result
-}
-
-func receiptProjectionField(receipt proofreceiptadmission.ReceiptProjection, field string) string {
-	switch field {
-	case "producerId":
-		return receipt.ProducerID
-	case "receiptKind":
-		return receipt.ReceiptKind
-	case "environmentClass":
-		return receipt.EnvironmentClass
-	case "status":
-		return receipt.Status
-	default:
-		return ""
-	}
-}
-
-func graphCommandCount(graph map[string]any) int {
-	set := map[string]struct{}{}
-	for _, requirement := range graphRequirements(graph) {
-		for _, scenario := range graphScenarios(requirement) {
-			for _, commandID := range stringArrayFromAny(scenario["commandIds"]) {
-				set[commandID] = struct{}{}
-			}
-		}
-	}
-	return len(set)
-}
-
-func receiptsOrNil(child *childReport) []map[string]any {
+func projectedReceipts(child *childReport) []proofreceiptadmission.ReceiptProjection {
 	if child == nil {
 		return nil
 	}
-	return child.Receipts
+	return child.ReceiptProjection.Receipts
 }
 
 func childState(child *childReport) string {
@@ -580,44 +567,6 @@ func sortedText(raw any, context string, allowEmpty bool) ([]string, error) {
 	}
 	sort.Strings(values)
 	return sortedUnique(values), nil
-}
-
-func stringArrayFromAny(raw any) []string {
-	values, _ := raw.([]any)
-	result := make([]string, 0, len(values))
-	for _, value := range values {
-		if text, ok := value.(string); ok {
-			result = append(result, text)
-		}
-	}
-	sort.Strings(result)
-	return result
-}
-
-func text(raw any, context string) (string, error) {
-	return admit.NonEmptyText(raw, context)
-}
-
-func intValue(raw any) int {
-	switch value := raw.(type) {
-	case int:
-		return value
-	case jsonNumber:
-		var result int
-		_, _ = fmt.Sscanf(value.String(), "%d", &result)
-		return result
-	default:
-		return 0
-	}
-}
-
-func contains(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 func assertUnique(values []string, context string) error {

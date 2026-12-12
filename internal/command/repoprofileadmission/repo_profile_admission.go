@@ -2,7 +2,9 @@ package repoprofileadmission
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -113,15 +115,10 @@ type commandEnvironmentPair struct {
 	EnvironmentClasses []string
 }
 
-type packageScripts struct {
-	PackageName string
-	Scripts     []string
-}
-
 type facts struct {
 	CommandEnvironmentPairs []commandEnvironmentPair
-	DocsPolicyGenerated     []generatedArtifact
-	PackageScripts          []packageScripts
+	DocsPolicyGenerated     map[string]generatedArtifact
+	PackageScripts          map[string]map[string]struct{}
 	RootPackageName         string
 	RootScripts             []string
 	TrackedFiles            []string
@@ -229,12 +226,8 @@ func verify(raw any) (admissionResult, error) {
 		}
 	}
 
-	docsPolicyArtifacts := map[string]generatedArtifact{}
-	for _, artifact := range input.Facts.DocsPolicyGenerated {
-		docsPolicyArtifacts[artifact.Path] = artifact
-	}
 	for _, artifact := range input.Profile.Documents.GeneratedArtifacts {
-		policyArtifact, ok := docsPolicyArtifacts[artifact.Path]
+		policyArtifact, ok := input.Facts.DocsPolicyGenerated[artifact.Path]
 		if !ok {
 			failures = append(failures, "generated artifact entry must be mirrored in docs policy")
 			continue
@@ -242,7 +235,7 @@ func verify(raw any) (admissionResult, error) {
 		if policyArtifact.Generator != artifact.Generator {
 			failures = append(failures, "generated artifact entry generator must match docs policy")
 		}
-		if !sameStringSet(policyArtifact.SourceOfTruth, artifact.SourceOfTruth) {
+		if !slices.Equal(policyArtifact.SourceOfTruth, artifact.SourceOfTruth) {
 			failures = append(failures, "generated artifact entry sourceOfTruth must match docs policy")
 		}
 	}
@@ -604,13 +597,18 @@ func admitFacts(raw any) (facts, error) {
 	if !ok {
 		return facts{}, fmt.Errorf("repo profile facts.docsPolicyGeneratedArtifacts must be an array")
 	}
-	docsArtifacts := make([]generatedArtifact, 0, len(docsArtifactsRaw))
+	docsArtifacts := make(map[string]generatedArtifact, len(docsArtifactsRaw))
 	for index, rawArtifact := range docsArtifactsRaw {
 		artifact, err := parseGeneratedArtifact(rawArtifact, fmt.Sprintf("docs policy generated artifact #%d", index+1))
 		if err != nil {
 			return facts{}, err
 		}
-		docsArtifacts = append(docsArtifacts, artifact)
+		// Both source lists are already normalized, sorted and unique.
+		if prior, ok := docsArtifacts[artifact.Path]; ok &&
+			(prior.Generator != artifact.Generator || !slices.Equal(prior.SourceOfTruth, artifact.SourceOfTruth)) {
+			return facts{}, fmt.Errorf("repo profile docs policy has conflicting generated artifact declarations for one path")
+		}
+		docsArtifacts[artifact.Path] = artifact
 	}
 	packageScripts, err := parsePackageScripts(record["packageScripts"])
 	if err != nil {
@@ -787,12 +785,12 @@ func parseCommandEnvironmentPairs(raw any) ([]commandEnvironmentPair, error) {
 	return pairs, nil
 }
 
-func parsePackageScripts(raw any) ([]packageScripts, error) {
+func parsePackageScripts(raw any) (map[string]map[string]struct{}, error) {
 	values, ok := raw.([]any)
 	if !ok {
 		return nil, fmt.Errorf("repo profile facts.packageScripts must be an array")
 	}
-	result := make([]packageScripts, 0, len(values))
+	result := make(map[string]map[string]struct{}, len(values))
 	for index, rawItem := range values {
 		record, ok := rawItem.(map[string]any)
 		if !ok {
@@ -809,17 +807,17 @@ func parsePackageScripts(raw any) ([]packageScripts, error) {
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, packageScripts{PackageName: packageName, Scripts: scripts})
+		scriptSet := toSet(scripts)
+		if prior, ok := result[packageName]; ok && !maps.Equal(prior, scriptSet) {
+			return nil, fmt.Errorf("repo profile has conflicting script sets for one package name")
+		}
+		result[packageName] = scriptSet
 	}
 	return result, nil
 }
 
 func verifyCommandAdmission(input input) ([]string, error) {
 	failures := []string{}
-	packageScripts := map[string]map[string]struct{}{}
-	for _, item := range input.Facts.PackageScripts {
-		packageScripts[item.PackageName] = toSet(item.Scripts)
-	}
 	rootScripts := toSet(input.Facts.RootScripts)
 	trackedFiles := toSet(input.Facts.TrackedFiles)
 	var packageNamePattern *regexp.Regexp
@@ -842,7 +840,7 @@ func verifyCommandAdmission(input input) ([]string, error) {
 				EnvironmentPolicy:  input.Policy.EnvironmentPolicy,
 				Matcher:            matcher,
 				PackageNamePattern: packageNamePattern,
-				PackageScripts:     packageScripts,
+				PackageScripts:     input.Facts.PackageScripts,
 				RootScripts:        rootScripts,
 				TrackedFiles:       trackedFiles,
 				TestPathGlobs:      compiledTestGlobs[matcherIndex],
@@ -1244,14 +1242,6 @@ func sortedUniqueFailures(values []string) []string {
 	result := keys(set)
 	sort.Strings(result)
 	return result
-}
-
-func sameStringSet(left []string, right []string) bool {
-	leftSorted := append([]string{}, left...)
-	rightSorted := append([]string{}, right...)
-	sort.Strings(leftSorted)
-	sort.Strings(rightSorted)
-	return strings.Join(leftSorted, "\n") == strings.Join(rightSorted, "\n")
 }
 
 func sameOrderedStrings(left []string, right []string) bool {

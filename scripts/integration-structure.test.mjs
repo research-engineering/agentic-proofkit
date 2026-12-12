@@ -118,6 +118,9 @@ function enumDomain(command, specimen, path, values, neighbors = []) {
     valid(command, replace(specimen, path, value), false, path + '/phase-domain');
   }
 }
+const whitespace = ['\t', '\n', '\v', '\f', '\r', ' ', '\u0085', '\u00a0', '\u1680',
+  ...Array.from({length: 11}, (_, index) => String.fromCodePoint(0x2000 + index)),
+  '\u2028', '\u2029', '\u202f', '\u205f', '\u3000'];
 function canonicalText(command, specimen, path, nullable = false) {
   valid(command, replace(specimen, path, 'x'), true, path + '/canonical-minimum');
   for (const value of ['failure', 'a\nb', '\ufeffx', 'x\ufeff', ...(nullable ? [null] : [])]) {
@@ -126,14 +129,27 @@ function canonicalText(command, specimen, path, nullable = false) {
   for (const value of ['', 0, {}]) {
     valid(command, replace(specimen, path, value), false, path + '/canonical');
   }
-  const whitespace = ['\t', '\n', '\v', '\f', '\r', ' ', '\u0085', '\u00a0', '\u1680',
-    ...Array.from({length: 11}, (_, index) => String.fromCodePoint(0x2000 + index)),
-    '\u2028', '\u2029', '\u202f', '\u205f', '\u3000'];
   for (const space of whitespace) {
     for (const value of [space + 'failure', 'failure' + space]) {
       valid(command, replace(specimen, path, value), false, path + '/canonical');
     }
     valid(command, replace(specimen, path, 'a' + space + 'b'), true, path + '/canonical-member');
+  }
+}
+
+function transactionPath(command, specimen, path) {
+  // Structural length counts scalars. Native admission also checks UTF-8 bytes and path identity.
+  for (const value of ['x', 'failure', '\ufeffx', 'x\ufeff', 'a/b', 'x'.repeat(1024), '\u{1f600}'.repeat(1024)]) {
+    valid(command, replace(specimen, path, value), true, path + '/path-member');
+  }
+  for (const value of ['', 0, {}, null, '/a', 'a/', 'a//b', 'a\\b', 'x'.repeat(1025), '\u{1f600}'.repeat(1025)]) {
+    valid(command, replace(specimen, path, value), false, path + '/path-boundary');
+  }
+  for (const character of new Set([...whitespace, ...Array.from({length: 32}, (_, i) => String.fromCodePoint(i)), '\x7f'])) {
+    const allowed = character >= ' ' && character !== '\x7f';
+    for (const value of [character + 'a', 'a' + character, 'a' + character + 'b']) {
+      valid(command, replace(specimen, path, value), allowed, path + '/path-character');
+    }
   }
 }
 
@@ -269,10 +285,10 @@ test('public transaction children retain closure, snapshot discriminants and inc
     valid(command, replace(plan, ['transaction', 'operations'], Array.from({length: count}, () => structuredClone(transaction.operations[0]))), count >= 1 && count <= 32);
   }
   enumDomain(command, plan, ['transaction', 'operations', 0, 'action'], ['create', 'replace', 'delete', 'unchanged']);
-  canonicalText(command, plan, ['transaction', 'operations', 0, 'path']);
-  canonicalText(command, replace(plan, ['transaction', 'createdDirectories'], ['x']), ['transaction', 'createdDirectories', 0]);
-  for (const createdDirectories of [[], ['a'], ['a', 'a']]) valid(command, replace(plan, ['transaction', 'createdDirectories'], createdDirectories));
-  for (const createdDirectories of [[''], [' a'], ['a '], [null]]) valid(command, replace(plan, ['transaction', 'createdDirectories'], createdDirectories), false);
+  transactionPath(command, plan, ['transaction', 'operations', 0, 'path']);
+  transactionPath(command, replace(plan, ['transaction', 'createdDirectories'], ['x']), ['transaction', 'createdDirectories', 0]);
+  for (const createdDirectories of [[], ['a'], ['a', 'a'], [' a'], ['a ']]) valid(command, replace(plan, ['transaction', 'createdDirectories'], createdDirectories));
+  for (const createdDirectories of [[''], ['\ta'], ['a\n'], [null]]) valid(command, replace(plan, ['transaction', 'createdDirectories'], createdDirectories), false);
   for (const position of ['before', 'after']) {
     const path = ['transaction', 'operations', 0, position];
     const absent = {byteCount: 0, exists: false, mode: '0000', sha256: null};

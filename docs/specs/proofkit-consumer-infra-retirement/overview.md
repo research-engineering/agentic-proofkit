@@ -16,7 +16,8 @@ approval, rollout approval, and production decisions.
 
 - `REQ-PROOFKIT-RETIRE-001`: migration plans keep old and new proof owners
   explicit and block retirement unless caller-provided parity evidence and
-  post-retirement validation commands exist.
+  post-retirement validation commands exist. Repeated causes for the same
+  owner yield one blocker per reason.
 - `REQ-PROOFKIT-RETIRE-002`: package runtime dependency admission validates
   caller-provided installed package identity and location facts without reading
   package manager state or resolving packages.
@@ -25,7 +26,8 @@ approval, rollout approval, and production decisions.
   without owning repository command policy or lockfile freshness.
 - `REQ-PROOFKIT-RETIRE-004`: repo-profile structural and command admission
   validates caller-owned profile, path, command, and environment facts without
-  scanning repositories or approving native proof coverage.
+  scanning repositories or approving native proof coverage. Conflicting
+  declarations for one generated path or package fail in either order.
 - `REQ-PROOFKIT-RETIRE-005`: adoption workflow plans route legacy migration,
   gradual adoption, and release-channel scenarios to existing Proofkit
   primitives through bounded structured command refs.
@@ -39,12 +41,13 @@ approval, rollout approval, and production decisions.
   candidate boundaries advisory, exposes owner-review questions, routes mode
   and checked-scope semantics through one private owner, and fails closed for
   enforcement modes until the consumer admits stable requirements and proof
-  bindings.
+  bindings. In-scope blocked rules survive a passing summary.
 - `REQ-PROOFKIT-RETIRE-008`: adoption doctor reports classify caller-provided
   imperfect-repository migration gaps and non-passing child reports into
   advisory, failed, or blocked states and emit bounded owner-specific guidance
   without scanning repositories or owning semantic boundary decisions;
   unresolved external prerequisites remain blocked in every adoption mode.
+  Missing rule attribution cannot establish exclusion from the touched scope.
 - `REQ-PROOFKIT-RETIRE-009`: workspace manifest fact projection turns explicit
   caller-owned manifest records into registry-compatible workspace facts and
   planning inputs without reading manifests from disk or owning package-manager

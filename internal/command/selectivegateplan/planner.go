@@ -71,25 +71,19 @@ func buildPlan(input input) map[string]any {
 		}
 	}
 	sort.Strings(proofLikePaths)
-	touchedWitnessPaths := map[string]struct{}{}
-	for _, witness := range input.TouchedRequirementWitnesses {
-		touchedWitnessPaths[witness.Path] = struct{}{}
-	}
 	requirementImpactTouched := input.RequirementImpactTouched || len(proofLikePaths) > 0
 	if requirementImpactTouched {
 		push(command{ID: "requirement-impact", Command: input.RequirementImpactCommand, Reason: "changed_requirement_or_proof_surface"})
 	}
+	touchedWitnessPaths := map[string]struct{}{}
 	for _, witness := range input.TouchedRequirementWitnesses {
+		touchedWitnessPaths[witness.Path] = struct{}{}
 		for _, commandText := range witness.Commands {
 			sourcePath := witness.Path
 			push(command{ID: "requirement-witness", Command: commandText, Reason: "changed_requirement_witness", SourcePath: &sourcePath})
 		}
 	}
-	for _, path := range proofLikePaths {
-		if _, ok := touchedWitnessPaths[path]; !ok {
-			failures = append(failures, fmt.Sprintf("proof-like path changed without requirement witness binding: %s", path))
-		}
-	}
+	failures = append(failures, unboundProofFailures(proofLikePaths, touchedWitnessPaths)...)
 	if len(input.DependencyPaths) > 0 {
 		push(command{ID: "dependency-freshness", Command: input.DependencyCommand, Reason: "workspace_dependency_surface_changed"})
 	}
@@ -144,6 +138,16 @@ func buildPlan(input input) map[string]any {
 	}
 }
 
+func unboundProofFailures(paths []string, bound map[string]struct{}) []string {
+	var failures []string
+	for _, path := range paths {
+		if _, ok := bound[path]; !ok {
+			failures = append(failures, "proof-like path changed without requirement witness binding: "+path)
+		}
+	}
+	return failures
+}
+
 func assessUnknownEdges(edges []unknownEdge, coverage []fallbackCoverage, failures *[]string) []unknownEdgeAssessment {
 	result := make([]unknownEdgeAssessment, 0, len(edges))
 	for _, edge := range edges {
@@ -168,18 +172,7 @@ func generatedArtifactObligations(rules []generatedArtifactRule, changedPaths []
 	changed := stringSet(changedPaths)
 	result := []generatedArtifactObligation{}
 	for _, rule := range rules {
-		sourceChanged := false
-		for _, pattern := range rule.SourceOfTruthPatterns {
-			for _, path := range changedPaths {
-				if pattern.MatchAdmitted(path) {
-					sourceChanged = true
-					break
-				}
-			}
-			if sourceChanged {
-				break
-			}
-		}
+		sourceChanged := pathpattern.SourceChanged(rule.Path, rule.SourceOfTruthPatterns, changedPaths)
 		_, generatedChanged := changed[rule.Path]
 		if generatedChanged && !sourceChanged {
 			*failures = append(*failures, "changed generated artifact without source change: "+rule.Path)

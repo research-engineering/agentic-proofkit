@@ -18,6 +18,7 @@
     "tests/matrix/harness",
     "tests/visual/environment-probe.mjs",
     "tests/visual/environment.json",
+    "tests/visual/exact-png.mjs",
     "tests/visual/fonts.conf"
   ]
 }

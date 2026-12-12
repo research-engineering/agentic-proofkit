@@ -64,6 +64,22 @@ func (pattern Pattern) MatchAdmitted(target string) bool {
 	return target == pattern.exactPrefix || strings.HasPrefix(target, pattern.exactPrefix+"/")
 }
 
+// SourceChanged looks for an independently changed input of a generated file.
+// Both paths and patterns must already be admitted by the caller.
+func SourceChanged(generatedPath string, patterns []Pattern, changedPaths []string) bool {
+	for _, path := range changedPaths {
+		if path == generatedPath {
+			continue
+		}
+		for _, pattern := range patterns {
+			if pattern.MatchAdmitted(path) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (pattern Pattern) Match(target string) bool {
 	safeTarget, err := admit.SafeRepoRelativePath(target, "path")
 	return err == nil && pattern.MatchAdmitted(safeTarget)

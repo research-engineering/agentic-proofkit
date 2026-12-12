@@ -26,14 +26,18 @@ execution receipts, and merge policy.
 - `REQ-PROOFKIT-SPEC-003`: witness planning accepts caller-owned structured
   command metadata, scheduler constraints, environment classes, and
   binding-derived command projections only through admitted witness vocabulary
-  and conservative safe argv policy. Self-hosting bindings and witness plans
-  preserve command ids, argv, and environment classes without executing
-  commands or selecting repository policy.
+  and conservative safe argv policy. The scheduler checks canonical path and
+  glob selectors for parallel conflicts before issuing command digests.
+  Self-hosting bindings and witness plans preserve command ids, argv, and
+  environment classes without executing commands or selecting repository policy.
 - `REQ-PROOFKIT-SPEC-004`: selective planning and selective evidence reports
   keep canonical changed-path facts, resolvable agent references, planned
   commands, receipts, evidence class, producer-admission state, and obligation
   candidates explicit, keep merge approval consumer-owned, and fail closed for
-  unknown or unmatched proof inputs.
+  unknown or unmatched proof inputs. Path spelling, including leading and
+  trailing spaces, survives plan re-admission and receipt matching. A changed
+  generated output needs a distinct changed source. Each changed witness path
+  must account for every catalog binding on that path.
 - `REQ-PROOFKIT-SPEC-005`: rendered proof views and agent envelopes remain
   bounded, reference-closed derived presentations over structured source and
   never become canonical proof or requirement authority; agent envelopes also
@@ -66,7 +70,8 @@ execution receipts, and merge policy.
   contradictory repeated projections, one-sided retained parent references,
   compact scenario-to-route drift, and unowned or inconsistent state/class
   vocabulary. The coverage basis proves internal projection consistency, not
-  source authenticity or producer identity.
+  source authenticity or producer identity. Within each falsifier equivalence
+  class, replacement edges form an acyclic graph with a single active owner.
 - `REQ-PROOFKIT-SPEC-007`: caller-owned inputs are admitted into canonical
   immutable records before any proof, policy, route, rendering, or report
   decision consumes them.
@@ -74,6 +79,9 @@ execution receipts, and merge policy.
   caller-owned spec hierarchy, source-reference modes, digest facts, overlay
   refs, deterministic output, and tree topology without scanning repositories,
   reading sources, rendering views, or owning requirement/proof semantics.
+  Source and overlay paths retain their spelling. All declared references
+  participate in validation even on duplicate nodes. Only edges with two
+  declared endpoints contribute to reachability and depth.
 - `REQ-PROOFKIT-SPEC-009`: requirement spec tree views render admitted
   caller-owned hierarchy through shared safe browser document fragments,
   deterministic CLI JSON, Markdown, HTML, repository-confined same-parent
@@ -134,12 +142,13 @@ execution receipts, and merge policy.
   invocation forms, process channels, no-input behavior, and leaf dispatch;
   descriptor and help truth remains owned by `REQ-PROOFKIT-QUALITY-004`.
 - `REQ-PROOFKIT-SPEC-019`: explicit catalogs compose content-bound semantic
-  schema-v4 context snapshots with exact expected-digest coverage through
-  existing source, tree, proof, and coverage owners; retired context v1-v3
-  inputs are rejected without ambient repository discovery.
+  schema-v4 context snapshots through existing source, tree, proof, and coverage
+  owners. They preserve exact paths and expected-digest coverage. Inputs using
+  retired context v1-v3 are rejected without ambient repository discovery.
 - `REQ-PROOFKIT-SPEC-020`: bounded context queries select parent-before-child,
   role-aware, reference-closed semantic subsets by stable identity and report
   each active bound without treating bounded absence as source absence.
+  Depth and node-count omissions are disjoint and exclude selected ancestors.
 - `REQ-PROOFKIT-SPEC-021`: the loopback workspace progressively presents
   immutable context, semantic diff, traceability trust states, authority
   boundaries, one exact loopback root URL through one fixed platform launcher
@@ -157,6 +166,8 @@ execution receipts, and merge policy.
   evidence planes, consumes admitted context v4, and accepts
   code topology only as explicit caller-owned input with source-digest,
   parent-edge, abstraction-order, and pre-materialization budget closure.
+  Multiple references from the same node to one requirement contribute one
+  declaration edge to both the budget and the graph.
 - `REQ-PROOFKIT-SPEC-024`: a private representation-neutral requirement-source
   v2 model separates immutable atomic, authoring-layout, and typed-reference
   projections, closes every metadata owner, group-member relation, and typed
@@ -204,13 +215,19 @@ execution receipts, and merge policy.
 - `REQ-PROOFKIT-SPEC-032`: adoption materialization admits candidate artifacts
   through their existing owners, proves cross-record closure, and binds a
   read-only plan plus apply and recovery receipts to complete state identities.
+  A declared test path must agree with the binding even without witness IDs.
+  Manifest and target paths preserve exact spelling. Bounded text distinguishes
+  pending and expected transactions and reports any operations omitted from
+  the plan preview.
 - `REQ-PROOFKIT-SPEC-033`: repository transactions confine bounded immutable
   plans, private journals, atomic target replacement, exact rollback, and
-  action-stable replay recovery. Explicit read-only preparation-residue
-  inspection and observation-bound quarantine preserve unknown evidence and
-  old receipts, reject recognized journals and stale observations, refuse
-  occupied destinations before new active state, and distinguish post-rename
-  uncertainty from success without claiming rollback or repository-wide atomicity.
+  action-stable replay recovery. Version 3 plans and journals charge each
+  unchanged file once against the byte budget. Explicit read-only
+  preparation-residue inspection and observation-bound quarantine preserve
+  unknown evidence and old receipts, reject recognized journals and stale
+  observations, refuse occupied destinations before new active state, and
+  distinguish post-rename uncertainty from success without claiming rollback
+  or repository-wide atomicity.
 - `REQ-PROOFKIT-SPEC-034`: the pre-materialization-to-transactional-
   materialization public version edge binds all three transactional
   materialization routes and their exact public contracts to a compatible
@@ -222,12 +239,18 @@ execution receipts, and merge policy.
   change-plan route replacement, and omitted-route policy to one breaking
   release record without reinterpreting the frozen prior edge.
 
-- `REQ-PROOFKIT-SPEC-036`: full-cohort requirement lookup intersects literal
-  search, owner, lifecycle, and typed descendant scope before byte-bounded
-  paging; navigation and handoff preserve their distinct identities and closure.
+- `REQ-PROOFKIT-SPEC-036` governs full-cohort lookup before byte-bounded paging.
+  Search matches within the requirement ID, owner, resolved invariant, or one
+  shared premise at a time. Results intersect owner, lifecycle, and descendant
+  scope. Anchors preserve the source digest and locate `/invariant` in the
+  resolved requirement. A window of up to 256 navigation rows supports descent
+  to depth 512 and return to ancestors.
 - `REQ-PROOFKIT-SPEC-037`: generation-owned requests, exact explicit Retry,
   distinct error actions, and responsive native panels preserve keyboard
   focus, source selection, and drafts without promoting presentation authority.
+  When the original opener cannot receive focus, closing a modal returns focus
+  to its toolbar control. The workspace keeps session lock reasons visible
+  across content and selection changes.
 
 - `REQ-PROOFKIT-SPEC-038`: Coverage joins the complete lookup cohort to admitted
   coverage rows, preserves both proof modes and the shared fragment contract,

@@ -141,11 +141,7 @@ func admitSourceRef(record map[string]any, nodeID string, index int) (sourceRef,
 		}
 		item.SourceID = sourceID
 	case "path_digest":
-		sourcePathText, err := admit.NonEmptyText(record["sourcePath"], fmt.Sprintf("requirement spec tree source ref %s sourcePath", sourceRefID))
-		if err != nil {
-			return sourceRef{}, err
-		}
-		sourcePath, err := admit.SafeRepoRelativePath(sourcePathText, fmt.Sprintf("requirement spec tree source ref %s sourcePath", sourceRefID))
+		sourcePath, err := admit.RepoRelativePath(record["sourcePath"], fmt.Sprintf("requirement spec tree source ref %s sourcePath", sourceRefID))
 		if err != nil {
 			return sourceRef{}, err
 		}
@@ -244,11 +240,7 @@ func admitOverlay(record map[string]any, index int) (overlay, error) {
 		TargetNodeID:      targetNodeID,
 	}
 	if hasKey(record, "refPath") {
-		refPathText, err := admit.NonEmptyText(record["refPath"], fmt.Sprintf("requirement spec tree overlay %s refPath", overlayID))
-		if err != nil {
-			return overlay{}, err
-		}
-		refPath, err := admit.SafeRepoRelativePath(refPathText, fmt.Sprintf("requirement spec tree overlay %s refPath", overlayID))
+		refPath, err := admit.RepoRelativePath(record["refPath"], fmt.Sprintf("requirement spec tree overlay %s refPath", overlayID))
 		if err != nil {
 			return overlay{}, err
 		}

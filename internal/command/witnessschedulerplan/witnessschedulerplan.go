@@ -7,6 +7,7 @@ import (
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/digest"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/pathpattern"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/report"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/witnesscommand"
 )
@@ -630,7 +631,7 @@ func sortedRuleIDs(raw any, context string, allowEmpty bool) ([]string, error) {
 }
 
 func sortedPaths(raw any, context string, allowEmpty bool) ([]string, error) {
-	return sortedMapped(raw, context, allowEmpty, pathField)
+	return sortedMapped(raw, context, allowEmpty, admit.RepoRelativePath)
 }
 
 func sortedSelectors(raw any, context string, allowEmpty bool) ([]string, error) {
@@ -684,27 +685,19 @@ func preserveSortedUnique(values []string, context string, allowEmpty bool) erro
 }
 
 func selectorText(raw any, context string) (string, error) {
-	value, err := text(raw, context)
-	if err != nil {
+	value, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a repository-relative selector", context)
+	}
+	// The root selector is part of the self-hosting plan. Other selectors
+	// must be canonical before uniqueness, conflict checks and hashing.
+	if value == "." {
+		return value, nil
+	}
+	if err := pathpattern.Validate(value, context); err != nil {
 		return "", err
-	}
-	if len(value) > 0 && (value[0] == '/' || containsStringPart(value, "..")) {
-		return "", fmt.Errorf("%s must not escape the repository", context)
-	}
-	for _, char := range value {
-		if char == '\\' {
-			return "", fmt.Errorf("%s must not escape the repository", context)
-		}
 	}
 	return value, nil
-}
-
-func pathField(raw any, context string) (string, error) {
-	value, err := text(raw, context)
-	if err != nil {
-		return "", err
-	}
-	return admit.SafeRepoRelativePath(value, context)
 }
 
 func text(raw any, context string) (string, error) {
@@ -785,19 +778,6 @@ func contains(values []string, target string) bool {
 	for _, value := range values {
 		if value == target {
 			return true
-		}
-	}
-	return false
-}
-
-func containsStringPart(value string, target string) bool {
-	start := 0
-	for index := 0; index <= len(value); index++ {
-		if index == len(value) || value[index] == '/' {
-			if value[start:index] == target {
-				return true
-			}
-			start = index + 1
 		}
 	}
 	return false

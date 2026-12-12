@@ -427,7 +427,7 @@ func html(view map[string]any) string {
 		Cards: cards,
 		Table: &browserdoc.Table{
 			Columns: []browserdoc.Column{
-				{Key: "requirement", Label: "Requirement"},
+				{Key: "requirement", Label: "Requirement", RecordID: true},
 				{Key: "owner", Label: "Owner"},
 				{Key: "spec", Label: "Spec"},
 				{Key: "claimLevel", Label: "Claim"},
@@ -511,7 +511,7 @@ func compactHTML(view map[string]any) string {
 		Cards: cards,
 		Table: &browserdoc.Table{
 			Columns: []browserdoc.Column{
-				{Key: "binding", Label: "Binding"},
+				{Key: "binding", Label: "Binding", RecordID: true},
 				{Key: "requirement", Label: "Requirement"},
 				{Key: "surface", Label: "Surface"},
 				{Key: "scenario", Label: "Scenario"},

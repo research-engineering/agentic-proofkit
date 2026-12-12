@@ -164,11 +164,7 @@ func admitRoutes(raw any) ([]Route, error) {
 		if err != nil {
 			return nil, err
 		}
-		pathText, err := admit.NonEmptyText(record["path"], "project routing manifest path")
-		if err != nil {
-			return nil, err
-		}
-		targetPath, err := admit.SafeRepoRelativePath(pathText, "project routing manifest path")
+		targetPath, err := admitArtifactPath(record["path"], "project routing manifest path")
 		if err != nil {
 			return nil, err
 		}

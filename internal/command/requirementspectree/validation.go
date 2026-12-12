@@ -51,9 +51,10 @@ func (validator *treeValidator) indexNodes(input admittedInput) {
 	for _, item := range input.Nodes {
 		if _, exists := validator.nodeByID[item.NodeID]; exists {
 			validator.fail("topology.duplicate_node", item.NodeID)
-			continue
+		} else {
+			validator.nodeByID[item.NodeID] = item
 		}
-		validator.nodeByID[item.NodeID] = item
+		// Every declaration contributes reference facts, even for a repeated node.
 		for _, ref := range item.SourceRefs {
 			if _, exists := validator.sourceRefIDs[ref.SourceRefID]; exists {
 				validator.fail("source_ref.duplicate_id", ref.SourceRefID)
@@ -80,11 +81,16 @@ func (validator *treeValidator) indexEdges(input admittedInput) {
 			continue
 		}
 		seen[key] = struct{}{}
-		if _, ok := validator.nodeByID[item.ParentNodeID]; !ok {
+		_, parentExists := validator.nodeByID[item.ParentNodeID]
+		_, childExists := validator.nodeByID[item.ChildNodeID]
+		if !parentExists {
 			validator.fail("topology.missing_edge_parent", item.ParentNodeID)
 		}
-		if _, ok := validator.nodeByID[item.ChildNodeID]; !ok {
+		if !childExists {
 			validator.fail("topology.missing_edge_child", item.ChildNodeID)
+		}
+		if !parentExists || !childExists {
+			continue
 		}
 		validator.childrenByParent[item.ParentNodeID] = append(validator.childrenByParent[item.ParentNodeID], item.ChildNodeID)
 		validator.parentByChild[item.ChildNodeID] = append(validator.parentByChild[item.ChildNodeID], item.ParentNodeID)
@@ -154,9 +160,7 @@ func (validator *treeValidator) detectCycleFrom(nodeID string, color map[string]
 	color[nodeID] = 1
 	stack[nodeID] = struct{}{}
 	for _, childID := range validator.childrenByParent[nodeID] {
-		if _, ok := validator.nodeByID[childID]; ok {
-			validator.detectCycleFrom(childID, color, stack, depth+1)
-		}
+		validator.detectCycleFrom(childID, color, stack, depth+1)
 	}
 	delete(stack, nodeID)
 	color[nodeID] = 2
@@ -166,10 +170,7 @@ func (validator *treeValidator) validateSiblingOrder() {
 	for parentID, childIDs := range validator.childrenByParent {
 		orders := map[int]string{}
 		for _, childID := range childIDs {
-			child, ok := validator.nodeByID[childID]
-			if !ok {
-				continue
-			}
+			child := validator.nodeByID[childID]
 			if existing, exists := orders[child.DisplayOrder]; exists {
 				validator.fail("topology.sibling_display_order_collision", parentID+":"+existing+":"+childID)
 				continue

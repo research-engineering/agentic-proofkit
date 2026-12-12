@@ -22,6 +22,35 @@ func TestBuildAcceptsCompletePilotContract(t *testing.T) {
 	}
 }
 
+func TestTimingBudgetPreservesExactDecimalSign(t *testing.T) {
+	for _, row := range []struct {
+		token string
+		valid bool
+	}{
+		{"-1", false}, {"-1e-500", false}, {"-0.01E-500", false},
+		{"-0", true}, {"-0.00e-500", true}, {"0", true}, {"1e-500", true}, {"1.25", true},
+		{"1e500", false},
+	} {
+		t.Run(row.token, func(t *testing.T) {
+			input := validPilotInput()
+			input["timingBudget"].(map[string]any)["maxAddedSeconds"] = json.Number(row.token)
+			record, exit, err := Build(input, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := record.Summary["maxAddedSeconds"]
+			if row.valid {
+				if exit != 0 || record.State != "passed" || got != json.Number(row.token) {
+					t.Fatalf("valid number changed: exit=%d state=%s value=%v", exit, record.State, got)
+				}
+			} else if exit != 1 || record.State != "failed" || got != 0 || len(record.RuleResults) != 1 ||
+				record.RuleResults[0].Message != "maxAddedSeconds must be a finite number >= 0" {
+				t.Fatalf("invalid number survived: exit=%d state=%s value=%v rules=%v", exit, record.State, got, record.RuleResults)
+			}
+		})
+	}
+}
+
 func TestBuildRejectsUnknownPilotContractField(t *testing.T) {
 	commandcoverage.SemanticRoute(t, "proofkit.command_coverage.source_oracle.v1.022694204409755669452952597914671471098671263975815015361039173611690240692220")
 	input := validPilotInput()

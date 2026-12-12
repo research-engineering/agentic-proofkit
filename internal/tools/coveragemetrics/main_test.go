@@ -1127,6 +1127,38 @@ func bindingSelectorFixture(scenarioID, witnessPath, selector string) bindingSce
 	}
 }
 
+func TestBuildMetricsRequiresNonemptyKnownScenarioCommands(t *testing.T) {
+	plan := witnessPlan{Commands: []struct {
+		ID string `json:"id"`
+	}{{"one"}, {"two"}}}
+	for _, tc := range []struct {
+		name       string
+		commands   []string
+		diagnostic string
+	}{
+		{"missing", nil, "emptyCommandLists=[scenario]"},
+		{"empty", []string{}, "emptyCommandLists=[scenario]"},
+		{"unknown", []string{"one", "other"}, "emptyCommandLists=[]"},
+		{"multiple", []string{"one", "two"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bindings := bindingFile{
+				Requirements: []bindingRequirement{{RequirementID: "REQ", ProofState: "witness_backed"}},
+				Bindings:     []bindingScenario{{RequirementID: "REQ", ScenarioID: "scenario", CommandIDs: tc.commands}},
+			}
+			m := buildMetrics([]requirementRecord{{RequirementID: "REQ"}}, bindings, plan, cliContract{}, testevidenceinventory.Inventory{})
+			err := requireNoLinkageDeadZones(m.DeadZones)
+			if tc.diagnostic == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.diagnostic) || strings.Join(m.DeadZones.ScenarioWithoutCommandIDs, ",") != "scenario" {
+				t.Fatalf("dead zones = %+v, error = %v", m.DeadZones, err)
+			}
+		})
+	}
+}
+
 func TestBuildMetricsReportsScenarioWithoutRequirement(t *testing.T) {
 	metrics := buildMetrics(
 		[]requirementRecord{{RequirementID: "REQ-OK", ClaimLevel: "blocking", Lifecycle: lifecycle{State: "active"}}},

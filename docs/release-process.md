@@ -16,7 +16,7 @@ reviewed source
   -> publish readiness
   -> npm leg: publication or exact-byte match, registry identity,
      root-only registry install, signatures and JSON CLI ABI proof
-     + optional parallel PyPI leg: publication or exact-byte match and registry identity
+  -> optional PyPI leg after npm: publication or exact-byte match and registry identity
   -> final registry-bound release manifest, release notes, and checksums
      (the candidate SBOM is retained, not regenerated)
   -> optional checksum-bound GitHub artifact attestations
@@ -68,8 +68,8 @@ release notes, and deterministic SBOM candidate evidence from explicit package,
 registry, and release evidence. `checksums.sha256` covers distributable archive
 assets, including the SBOM file itself. `metadata-checksums.sha256` covers
 public release metadata assets such as `release-manifest.json` and release
-notes. Post-create workflow evidence such as `github-release.json` and
-attestation records is retained under `retained-evidence-checksums.sha256`
+notes. The current attempt, `github-release.json`, and the attestation record
+are retained under `retained-evidence-checksums.sha256`
 instead of being treated as public release assets.
 `sbom-subjects.sha256` covers only the package and wheel subjects described by
 that SBOM, so SBOM attestations do not make the SBOM file describe itself.
@@ -191,6 +191,15 @@ registry byte equality must be proven first and `latest` must equal the change
 record `version`. This separates a new release edge from an idempotent replay
 and rejects skipped or stale predecessor chains.
 
+All tag pushes and publish dispatches share the package concurrency group.
+Candidate-only dispatches keep per-ref groups. The npm job repeats the
+lineage check against a fresh online `latest` lookup after classifying the
+exact version and before publishing or accepting an existing match. The
+optional PyPI job depends on successful npm verification and rechecks that
+`latest` still names this version before handling wheels. This ordering also
+applies to retried publisher jobs. It makes no FIFO guarantee and does not
+serialize changes made outside this workflow.
+
 Both npm release legs admit absence only after `npm view --json` fails and
 `releasepreflight npm-absent` admits its stdout: at most 64 KiB of strict JSON,
 only an `error` object, exact string `code` equal to `E404`, and optional opaque
@@ -250,26 +259,27 @@ The `release` workflow must:
 5. prove publish readiness before any registry side effect: the tag must equal
    `v<package.json version>`, target a commit reachable from `main`, and have
    npm publish candidate evidence plus PyPI wheel candidates;
-6. publish to public npm through the admitted trusted path, or record
-   `existing_byte_match` when the same version already exists with exact
-   candidate bytes;
-7. when `PROOFKIT_ENABLE_PYPI_PUBLISH=true`, publish to PyPI through the
-   admitted trusted path, or record `existing_byte_match` when the same wheel
-   set already exists with exact candidate bytes;
-8. capture post-publish npm registry identity with package name, version, filename,
-   shasum, and integrity. npm can accept a publish before its scan finishes.
-   Capture polls for availability with about 20 minutes of backoff within a
-   30-minute publisher job; acceptance is not availability. If this wait
-   expires, verify the exact public version and candidate bytes before rerunning
-   failed jobs. Do not republish while the accepted upload is still pending;
-9. when PyPI publication is enabled, capture post-publish PyPI registry identity
-   with package name, version, filename, wheel tags, registry-reported URL,
-   SHA-256, and retained publication mode;
-10. resolve the exact npm version by name, bind the root-only registry lock to
-    the candidate version, tarball URL and integrity, then install from the
-    verified lock with lifecycle scripts disabled; audit signatures before
-    running successful and failed JSON report commands with
-    stdout/stderr/exit-code discipline;
+6. recheck npm lineage and publish to public npm through the admitted trusted
+   path, or record `existing_byte_match` when the same version already exists
+   with exact candidate bytes.
+7. capture post-publish npm registry identity with package name, version,
+   filename, shasum and integrity. npm can accept a publish before its scan
+   finishes. Capture polls for availability with about 20 minutes of backoff
+   within a 30-minute publisher job. If this wait expires, verify the exact
+   public version and candidate bytes before rerunning failed jobs. Do not
+   republish while the accepted upload is still pending.
+8. resolve the exact npm version by name, bind the root-only registry lock to
+   the candidate version, tarball URL and integrity, then install from the
+   verified lock with lifecycle scripts disabled. Audit signatures before
+   running successful and failed JSON report commands with
+   stdout/stderr/exit-code discipline.
+9. when `PROOFKIT_ENABLE_PYPI_PUBLISH=true`, recheck the published npm version
+   against `latest` and publish to PyPI through the admitted trusted path, or
+   record `existing_byte_match` when the same wheel set already exists with
+   exact candidate bytes.
+10. when PyPI publication is enabled, capture post-publish PyPI registry
+    identity with package name, version, filename, wheel tags, registry-reported
+    URL, SHA-256 and retained publication mode.
 11. install and verify the pinned Node/npm toolchain before final metadata
     generation, then run the repository-owned release manifest tool against the
     candidate SBOM plus candidate and registry evidence, retaining Trusted
@@ -281,7 +291,7 @@ The `release` workflow must:
     notes, SBOM, and a release manifest;
 14. retain normalized GitHub Release metadata as workflow release evidence at
     `artifacts/release/github-release.json` after byte-for-byte asset
-    verification, and bind it plus any attestation record with
+    verification, and bind it, the current attempt and the attestation record with
     `artifacts/retained-evidence-checksums.sha256`. The checksum manifest lives
     at the retained artifact root and uses exact `release/...` and
     `attestations/...` paths, so standard checksum verification executes against
@@ -297,6 +307,42 @@ requires `GITHUB_REF_PROTECTED=true` and a GitHub-verified signed annotated tag.
 That hardening mode is enabled only after the repository has an admitted tag
 protection and signing-key policy; otherwise it would be an unreachable release
 precondition rather than a proof.
+
+### Archive creation and replay
+
+Before either registry can change, `publish-readiness` resolves the tag
+against the complete paginated GitHub Release inventory. A failed inventory
+request or incomplete download stops readiness. Only a successful listing
+without this tag selects creation. With no existing archive the public
+manifest records the verified attempt. This includes a retry after registry
+publication where the bytes already exist.
+
+For a listed tag, readiness verifies the original manifest and metadata
+checksums against the tag, commit, package, requested registry channels and
+release notes. A replay must keep the original PyPI setting. Enabling or
+disabling that channel requires a new release. Readiness passes the selection
+and original metadata bytes to both publishers and the final metadata job
+through a single workflow artifact. A replay requires existing byte matches.
+A missing npm version or PyPI wheel set stops it without another upload.
+
+For an existing archive, `releasemanifest --existing-archive` checks the
+original metadata checksums against the downloaded manifest and current
+notes. It reconstructs the original manifest from the current admitted
+artifact snapshot, preserving the original trigger, channel publication modes
+and signature-audit digest. It recomputes the original publisher identities
+and registry-set digest and requires byte equality with the entire archived
+encoding. The registry smoke uses a fixed consumer identity so that its
+temporary directory does not affect the lock digest. The archive job still
+downloads and compares every public asset byte for byte and refuses to create
+a replacement from historical metadata.
+
+Both paths retain `artifacts/release/attempt-manifest.json` with the run ID,
+attempt number, archive mode, public manifest digest and the current manifest.
+Use that attempt's registry and audit evidence with its own manifest. A new
+signature audit does not reproduce the original audit log. Its original
+digest is historical evidence under the archived checksum. The current
+attempt file is excluded from public assets and covered by the retained
+evidence checksum.
 
 ## Post-Publish Evidence
 
@@ -348,6 +394,9 @@ closure before reporting GitHub Release archive evidence as passed.
 Published npm versions are immutable. Rollback means pinning consumers back to
 the previous admitted version and recording that consumer migration evidence.
 It does not delete the published package or mutate release assets.
+PyPI is optional per version. Python consumers must verify availability of
+their previously admitted wheel before restoring its exact pin. The npm
+predecessor alone cannot establish that a corresponding PyPI wheel exists.
 
 ## Public Source Provenance
 

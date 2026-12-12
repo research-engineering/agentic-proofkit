@@ -69,7 +69,7 @@ func TestMaterializationInputStructurePreservesNativeRequest(t *testing.T) {
 	}
 }
 
-func TestMaterializationWrapperPathsPreserveNativeNormalization(t *testing.T) {
+func TestMaterializationWrapperPathsPreserveLiteralNames(t *testing.T) {
 	shape, err := InputShape()
 	if err != nil {
 		t.Fatal(err)
@@ -78,21 +78,33 @@ func TestMaterializationWrapperPathsPreserveNativeNormalization(t *testing.T) {
 	for _, field := range []string{"requirementProofBinding", "testEvidenceInventory"} {
 		child := wire[field].(map[string]any)
 		path := child["path"].(string)
-		for _, padding := range []string{" ", "\t", "\u0085", "\u00a0", "\u2003", "\u2028", "\u3000"} {
+		for _, invalid := range []string{" ", "\u0085\u3000", "\t" + path, path + "\n"} {
+			changed := maps.Clone(child)
+			changed["path"] = invalid
+			if _, _, err := admitArtifactWrapper(changed, field); err == nil {
+				t.Fatalf("%s accepted a blank path or a control character", field)
+			}
+		}
+		for _, padding := range []string{" ", "\u0085", "\u00a0", "\u2003", "\u2028", "\u3000"} {
 			for _, raw := range []string{padding + path, path + padding, padding + path + padding} {
-				candidate := maps.Clone(wire)
-				changed := maps.Clone(child)
-				changed["path"] = raw
-				candidate[field] = changed
+				candidate := cloneRequest(t, wire)
+				candidate[field].(map[string]any)["path"] = raw
+				if field == "requirementProofBinding" {
+					if _, err := admitRequest(candidate); err == nil {
+						t.Fatal("a different binding path satisfied the original proof reference")
+					}
+					source := candidate["requirementSources"].([]any)[0].(map[string]any)
+					materializationSourceMember(source)["fields"].(map[string]any)["proofBindingRefs"] = []any{raw}
+				}
 				request, err := admitRequest(candidate)
 				if err != nil {
-					t.Fatalf("native normalization: %s %v", field, err)
+					t.Fatalf("native path admission: %s %v", field, err)
 				}
-				if request.BindingPath != wire["requirementProofBinding"].(map[string]any)["path"] || request.InventoryPath != wire["testEvidenceInventory"].(map[string]any)["path"] {
-					t.Fatal("native normalization changed canonical artifact paths")
+				if request.BindingPath != candidate["requirementProofBinding"].(map[string]any)["path"] || request.InventoryPath != candidate["testEvidenceInventory"].(map[string]any)["path"] {
+					t.Fatal("native admission changed a literal artifact path")
 				}
 				if _, err := shape.Admit(candidate, "request"); err != nil {
-					t.Fatalf("schema rejected native normalization: %s %v", field, err)
+					t.Fatalf("schema rejected an admitted path: %s %v", field, err)
 				}
 			}
 		}

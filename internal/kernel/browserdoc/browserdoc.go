@@ -80,8 +80,16 @@ type Table struct {
 }
 
 type Column struct {
-	Key   string
-	Label string
+	Key      string
+	Label    string
+	RecordID bool // The row's own identifier, shared with the card heading.
+}
+
+func (column Column) attributes() string {
+	if column.RecordID {
+		return " data-proofkit-record-id"
+	}
+	return ""
 }
 
 type Row struct {
@@ -465,7 +473,7 @@ func table(input Table) string {
 		"<tr>",
 	}
 	for _, column := range input.Columns {
-		parts = append(parts, fmt.Sprintf("<th scope=\"col\">%s</th>", Escape(column.Label)))
+		parts = append(parts, fmt.Sprintf("<th scope=\"col\"%s>%s</th>", column.attributes(), Escape(column.Label)))
 	}
 	parts = append(parts, "</tr>", "</thead>", "<tbody>")
 	for _, row := range input.Rows {
@@ -482,7 +490,7 @@ func tableRow(row Row, columns []Column) string {
 	}
 	parts := []string{fmt.Sprintf("<tr data-proofkit-table-row data-search=\"%s\"%s>", Escape(row.SearchText), filterAttributes(row.FilterValues))}
 	for _, column := range columns {
-		parts = append(parts, "<td>"+breakOpportunities(cells[column.Key])+"</td>")
+		parts = append(parts, "<td"+column.attributes()+">"+breakOpportunities(cells[column.Key])+"</td>")
 	}
 	parts = append(parts, "</tr>")
 	return strings.Join(parts, "\n")
@@ -706,7 +714,7 @@ func css() string {
 		".card>h3+*{margin-top:var(--space-8)}",
 		".card>h2{display:grid;gap:var(--space-4)}",
 		".proofkit-id{display:block;font-family:var(--font-family-mono);font-size:var(--font-size-sm);font-weight:400;color:var(--color-text-muted)}",
-		"html[data-show-ids=false] .proofkit-id{display:none}",
+		"html[data-show-ids=false] :is(.proofkit-id,[data-proofkit-record-id]){display:none}",
 		".proofkit-title{font-weight:700}",
 		".scenario-block{display:grid;gap:var(--space-8)}",
 		"details{border-bottom:var(--border-width) solid var(--color-border)}",

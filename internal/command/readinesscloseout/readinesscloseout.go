@@ -27,7 +27,10 @@ const rowIDPatternBody = `[A-Z]+(?:-[A-Z]+)*-\d+[A-Z]?`
 
 var statusPattern = regexp.MustCompile("^" + statusPatternBody + "$")
 var rowIDPattern = regexp.MustCompile("^" + rowIDPatternBody + "$")
-var markdownStructuralSegmentPattern = regexp.MustCompile(`[\n|]+`)
+
+// A single line break can wrap a claim. Blank lines and table cell boundaries
+// separate subjects before character references are decoded.
+var markdownStructuralSegmentPattern = regexp.MustCompile(`\|+|(?:\r?\n[ \t]*){2,}`)
 var phraseSegmentPattern = regexp.MustCompile(`[.;]+`)
 var strictCharacterReferencePattern = regexp.MustCompile(`&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]+);`)
 var nonAlphaNumericPattern = regexp.MustCompile(`[^a-z0-9]+`)
@@ -71,28 +74,9 @@ var unsafeBlockedScopeTailSet = map[string]struct{}{
 	"unspecified": {},
 }
 
-var nonClaimActionTokenSet = map[string]struct{}{
-	"claim":      {},
-	"claimed":    {},
-	"claiming":   {},
-	"claims":     {},
-	"convert":    {},
-	"converted":  {},
-	"converting": {},
-	"converts":   {},
-	"implied":    {},
-	"implies":    {},
-	"imply":      {},
-	"implying":   {},
-	"promote":    {},
-	"promoted":   {},
-	"promotes":   {},
-	"promoting":  {},
-	"prove":      {},
-	"proved":     {},
-	"proves":     {},
-	"proving":    {},
-}
+var negatedActionPattern = regexp.MustCompile(`^(?:must not|do not|does not|cannot) (claim|convert|imply|promote|prove)(?: |$)`)
+var ambiguousScopePattern = regexp.MustCompile(`\b(?:and|but|or|yet|however|although|while|whereas|unless|except)\b`)
+var predicateAuxiliaryPattern = regexp.MustCompile(`^(?:is|are|was|were|has been|have been) `)
 
 var blockedNonClaimPrefixes = []string{
 	"blocked on ",
@@ -369,16 +353,67 @@ func missingRequiredMarkdownText(markdownText string, requiredText []string, con
 func frontierOverclaimFailures(input closeoutInput) []string {
 	failures := []string{}
 	for _, segment := range normalizedSegments(input.MarkdownText) {
-		if includesAny(segment, input.NegatedNonClaimPhrases) {
-			continue
-		}
 		for _, rule := range input.PhraseRules {
-			if matchesPhraseRule(segment, rule) {
+			if matchesPhraseRule(segment, rule) && !deniesRule(segment, rule, input.NegatedNonClaimPhrases) {
 				failures = append(failures, fmt.Sprintf("backlog must not include frontier overclaim: %s", rule.FailureMessage))
 			}
 		}
 	}
 	return uniqueSorted(failures)
+}
+
+// Recognize only a complete denial of this rule. If the clause has additional
+// subjects or predicates, keep the match for review instead of guessing scope.
+func deniesRule(segment string, rule phraseRule, suppressors []string) bool {
+	if len(suppressors) == 0 || ambiguousScopePattern.MatchString(segment) {
+		return false
+	}
+	for _, phrase := range suppressors {
+		denial := normalizeForPhraseScan(phrase)
+		subject, _, found := strings.Cut(segment, denial)
+		if !found || !equalsPhrase(strings.TrimSpace(subject), rule.SubjectPhrases) {
+			continue
+		}
+		statement := strings.TrimSpace(segment[len(subject):])
+		if match := negatedActionPattern.FindStringSubmatch(statement); match != nil {
+			body := strings.TrimPrefix(statement[len(match[0]):], "that ")
+			return deniesClaim(match[1], body, rule)
+		}
+		// A blocked-on declaration must name its entire scope.
+		if statement == strings.TrimSpace(denial) && equalsPhrase(blockedScope(statement), rule.EvidencePhrases) {
+			return true
+		}
+	}
+	return false
+}
+
+func deniesClaim(action, body string, rule phraseRule) bool {
+	if equalsPhrase(body, rule.DirectClaimPhrases) {
+		return true
+	}
+	isPredicate := func(value string) bool {
+		return equalsPhrase(value, rule.PredicatePhrases) || equalsPhrase(value, rule.DirectClaimPhrases)
+	}
+	for _, evidence := range rule.EvidencePhrases {
+		name := strings.TrimSpace(normalizeForPhraseScan(evidence))
+		if body == name && isPredicate(action) {
+			return true
+		}
+		if predicate, ok := strings.CutPrefix(body, name+" "); ok &&
+			(isPredicate(predicate) || isPredicate(predicateAuxiliaryPattern.ReplaceAllString(predicate, ""))) {
+			return true
+		}
+	}
+	return false
+}
+
+func equalsPhrase(value string, phrases []string) bool {
+	for _, phrase := range phrases {
+		if value != "" && value == strings.TrimSpace(normalizeForPhraseScan(phrase)) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesPhraseRule(segment string, rule phraseRule) bool {
@@ -608,6 +643,9 @@ func admitFrontier(raw any) (frontierPolicy, error) {
 	if err != nil {
 		return frontierPolicy{}, err
 	}
+	if openStatus == closedStatus {
+		return frontierPolicy{}, fmt.Errorf("%s openStatus and closedStatus must differ", context)
+	}
 	openRequiredText, err := textArray(record["openRequiredText"], context+".openRequiredText")
 	if err != nil {
 		return frontierPolicy{}, err
@@ -710,49 +748,27 @@ func admitNegatedNonClaimPhrases(raw any) ([]string, error) {
 
 func isScopedNonClaimSuppressor(value string) bool {
 	normalized := strings.TrimSpace(normalizeForPhraseScan(value))
-	if _, ok := unsafeNegatedNonClaimPhraseSet[normalized]; ok {
+	if strictCharacterReferencePattern.MatchString(value) || ambiguousScopePattern.MatchString(normalized) {
 		return false
 	}
-	if hasBlockedScope(normalized) {
-		return true
-	}
-	return hasNegationToken(normalized) && hasNonClaimActionToken(normalized)
+	return blockedScope(normalized) != "" || negatedActionPattern.MatchString(normalized)
 }
 
-func hasBlockedScope(normalized string) bool {
+func blockedScope(normalized string) string {
 	for _, prefix := range blockedNonClaimPrefixes {
 		if !strings.HasPrefix(normalized, prefix) {
 			continue
 		}
 		tail := strings.TrimSpace(strings.TrimPrefix(normalized, prefix))
 		if _, ok := unsafeBlockedScopeTailSet[tail]; ok {
-			return false
+			return ""
 		}
 		if _, ok := unsafeNegatedNonClaimPhraseSet[tail]; ok {
-			return false
+			return ""
 		}
-		return len(strings.Fields(tail)) > 0
+		return tail
 	}
-	return false
-}
-
-func hasNegationToken(normalized string) bool {
-	padded := " " + normalized + " "
-	return strings.Contains(padded, " cannot ") ||
-		strings.Contains(padded, " do not ") ||
-		strings.Contains(padded, " does not ") ||
-		strings.Contains(padded, " must not ") ||
-		strings.Contains(padded, " no ") ||
-		strings.Contains(padded, " not ")
-}
-
-func hasNonClaimActionToken(normalized string) bool {
-	for _, token := range strings.Fields(normalized) {
-		if _, ok := nonClaimActionTokenSet[token]; ok {
-			return true
-		}
-	}
-	return false
+	return ""
 }
 
 func classificationDiagnostics(input closeoutInput, definition inputDefinition) []report.Diagnostic {

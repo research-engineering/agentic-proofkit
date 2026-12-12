@@ -20,8 +20,10 @@ export function initializePanels(commitSelection) {
   const openers = new Map();
 
   /** @param {HTMLElement | undefined} element */
-  function visible(element) {
-    return element?.isConnected === true && element.getClientRects().length > 0;
+  function restoreFocus(element) {
+    if (!element?.isConnected || element.matches(":disabled") || !element.getClientRects().length) return false;
+    element.focus();
+    return document.activeElement === element;
   }
 
   /** @param {HTMLDialogElement} panel @param {boolean} [restoreFocus] */
@@ -33,10 +35,11 @@ export function initializePanels(commitSelection) {
 
   /** @param {HTMLDialogElement} panel */
   function focusOpener(panel) {
-    const opener = openers.get(panel);
-    const fallback = document.querySelector("#open-inspector");
-    if (visible(opener)) opener?.focus();
-    else if (fallback instanceof HTMLElement && visible(fallback)) fallback.focus();
+    if (restoreFocus(openers.get(panel))) return;
+    // An evidence action remains visible while a pending or locked handoff
+    // disables it. The toolbar opener is independent of request authority.
+    const fallback = document.querySelector(panel === panels.inspector ? "#open-inspector" : "#open-navigation");
+    if (fallback instanceof HTMLElement) restoreFocus(fallback);
   }
 
   function synchronize() {
@@ -103,8 +106,7 @@ export function initializePanels(commitSelection) {
       panels.inspector.open = true;
     }
     synchronize();
-    if (focused instanceof HTMLElement && visible(focused)) focused.focus();
-    else if (focused instanceof HTMLElement) {
+    if (focused instanceof HTMLElement && !restoreFocus(focused)) {
       const focusedPanel = Object.values(panels).find(panel => panel.contains(focused));
       if (focusedPanel) focusOpener(focusedPanel);
     }

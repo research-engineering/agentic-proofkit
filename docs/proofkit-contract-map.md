@@ -101,7 +101,8 @@ output structures, including required nullable fields and typed report
 diagnostics. Their optional inputs in
 `selective-gate-obligation-decision-input` bind those same owners. Native
 admission still owns normalized uniqueness, reference resolution and declared
-trust-policy evaluation. A failed JSON report is an admitted negative result,
+trust-policy evaluation. Check IDs must be unique across both check lists of
+each obligation receipt. A failed JSON report is an admitted negative result,
 not an input-admission error; the latter produces stderr without a report.
 
 Input-admission stderr is a human diagnostic, not a machine contract. A JSON
@@ -141,7 +142,13 @@ set before it are retained.
 
 Adoption workflow output contracts use semantic v2 with wire
 `schemaVersion: 1`, including the workflow carrier of
-`adoption-contract-envelope` and the embedded plan in `scaffold-project-structure`.
+`adoption-contract-envelope`. The workflow embedded in
+`scaffold-project-structure` keeps those semantics.
+The enclosing scaffold output uses semantic v3 and its profile plan uses
+semantic v2, both with wire version 1. In profile provenance, `default`
+identifies the built-in spec glob used without an explicit glob or preset.
+An explicit copy of that glob remains `caller_input`. For grouped JSON
+specifications supply the matching repository globs explicitly.
 For `new_repository` and `existing_gradual_adoption`, missing `presetId`
 requests `preset_choice`;
 missing prepared inputs request `missing_context_ref`. Envelope actions and
@@ -187,6 +194,16 @@ location cannot be proven outside the checked scope. Attributed failures
 outside touched scope remain nonblocking. A report ID is never a substitute
 for an absent rule ID.
 
+For `change plan --agent-envelope`, a repair step's `evidenceRefs` contains
+the current checkpoint's finding IDs. Keep any other retained findings in
+`contextRefs` available for inspection without expanding the repair scope.
+
+For `impact`, include every binding declared for each changed witness path.
+An independently changed source must match a generated artifact's source
+patterns. The generated path itself cannot satisfy that condition. A
+successful selective plan must retain the witness route for each proof-like
+path. Resolve missing routes before collecting evidence.
+
 Selective-evidence output uses semantic v2 with unchanged report wire headers.
 Its envelope joins planned command tuples through generated local command IDs;
 unplanned receipts remain diagnostics rather than planned retry commands.
@@ -196,7 +213,7 @@ artifacts. Command and receipt losses are counted independently before
 filtering; a locator that cannot survive wire admission withholds the whole
 artifact record rather than publishing a diagnostic replacement as a path.
 
-Receipt producer, selective evidence, projection and obligation-decision
+Receipt producer, selective planning, evidence, projection and obligation-decision
 adapters preserve canonical path references through path-specific admission,
 including significant whitespace. Prose privacy remains separate. These
 corrections refresh contract digests without inventing a new wire shape.
@@ -228,6 +245,8 @@ admission and the aggregate expanded work and normalized UTF-8 text before
 building any shard report. The installed input schema describes the exact
 quotas and charges repeated occurrences; it does not implement the aggregate
 calculation or claim exact memory, serialized-output size, or latency bounds.
+Execution order within a successful shard is its dependency-ordered closure
+restricted to owned roots, including dependencies through non-root packages.
 Inputs beyond these operational quotas are rejected without a partial report.
 
 Formal rule:
@@ -385,6 +404,12 @@ Semantic context routes are `requirement-context-compose`,
 | The agent does not know which route applies. | `agent-route` with a known goal, or this map when no route input exists yet. | Escalate to the consumer owner instead of guessing, scanning ambient state, or executing commands. |
 
 ## Routing Rules
+
+For `readiness-closeout`, choose distinct open and closed statuses. The
+classification counts describe submitted labels. Check the report state and
+rule results before using them. Keep each denial with its subject and
+predicate. A denial of one claim cannot qualify another claim in the same
+sentence. The lexical checks do not establish the meaning of arbitrary prose.
 
 For `requirement-spec-tree-view` and `requirement-source-conversion`, `--output`
 publishes a repository-relative file without writing the report to stdout. Add

@@ -98,7 +98,17 @@ func buildPlanWithDependencies(ctx context.Context, rootPath string, targets []T
 	}
 
 	ordered := make([]Target, len(targets))
+	var desiredBytes int64
 	for index, target := range targets {
+		if len(target.Content) > MaximumFileBytes {
+			return Plan{}, fmt.Errorf("repository transaction target %d exceeds the file byte limit", index)
+		}
+		// Desired bytes alone are a lower bound. Bound the private copy
+		// before inspecting the targets and accounting for rollback bytes.
+		desiredBytes += int64(len(target.Content))
+		if desiredBytes > MaximumAggregateBytes {
+			return Plan{}, fmt.Errorf("repository transaction exceeds the aggregate byte limit")
+		}
 		ordered[index] = target
 		ordered[index].Content = append([]byte(nil), target.Content...)
 	}
@@ -138,9 +148,6 @@ func buildPlanWithDependencies(ctx context.Context, rootPath string, targets []T
 		if !target.Absent && (target.Mode == 0 || target.Mode&^fs.ModePerm != 0 || target.Mode.Perm()&0o400 == 0) {
 			return Plan{}, fmt.Errorf("repository transaction target %d mode is invalid", index)
 		}
-		if len(target.Content) > MaximumFileBytes {
-			return Plan{}, fmt.Errorf("repository transaction target %d exceeds the file byte limit", index)
-		}
 		missing, err := inspectParentDirectories(root, path.Dir(targetPath))
 		if err != nil {
 			return Plan{}, err
@@ -161,24 +168,24 @@ func buildPlanWithDependencies(ctx context.Context, rootPath string, targets []T
 		if !target.Absent {
 			after = snapshotForContent(target.Content, target.Mode)
 		}
-		aggregate += before.ByteCount + after.ByteCount
+		operation := Operation{
+			Action: snapshotAction(before, after), After: after, Before: before, Path: targetPath,
+			afterContent: target.Content, beforeContent: beforeContent,
+		}
+		ordered[index].Content = nil
+		if operation.Action == ActionUnchanged {
+			operation.afterContent = beforeContent
+		}
+		aggregate += plan.operationBytes(operation)
 		if aggregate > MaximumAggregateBytes {
 			return Plan{}, fmt.Errorf("repository transaction exceeds the aggregate byte limit")
 		}
-		action := snapshotAction(before, after)
-		if action == ActionDelete {
+		if operation.Action == ActionDelete {
 			if err := verifyDeletionFilesystem(root, targetPath); err != nil {
 				return Plan{}, err
 			}
 		}
-		plan.Operations = append(plan.Operations, Operation{
-			Action:        action,
-			After:         after,
-			Before:        before,
-			Path:          targetPath,
-			afterContent:  append([]byte(nil), target.Content...),
-			beforeContent: beforeContent,
-		})
+		plan.Operations = append(plan.Operations, operation)
 	}
 	for directory := range directories {
 		plan.CreatedDirectories = append(plan.CreatedDirectories, directory)

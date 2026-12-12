@@ -47,6 +47,56 @@ func TestBuildRejectsDAGAndStaleDigest(t *testing.T) {
 	assertFailure(t, record, "topology.multi_parent:submodule")
 }
 
+func TestDuplicateNodeDoesNotHideSourceReferenceFailures(t *testing.T) {
+	input := validTreeInput()
+	nodes := input["nodes"].([]any)
+	duplicate := nodeRecord("module", "module_spec", "Duplicate", 1,
+		pathDigestRef("source.stale", "docs/specs/stale.json", digestA(), digestB()),
+		sourceIDRef("source.meta", "spec.meta"))
+	input["overlays"] = []any{overlayRecord("overlay.stale", "module", "source.stale")}
+	for _, order := range [][]any{{nodes[1], duplicate}, {duplicate, nodes[1]}} {
+		input["nodes"] = []any{nodes[0], order[0], order[1], nodes[2]}
+		record, exit, err := Build(input)
+		if err != nil || exit != 1 || record.State != "failed" {
+			t.Fatalf("duplicate node must fail validation: exit=%d, err=%v", exit, err)
+		}
+		assertFailure(t, record, "topology.duplicate_node:module")
+		assertFailure(t, record, "source_ref.stale_digest:source.stale")
+		assertFailure(t, record, "source_ref.duplicate_id:source.meta")
+		if record.Summary["sourceRefCount"] != 4 || record.Summary["staleSourceRefCount"] != 1 ||
+			record.Summary["failureCount"] != 3 || record.RuleResults[1].Status != "failed" ||
+			record.RuleResults[2].Status != "passed" {
+			t.Fatalf("reference validation depends on topology representative: %+v, %+v", record.Summary, record.RuleResults)
+		}
+	}
+}
+
+func TestMissingEndpointCannotAddReachabilityOrDepth(t *testing.T) {
+	input := validTreeInput()
+	edges := []any{
+		map[string]any{"parentNodeId": "meta", "childNodeId": "module"},
+		map[string]any{"parentNodeId": "module", "childNodeId": "missing"},
+		map[string]any{"parentNodeId": "missing", "childNodeId": "submodule"},
+	}
+	for _, count := range []int{2, 3} {
+		input["edges"] = edges[:count]
+		record, exit, err := Build(input)
+		if err != nil || exit != 1 || record.State != "failed" {
+			t.Fatalf("unresolved edge must fail validation: exit=%d, err=%v", exit, err)
+		}
+		assertFailure(t, record, "topology.missing_edge_child:missing")
+		if count == 3 {
+			assertFailure(t, record, "topology.missing_edge_parent:missing")
+		}
+		assertFailure(t, record, "topology.missing_parent:submodule")
+		assertFailure(t, record, "topology.unreachable_node:submodule")
+		if record.Summary["visitedNodeCount"] != 2 || record.Summary["maxDepth"] != 2 ||
+			record.Summary["edgeCount"] != count {
+			t.Fatalf("unresolved edges must remain declared but never traversed: %+v", record.Summary)
+		}
+	}
+}
+
 func TestBuildRejectsTopologyFalsifiers(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -42,13 +43,15 @@ const (
 	testNPMPackageName    = "@research-engineering/agentic-proofkit"
 	testNPMTarballName    = "research-engineering-agentic-proofkit-1.2.3.tgz"
 	testPythonPackageName = "agentic-proofkit"
-	testPythonWheelName   = "agentic_proofkit-1.2.3-py3-none-any.whl"
 )
 
 var completeFixtureBase completeFixtureCache
 
 func TestMain(m *testing.M) {
 	commandOracleValidateCurrent = func(context.Context, string, commandoracle.Evidence) error { return nil }
+	closeoutCommandSummaries = func() []app.CommandCoverageSummary {
+		return []app.CommandCoverageSummary{{Command: "coverage.command", CommandRef: "proofkit.cli.coverage.command", RouteCount: 1, ProofRouteCandidateCount: 1}}
+	}
 	exitCode := m.Run()
 	if completeFixtureBase.root != "" {
 		_ = os.RemoveAll(completeFixtureBase.root)
@@ -427,7 +430,7 @@ func TestBuildInputFailsClosedForEachBlockingEvidenceClass(t *testing.T) {
 			name:        "missing Python wheel",
 			criterionID: "proofkit.release_closeout.python_wrappers",
 			mutate: func(root string) {
-				mustRemove(t, filepath.Join(root, "artifacts", "pypi", testPythonWheelName))
+				mustRemove(t, filepath.Join(root, "artifacts", "pypi", closeoutWheels()[0].Filename))
 			},
 		},
 		{
@@ -441,13 +444,10 @@ func TestBuildInputFailsClosedForEachBlockingEvidenceClass(t *testing.T) {
 			name:        "stale Python package metadata",
 			criterionID: "proofkit.release_closeout.python_wrappers",
 			mutate: func(root string) {
-				writeJSON(t, filepath.Join(root, "artifacts", "pypi", "python-packages.json"), map[string]any{
-					"packageName":    testPythonPackageName,
-					"packageVersion": "1.2.3",
-					"packages": []any{
-						map[string]any{"name": testPythonPackageName, "version": "9.9.9", "filename": testPythonWheelName},
-					},
-				})
+				path := filepath.Join(root, "artifacts", "pypi", "python-packages.json")
+				record := readJSONMap(t, path)
+				record["packages"].([]any)[0].(map[string]any)["version"] = "9.9.9"
+				writeJSON(t, path, record)
 			},
 		},
 		{
@@ -1248,6 +1248,95 @@ func testIntPointer(value int) *int {
 	return &value
 }
 
+func TestCloseoutRequiresExactlyOneRowPerManifestChannel(t *testing.T) {
+	manifest := packageJSON{Name: testNPMPackageName, Version: "1.2.3", Repository: repositoryJSON{URL: "git+https://github.com/research-engineering/agentic-proofkit.git"}}
+	root := t.TempDir()
+	check := func(t *testing.T, rows []any, want string) {
+		t.Helper()
+		for _, reversed := range []bool{false, true} {
+			ordered := slices.Clone(rows)
+			if reversed {
+				slices.Reverse(ordered)
+			}
+			record := releaseManifestFixture(true)
+			record["channels"] = ordered
+			writeJSON(t, filepath.Join(root, "artifacts/release/release-manifest.json"), record)
+			result := releaseChannelClassificationCriterion(readReleaseManifest(root), manifest)
+			if result.Status != want {
+				t.Errorf("reversed=%v: got %s, want %s", reversed, result.Status, want)
+			}
+		}
+	}
+	rows := releaseManifestFixture(true)["channels"].([]any)
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.(map[string]any)["authorityChannel"].(string))
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []string{"github_release_archive", "pypi_registry_release", "python_wheel_candidate", "registry_release"}) {
+		t.Fatalf("unexpected release channel inventory: %v", ids)
+	}
+	check(t, rows, "satisfied")
+	for i, row := range rows {
+		t.Run(row.(map[string]any)["authorityChannel"].(string), func(t *testing.T) {
+			check(t, slices.Delete(slices.Clone(rows), i, i+1), "missing_evidence")
+			check(t, append(slices.Clone(rows), row), "missing_evidence")
+			swapped := slices.Clone(rows)
+			swapped[(i+1)%len(rows)] = row
+			check(t, swapped, "missing_evidence")
+			for _, key := range []string{"authorityValidator", "kind", "role", "registry", "publisherEnvironment"} {
+				t.Run(key, func(t *testing.T) {
+					rows := releaseManifestFixture(true)["channels"].([]any)
+					channel := rows[i].(map[string]any)
+					if _, required := channel[key]; required {
+						delete(channel, key)
+						check(t, rows, "missing_evidence")
+					}
+					for _, value := range []any{nil, "", "wrong-channel"} {
+						channel[key] = value
+						check(t, rows, "missing_evidence")
+					}
+				})
+			}
+		})
+	}
+	for _, row := range []map[string]any{
+		{"authorityChannel": "registry_release", "status": "planned"},
+		{"authorityChannel": "pypi_registry_release", "status": "candidate"},
+		{"authorityChannel": "tarball_pilot", "status": "candidate"},
+		{"authorityChannel": "unknown", "status": "candidate"},
+	} {
+		check(t, append(slices.Clone(rows), row), "missing_evidence")
+	}
+	for _, key := range []string{"publicationMode", "trustedPublisher", "publisherEnvironment"} {
+		for _, value := range []any{nil, ""} {
+			candidate := releaseManifestFixture(true)["channels"].([]any)
+			candidate[0].(map[string]any)[key] = value
+			check(t, candidate, "missing_evidence")
+		}
+	}
+	for _, mode := range []string{"existing_byte_match", "published_by_workflow", "mixed"} {
+		t.Run(mode, func(t *testing.T) {
+			published := releaseManifestFixtureWithNpmPublication("existing_byte_match", nil)["channels"].([]any)
+			pypi := published[3].(map[string]any)
+			pypi["status"], pypi["publicationMode"] = "published", mode
+			delete(pypi, "nonClaims")
+			if mode != "existing_byte_match" {
+				identity := trustedPublisherFixture("pypi", "publish-pypi")
+				identity["provider"], identity["registry"], identity["projectName"] = "pypi", "https://pypi.org", testPythonPackageName
+				pypi["trustedPublisher"] = identity
+				pypi["publisherEnvironment"] = "github-actions:environment:pypi"
+			}
+			check(t, published, "satisfied")
+			pypi["registry"] = "https://registry.npmjs.org"
+			check(t, published, "missing_evidence")
+			pypi["registry"] = "https://pypi.org"
+			pypi["publisherEnvironment"] = "github-actions:environment:npm-production"
+			check(t, published, "missing_evidence")
+		})
+	}
+}
+
 func TestBuildInputAdmitsWorkflowPublicationTrustedPublisherIdentity(t *testing.T) {
 	root := completeFixture(t)
 	writeReleaseManifest(t, root, releaseManifestFixtureWithNpmPublication("published_by_workflow", trustedPublisherFixture("npm-production", "publish")))
@@ -1649,8 +1738,9 @@ func populateCompleteFixture(t *testing.T, root string) {
 	writeFile(t, filepath.Join(root, ".gitignore"), "artifacts/\n")
 	writeFile(t, filepath.Join(root, "go.mod"), "module example.invalid/proofkit-fixture\n\ngo 1.24\n")
 	writeFile(t, filepath.Join(root, "go.sum"), "")
-	writeJSON(t, filepath.Join(root, "proofkit", "requirement-bindings.json"), map[string]any{"schemaVersion": 1})
-	writeJSON(t, filepath.Join(root, "proofkit", "witness-plan.json"), map[string]any{"schemaVersion": 1})
+	writeJSON(t, filepath.Join(root, "proofkit", "requirement-bindings.json"), fixtureRequirementBindings())
+	writeJSON(t, filepath.Join(root, "proofkit", "witness-plan.json"), fixtureWitnessPlan())
+	writeFixtureRequirementSource(t, root)
 	writeJSON(t, filepath.Join(root, filepath.FromSlash(cliContractPath)), map[string]any{
 		"commands": []any{map[string]any{"command": "coverage.command"}},
 	})
@@ -1661,53 +1751,46 @@ func populateCompleteFixture(t *testing.T, root string) {
 		"repository": map[string]any{"url": "git+https://github.com/research-engineering/agentic-proofkit.git"},
 	})
 	writeJSON(t, filepath.Join(root, filepath.FromSlash(releasechange.RecordPath)), releaseChangeRecordFixture())
-	runFixtureGit(t, root, "add", ".gitignore", "go.mod", "go.sum", "package.json", "proofkit", "release", "source.txt")
+	runFixtureGit(t, root, "add", ".gitignore", "go.mod", "go.sum", "package.json", "proofkit", "release", "source.txt", "docs")
 	runFixtureGit(t, root, "commit", "-m", "fixture")
 	npmBytes := npmArchive(t, npmArchiveHeaders())
 	writeNPMArtifact(t, root, testNPMTarballName, npmBytes)
-	wheelSHA256, binarySHA256 := writePythonWheelFixture(t, root)
-	writeJSON(t, filepath.Join(root, "artifacts", "pypi", "python-packages.json"), map[string]any{
-		"packageName":    testPythonPackageName,
-		"packageVersion": "1.2.3",
-		"packages": []any{
-			map[string]any{"binarySha256": binarySHA256, "filename": testPythonWheelName, "name": testPythonPackageName, "sha256": wheelSHA256, "version": "1.2.3"},
-		},
-	})
+	wheels := writeCloseoutWheels(t, root)
 	changeRecord, err := releasechange.Read(filepath.Join(root, filepath.FromSlash(releasechange.RecordPath)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(root, "artifacts", "release", "release-notes.md"), releasechange.RenderMarkdown(changeRecord, testNPMPackageName, testPythonPackageName, false))
-	writeCloseoutSBOM(t, root, npmBytes, wheelSHA256)
+	writeCloseoutSBOM(t, root, npmBytes, wheels.Packages)
 	writeReleaseManifest(t, root, releaseManifestFixture(true))
 	writeCloseoutArchiveChecksums(t, root)
-	writeChecksumFile(t, root, "artifacts/release/sbom-subjects.sha256", []string{
-		"artifacts/package/" + testNPMTarballName,
-		"artifacts/pypi/" + testPythonWheelName,
-	})
 	execution := writePackageArtifactExecutionFixture(t, root)
 	writeLocalSelfEvidence(t, root, execution)
 }
 
 func writeCloseoutArchiveChecksums(t *testing.T, root string) {
 	t.Helper()
-	writeChecksumFile(t, root, "artifacts/release/checksums.sha256", []string{
-		"artifacts/package/" + testNPMTarballName,
-		"artifacts/pypi/" + testPythonWheelName,
-		"artifacts/release/sbom.cdx.json",
-	})
+	paths := []string{"artifacts/package/" + testNPMTarballName}
+	for _, wheel := range closeoutWheels() {
+		paths = append(paths, "artifacts/pypi/"+wheel.Filename)
+	}
+	writeChecksumFile(t, root, "artifacts/release/sbom-subjects.sha256", paths)
+	writeChecksumFile(t, root, "artifacts/release/checksums.sha256", append(paths, "artifacts/release/sbom.cdx.json"))
 }
 
-func writeCloseoutSBOM(t *testing.T, root string, npmBytes []byte, wheelDigest string) {
+func writeCloseoutSBOM(t *testing.T, root string, npmBytes []byte, wheels []pythonWheel) {
 	t.Helper()
 	binaryDigest := func(payload byte) string { return fmt.Sprintf("%x", sha256.Sum256([]byte{payload})) }
-	subjects := []struct{ path, digest, kind string }{
+	type subject struct{ path, digest, kind string }
+	subjects := []subject{
 		{"artifacts/package/" + testNPMTarballName, fmt.Sprintf("%x", sha256.Sum256(npmBytes)), "application"},
-		{"artifacts/pypi/" + testPythonWheelName, wheelDigest, "application"},
 		{"dist/platform/darwin-arm64/agentic-proofkit", binaryDigest(1), "file"},
 		{"dist/platform/darwin-x64/agentic-proofkit", binaryDigest(2), "file"},
 		{"dist/platform/linux-arm64/agentic-proofkit", binaryDigest(3), "file"},
 		{"dist/platform/linux-x64/agentic-proofkit", binaryDigest(4), "file"},
+	}
+	for _, wheel := range wheels {
+		subjects = append(subjects, subject{"artifacts/pypi/" + wheel.Filename, wheel.Sha256, "application"})
 	}
 	components := make([]any, 0, len(subjects))
 	for _, subject := range subjects {
@@ -1734,9 +1817,41 @@ func closeoutSBOMSubjectHash(t *testing.T, bom map[string]any, ref string) map[s
 	return nil
 }
 
-func writePythonWheelFixture(t *testing.T, root string, extraHeaders ...zip.FileHeader) (string, string) {
+// Independent literal expectations in npmArchiveHeaders order. Each fixture
+// executable has the matching one-byte payload written by npmArchive.
+func closeoutWheels() []pythonWheel {
+	wheel := func(suffix, platformTag string) pythonWheel {
+		tag := "py3-none-" + platformTag
+		return pythonWheel{
+			Name: testPythonPackageName, Version: "1.2.3", PlatformSuffix: suffix, PlatformTag: platformTag,
+			PythonTag: "py3", AbiTag: "none", WheelTag: tag, Filename: "agentic_proofkit-1.2.3-" + tag + ".whl",
+		}
+	}
+	return []pythonWheel{
+		wheel("darwin-arm64", "macosx_13_0_arm64"),
+		wheel("darwin-x64", "macosx_13_0_x86_64"),
+		wheel("linux-arm64", "manylinux_2_17_aarch64"),
+		wheel("linux-x64", "manylinux_2_17_x86_64"),
+	}
+}
+
+func writeCloseoutWheels(t *testing.T, root string, firstExtras ...zip.FileHeader) pythonPackageSet {
 	t.Helper()
-	path := filepath.Join(root, "artifacts", "pypi", testPythonWheelName)
+	set := pythonPackageSet{
+		ArtifactKind: "proofkit.python-package-set.v1", SchemaVersion: 1,
+		PackageName: testPythonPackageName, PackageVersion: "1.2.3", Packages: closeoutWheels(),
+	}
+	for i := range set.Packages {
+		writePythonWheelFixture(t, root, &set.Packages[i], byte(i+1), firstExtras...)
+		firstExtras = nil
+	}
+	writeJSON(t, filepath.Join(root, "artifacts/pypi/python-packages.json"), set)
+	return set
+}
+
+func writePythonWheelFixture(t *testing.T, root string, record *pythonWheel, payload byte, extraHeaders ...zip.FileHeader) {
+	t.Helper()
+	path := filepath.Join(root, "artifacts", "pypi", record.Filename)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1745,13 +1860,13 @@ func writePythonWheelFixture(t *testing.T, root string, extraHeaders ...zip.File
 		t.Fatal(err)
 	}
 	wheel := zip.NewWriter(file)
-	header := &zip.FileHeader{Name: pythonWheelBinaryEntry, Method: zip.Store}
+	header := &zip.FileHeader{Name: pythonWheelBinaryEntry, Method: zip.Deflate, Modified: time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)}
 	header.SetMode(0o755)
 	member, err := wheel.CreateHeader(header)
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := []byte("fixture-binary")
+	binary := []byte{payload}
 	if _, err := member.Write(binary); err != nil {
 		t.Fatal(err)
 	}
@@ -1776,7 +1891,8 @@ func writePythonWheelFixture(t *testing.T, root string, extraHeaders ...zip.File
 	}
 	wheelDigest := sha256.Sum256(content)
 	binaryDigest := sha256.Sum256(binary)
-	return hex.EncodeToString(wheelDigest[:]), hex.EncodeToString(binaryDigest[:])
+	record.Sha256 = hex.EncodeToString(wheelDigest[:])
+	record.BinarySha256 = hex.EncodeToString(binaryDigest[:])
 }
 
 func releaseChangeRecordFixture() map[string]any {
@@ -1796,11 +1912,7 @@ func releaseChangeRecordFixture() map[string]any {
 
 func writeLocalSelfEvidence(t *testing.T, root string, execution packageartifactrecord.Record) {
 	t.Helper()
-	writeJSON(t, filepath.Join(root, filepath.FromSlash(ciProvenancePath)), map[string]any{
-		"ciTrustInputs":  map[string]any{"githubActions": false},
-		"generatedAt":    "2026-07-01T10:00:02Z",
-		"sourceRevision": execution.SourceRevision,
-	})
+	writeFixtureProvenance(t, root, execution.SourceRevision, false)
 	oracle := commandOracleFixture(execution)
 	if err := commandoracle.WriteDiagnostic(root, oracle); err != nil {
 		t.Fatal(err)
@@ -1815,6 +1927,8 @@ func writeLocalSelfEvidence(t *testing.T, root string, execution packageartifact
 	writeJSON(t, filepath.Join(root, "artifacts/proofkit/coverage-metrics.json"), coverage)
 	writeJSON(t, filepath.Join(root, "artifacts/proofkit/self-hosting-proof-receipt-admission-report.json"), selfEvidenceReportFixture("proofkit.proof-receipt-admission", "proofkit.self-hosting.proof-receipts", "proofkit.proof-receipt-admission.boundary", "proofkit.proof-receipt-admission.receipts"))
 	receipt := proofReceiptFixture(execution)
+	producerReceipt := receiptProducerReceiptFixture()
+	bindFixtureArtifacts(t, root, receipt, producerReceipt)
 	alignProofReceiptDigests(t, root, receipt, execution)
 	writeJSON(t, filepath.Join(root, "artifacts/proofkit/self-hosting-proof-receipts.json"), map[string]any{
 		"receiptSetId":  "proofkit.self-hosting.proof-receipts",
@@ -1829,12 +1943,13 @@ func writeLocalSelfEvidence(t *testing.T, root string, execution packageartifact
 		"environmentClasses": []any{packageGateEnvironmentClass},
 		"producers":          []any{receiptProducerFixture()},
 		"receiptKinds":       []any{"proofkit.package-artifact"},
-		"receipts":           []any{receiptProducerReceiptFixture()},
+		"receipts":           []any{producerReceipt},
 		"nonClaims":          []any{"Local receipts are advisory evidence."},
 	})
 	writeJSON(t, filepath.Join(root, "artifacts/proofkit/self-hosting-spec-proof-bundle-admission-report.json"), selfEvidenceReportFixture("proofkit.spec-proof-bundle-admission", "proofkit.self-hosting.spec-proof-bundle", "proofkit.spec-proof-bundle-admission.accepted"))
 	bundle := specProofBundleFixture(execution)
 	bundle["receiptAdmission"].(map[string]any)["receipts"] = []any{receipt}
+	bundle["receiptProducerAdmission"].(map[string]any)["receipts"] = []any{producerReceipt}
 	refreshBundleChildReports(bundle)
 	writeJSON(t, filepath.Join(root, "artifacts/proofkit/self-hosting-spec-proof-bundle.json"), bundle)
 	writeOwnerSelfEvidenceReports(t, root)
@@ -1891,11 +2006,15 @@ func runFixtureGit(t *testing.T, root string, args ...string) {
 func writeGitHubActionsSelfEvidence(t *testing.T, root string) {
 	t.Helper()
 	execution := readPackageArtifactExecutionFixture(t, root)
+	writeFixtureProvenance(t, root, execution.SourceRevision, true)
 	receipt := proofReceiptFixture(execution)
+	producerReceipt := receiptProducerReceiptFixture()
+	bindFixtureArtifacts(t, root, receipt, producerReceipt)
 	alignProofReceiptDigests(t, root, receipt, execution)
 	receipt["receiptId"] = "receipt.github.actions.package-artifact"
 	receipt["producerId"] = "github.actions.package"
 	receipt["runnerClass"] = "github.actions.hosted"
+	receipt["runnerIdentity"] = "github.actions.package"
 	writeJSON(t, filepath.Join(root, "artifacts/proofkit/self-hosting-proof-receipts.json"), map[string]any{
 		"nonClaims":     []any{"Self-hosting receipts remain advisory evidence."},
 		"receiptSetId":  "proofkit.self-hosting.proof-receipts",
@@ -1906,7 +2025,6 @@ func writeGitHubActionsSelfEvidence(t *testing.T, root string) {
 	producer := receiptProducerFixture()
 	producer["producerId"] = "github.actions.package"
 	producer["nonClaim"] = "GitHub Actions package receipts are advisory."
-	producerReceipt := receiptProducerReceiptFixture()
 	producerReceipt["receiptId"] = "receipt.github.actions.package-artifact"
 	producerReceipt["producerId"] = "github.actions.package"
 	producerReceipt["nonClaim"] = "GitHub Actions advisory receipts do not satisfy merge obligations."
@@ -2020,8 +2138,8 @@ func coverageMetricsFixture() map[string]any {
 	return map[string]any{
 		"artifactKind":  "proofkit.coverage-metrics.v2",
 		"schemaVersion": 2,
-		"requirements":  map[string]any{"blocking": 1},
-		"proofBindings": map[string]any{"boundRequirementCount": 1},
+		"requirements":  map[string]any{"active": 1, "blocking": 1, "sourceFiles": 1, "totalRecords": 1},
+		"proofBindings": map[string]any{"boundRequirementCount": 1, "scenarioCount": 1, "witnessBackedRequirementCount": 1},
 		"witnessPlan":   map[string]any{"commandCount": 1},
 		"cliContract":   map[string]any{"commandCount": 1, "commands": []any{"coverage.command"}},
 		"commandRoutes": map[string]any{
@@ -2319,31 +2437,35 @@ func specProofBundleFixture(execution packageartifactrecord.Record) map[string]a
 			"receipts":           []any{receiptProducerReceiptFixture()},
 			"report":             producerReport.JSONValue(),
 		},
-		"requirementBindings": map[string]any{
-			"bindingId": "proofkit.package-boundary.requirement-bindings",
-			"bindings": []any{map[string]any{
-				"commandIds":         []any{"proofkit.package-artifact"},
-				"environmentClasses": []any{packageGateEnvironmentClass},
-				"requirementId":      "REQ-PROOFKIT-PACKAGE-003",
-				"scenarioId":         "proofkit.package-boundary.ci-receipt-anchor",
-				"witnessId":          "proofkit.ci.receipt-anchor",
-				"witnessKind":        "contract",
-				"witnessPath":        "scripts/validate-self-hosting-receipts.go",
-			}},
-			"nonClaims": []any{"Requirement bindings do not execute witnesses."},
-			"requirements": []any{map[string]any{
-				"claimLevel":    "blocking",
-				"nonClaims":     []any{"Fixture requirement does not claim publication."},
-				"ownerId":       "proofkit.package-boundary",
-				"proofState":    "witness_backed",
-				"requirementId": "REQ-PROOFKIT-PACKAGE-003",
-				"specPath":      "docs/specs/proofkit-package-boundary/requirements.v1.json",
-			}},
-			"schemaVersion":   1,
-			"witnessCommands": []any{map[string]any{"command": "npm run package:artifact", "commandId": "proofkit.package-artifact", "environmentClass": packageGateEnvironmentClass}},
-		},
-		"schemaVersion": 1,
-		"witnessPlan":   fixtureWitnessPlan(),
+		"requirementBindings": fixtureRequirementBindings(),
+		"schemaVersion":       1,
+		"witnessPlan":         fixtureWitnessPlan(),
+	}
+}
+
+func fixtureRequirementBindings() map[string]any {
+	return map[string]any{
+		"bindingId": "proofkit.package-boundary.requirement-bindings",
+		"bindings": []any{map[string]any{
+			"commandIds":         []any{"proofkit.package-artifact"},
+			"environmentClasses": []any{packageGateEnvironmentClass},
+			"requirementId":      "REQ-PROOFKIT-PACKAGE-003",
+			"scenarioId":         "proofkit.package-boundary.ci-receipt-anchor",
+			"witnessId":          "proofkit.ci.receipt-anchor",
+			"witnessKind":        "contract",
+			"witnessPath":        "scripts/validate-self-hosting-receipts.go",
+		}},
+		"nonClaims": []any{"Requirement bindings do not execute witnesses."},
+		"requirements": []any{map[string]any{
+			"claimLevel":    "blocking",
+			"nonClaims":     []any{"Fixture requirement does not claim publication."},
+			"ownerId":       "proofkit.package-boundary",
+			"proofState":    "witness_backed",
+			"requirementId": "REQ-PROOFKIT-PACKAGE-003",
+			"specPath":      "docs/specs/proofkit-package-boundary/requirements.v2.json",
+		}},
+		"schemaVersion":   1,
+		"witnessCommands": []any{map[string]any{"command": "npm run package:artifact", "commandId": "proofkit.package-artifact", "environmentClass": packageGateEnvironmentClass}},
 	}
 }
 
@@ -2428,8 +2550,9 @@ func releaseManifestFixture(includePyPINonClaim bool) map[string]any {
 
 func releaseManifestFixtureWithPyPI(status string, includePyPINonClaim bool) map[string]any {
 	pypi := map[string]any{
-		"authorityChannel": "pypi_registry_release",
-		"status":           status,
+		"authorityChannel": "pypi_registry_release", "authorityValidator": "pypiregistry",
+		"kind": "pypi", "role": "python-uv", "registry": "https://pypi.org",
+		"status": status,
 	}
 	if includePyPINonClaim {
 		pypi["nonClaims"] = []any{pypiPlannedNonClaim}
@@ -2439,12 +2562,20 @@ func releaseManifestFixtureWithPyPI(status string, includePyPINonClaim bool) map
 		"package":      map[string]any{"name": testNPMPackageName, "version": "1.2.3"},
 		"channels": []any{
 			map[string]any{
-				"authorityChannel": "registry_release",
-				"nonClaims":        []any{"Local npm package artifacts are candidate tarball evidence; they do not prove npm registry publication, registry install authority, or consumer adoption."},
-				"status":           "candidate",
+				"authorityChannel": "registry_release", "authorityValidator": "releaseauthority",
+				"kind": "public-npm", "role": "javascript-typescript-bun", "registry": "https://registry.npmjs.org",
+				"nonClaims": []any{"Local npm package artifacts are candidate tarball evidence; they do not prove npm registry publication, registry install authority, or consumer adoption."},
+				"status":    "candidate",
 			},
-			map[string]any{"authorityChannel": "github_release_archive", "status": "candidate"},
-			map[string]any{"authorityChannel": "python_wheel_candidate", "status": "candidate"},
+			map[string]any{
+				"authorityChannel": "github_release_archive", "authorityValidator": "releasepreflight.github-release",
+				"kind": "github-release", "role": "archive-provenance", "status": "candidate",
+				"publisherEnvironment": "github-actions:contents-write",
+			},
+			map[string]any{
+				"authorityChannel": "python_wheel_candidate", "authorityValidator": "pythonpackage",
+				"kind": "pypi-wheel-candidate", "role": "python-uv-candidate", "status": "candidate",
+			},
 			pypi,
 		},
 		"nonClaims": []any{"Candidate manifest does not claim publication."},
@@ -2457,6 +2588,9 @@ func releaseManifestFixtureWithNpmPublication(mode string, identity map[string]a
 	npm := channels[0].(map[string]any)
 	npm["status"] = "published"
 	npm["publicationMode"] = mode
+	if mode == "published_by_workflow" || mode == "mixed" {
+		npm["publisherEnvironment"] = "github-actions:environment:npm-production"
+	}
 	if identity != nil {
 		npm["trustedPublisher"] = identity
 	}

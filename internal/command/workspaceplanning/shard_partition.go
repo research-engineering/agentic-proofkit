@@ -48,39 +48,61 @@ func buildShardPartition(input shardInput) map[string]any {
 		if len(roots) == 0 {
 			failures = append(failures, fmt.Sprintf("Shard %d/%d has no owned packages", index+1, input.ShardTotal))
 		}
-		closure, closureFailures := safeNodeList(func() ([]dependencyNode, error) { return dependencyClosure(input.Packages, roots) })
-		failures = append(failures, closureFailures...)
-		executionTargets, executionFailures := safeNodeList(func() ([]dependencyNode, error) { return topological(roots) })
-		failures = append(failures, executionFailures...)
-		closureNames := toSet(packageNodeNames(closure))
+		closure, closureErr := dependencyClosure(input.Packages, roots)
+		if closureErr != nil {
+			failures = append(failures, closureErr.Error())
+		}
+		closureNames := packageNodeNames(closure)
+		inClosure := toSet(closureNames)
+		var rootFailures []string
 		for _, target := range roots {
 			if _, ok := rootSet[target.Name]; !ok {
-				failures = append(failures, fmt.Sprintf("shard %d owns unknown package %s", index, target.Name))
+				rootFailures = append(rootFailures, fmt.Sprintf("shard %d owns unknown package %s", index, target.Name))
 			}
 			if _, ok := seenRoots[target.Name]; ok {
-				failures = append(failures, fmt.Sprintf("package %s appears in multiple shards", target.Name))
+				rootFailures = append(rootFailures, fmt.Sprintf("package %s appears in multiple shards", target.Name))
 			}
-			if _, ok := closureNames[target.Name]; !ok {
-				failures = append(failures, fmt.Sprintf("shard %d dependency closure omits owned package %s", index, target.Name))
+			if _, ok := inClosure[target.Name]; !ok {
+				rootFailures = append(rootFailures, fmt.Sprintf("shard %d dependency closure omits owned package %s", index, target.Name))
 			}
 			// Closure traversal starts from the root record, so its edges must be
 			// the package record's edges or catalog dependencies silently vanish.
 			// A failed closure already rejects the shard with its own diagnostic.
-			if catalog, ok := packagesByName[target.Name]; ok && len(closureFailures) == 0 && !slices.Equal(catalog.WorkspaceDependencies, target.WorkspaceDependencies) {
-				failures = append(failures, fmt.Sprintf("root package %s workspaceDependencies must match its packages record", target.Name))
+			if catalog, ok := packagesByName[target.Name]; ok && closureErr == nil && !slices.Equal(catalog.WorkspaceDependencies, target.WorkspaceDependencies) {
+				rootFailures = append(rootFailures, fmt.Sprintf("root package %s workspaceDependencies must match its packages record", target.Name))
 			}
 			seenRoots[target.Name] = struct{}{}
 		}
-		for _, target := range executionTargets {
-			if _, ok := seenExecutions[target.Name]; ok {
-				failures = append(failures, fmt.Sprintf("package %s executes in multiple roots-only shards", target.Name))
+		localRoots := packageNodeNames(roots)
+		var execution []string
+		if closureErr != nil || len(rootFailures) != 0 {
+			// A rejected shard still reports the independent root-order
+			// diagnostic, including duplicate roots, before linkage failures.
+			ordered, err := topological(roots)
+			if err != nil {
+				failures = append(failures, err.Error())
 			}
-			seenExecutions[target.Name] = struct{}{}
+			execution = packageNodeNames(ordered)
+			failures = append(failures, rootFailures...)
+		} else {
+			// Filter after ordering to retain dependencies through non-owned packages.
+			owned := toSet(localRoots)
+			for _, name := range closureNames {
+				if _, ok := owned[name]; ok {
+					execution = append(execution, name)
+				}
+			}
+		}
+		for _, name := range execution {
+			if _, ok := seenExecutions[name]; ok {
+				failures = append(failures, fmt.Sprintf("package %s executes in multiple roots-only shards", name))
+			}
+			seenExecutions[name] = struct{}{}
 		}
 		shards = append(shards, map[string]any{
-			"dependencyClosurePackageNames": admit.StringSliceToAny(packageNodeNames(closure)),
-			"executionPackageNames":         admit.StringSliceToAny(packageNodeNames(executionTargets)),
-			"rootPackageNames":              admit.StringSliceToAny(packageNodeNames(roots)),
+			"dependencyClosurePackageNames": admit.StringSliceToAny(closureNames),
+			"executionPackageNames":         admit.StringSliceToAny(execution),
+			"rootPackageNames":              admit.StringSliceToAny(localRoots),
 			"shardIndex":                    index,
 			"shardLabel":                    fmt.Sprintf("%d-of-%d", index+1, input.ShardTotal),
 			"shardTotal":                    input.ShardTotal,
@@ -194,12 +216,4 @@ func selectShardRoots(roots []dependencyNode, index int, total int) ([]dependenc
 		}
 	}
 	return result, nil
-}
-
-func safeNodeList(fn func() ([]dependencyNode, error)) ([]dependencyNode, []string) {
-	values, err := fn()
-	if err != nil {
-		return []dependencyNode{}, []string{err.Error()}
-	}
-	return values, []string{}
 }

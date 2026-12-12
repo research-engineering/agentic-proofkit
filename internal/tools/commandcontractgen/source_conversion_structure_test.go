@@ -48,11 +48,24 @@ func TestSourceConversionVariantsCoverTheClosedTargetVocabulary(t *testing.T) {
 		for _, raw := range definition["fieldTree"].(map[string]any)["variants"].([]any) {
 			variant := raw.(map[string]any)
 			when := variant["when"].([]any)
+			if len(when) == 0 {
+				t.Fatalf("%s variant has no condition", item.direction)
+			}
 			condition, ok := when[0].(string)
-			if len(when) != 1 || !ok || !strings.HasPrefix(condition, "--to ") {
+			if !ok || !strings.HasPrefix(condition, "--to ") || len(strings.Fields(condition)) < 2 {
 				t.Fatalf("%s variant condition %v is not one --to selection", item.direction, when)
 			}
 			target := strings.Fields(condition)[1]
+			if item.direction == "output" {
+				// These are the only admitted modes that emit JSON to stdout.
+				// Publication alone emits no stdout. Mirroring requires publication.
+				prefix := "--to " + target
+				if len(when) != 2 || when[0] != prefix+" without --output" || when[1] != prefix+" --output --mirror-output" {
+					t.Fatalf("output --to %s must cover direct and mirrored stdout, got %v", target, when)
+				}
+			} else if len(when) != 1 {
+				t.Fatalf("input --to %s must have one condition, got %v", target, when)
+			}
 			selected = append(selected, target)
 			// The published schema shares repeated subtrees; version navigation
 			// and owner equality read its expansion, the native owner schema.

@@ -1108,7 +1108,7 @@ const existingReleaseReadOnlyBlockSHA256 = "b80fff2c67ae5b02d78f39e3551b18dc75b9
 
 func validateExistingReleasePath(run string) error {
 	startMarker := `if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then`
-	endMarker := "\nfi\ngh release create"
+	endMarker := "\nfi\n" + `test "$(jq -er .archiveMode artifacts/release/attempt-manifest.json)" = new` + "\ngh release create"
 	start := strings.Index(run, startMarker)
 	if start < 0 {
 		return errors.New("existing-release branch is missing")
@@ -1135,4 +1135,180 @@ func validateExistingReleasePath(run string) error {
 		return fmt.Errorf("existing-release branch digest=%s, want exact owner digest %s", actual, existingReleaseReadOnlyBlockSHA256)
 	}
 	return nil
+}
+
+// Exercise the actual archive selector without reaching any provider. Only a
+// successful complete listing can select creation. A failed download must never
+// turn a replay into a new release.
+func TestReleaseArchiveSelection(t *testing.T) {
+	workflow := readWorkflowForTest(t, filepath.Join("..", ".github", "workflows", "release.yml"))
+	steps := workflow.Jobs["publish-readiness"].Steps
+	index := func(name string) int {
+		t.Helper()
+		i, err := uniqueStepIndex(steps, name)
+		if err != nil || i < 0 {
+			t.Fatalf("release archive step %q: index %d, err %v", name, i, err)
+		}
+		return i
+	}
+	resolve, check, upload := index("Resolve release archive"), index("Verify original release channels"), index("Retain archive selection")
+	const selectionName = "release-archive-selection-${{ github.sha }}"
+	if !(resolve < check && check < upload) ||
+		canonicalWorkflowExpression(withString(steps[check].Env, "PYPI_ENABLED")) != "vars.proofkit_enable_pypi_publish=='true'" ||
+		singleLineRun(steps[check].Run) != `go run ./internal/tools/releasemanifest --check-archive "$PYPI_ENABLED"` ||
+		withString(steps[upload].With, "name") != selectionName || withString(steps[upload].With, "path") != "artifacts/original" ||
+		withString(steps[upload].With, "if-no-files-found") != "error" {
+		t.Fatal("readiness must freeze the original archive and requested channel set before publication")
+	}
+	resolveRun := steps[resolve].Run
+	for _, consumer := range []struct{ job, step string }{
+		{"publish", "Publish to npm"}, {"publish-pypi", "Prepare PyPI distributions"}, {"release-metadata", "Build final release metadata"},
+	} {
+		job := workflow.Jobs[consumer.job]
+		steps = job.Steps
+		download, consume := index("Download archive selection"), index(consumer.step)
+		if download >= consume || withString(steps[download].With, "name") != selectionName || withString(steps[download].With, "path") != "artifacts/original" {
+			t.Fatalf("%s must first obtain the exact readiness selection", consumer.job)
+		}
+		if consumer.job == "release-metadata" {
+			if singleLineRun(steps[consume].Run) != `go run ./internal/tools/releasemanifest "$(<artifacts/original/archive-mode)"` ||
+				!strings.Contains(withString(steps[index("Upload final release metadata")].With, "path"), "artifacts/release/attempt-manifest.json") {
+				t.Fatal("release metadata must select the checked projection and retain the current attempt")
+			}
+		} else if !slices.Contains(needsList(job.Needs), "publish-readiness") {
+			t.Fatalf("%s must require archive readiness", consumer.job)
+		}
+	}
+	const fixture = `
+gh() {
+	case "$1" in
+	api)
+		[[ "$*" == "api --paginate repos/example/repository/releases?per_page=100 --jq .[].tag_name" ]] || return 97
+		printf '%s\n' v1.2.30 v1.2.4
+		if [[ "$CASE" == "unavailable" ]]; then return 42; fi
+		if [[ "$CASE" != "absent" ]]; then printf '%s\n' v1.2.3; fi
+		;;
+	release)
+		[[ "$*" == "release download v1.2.3 --dir artifacts/original --pattern release-manifest.json --pattern metadata-checksums.sha256" ]] || return 97
+		printf 'download\n' >> "$GITHUB_OUTPUT"
+		[[ "$CASE" != "incomplete" ]]
+		;;
+	*) return 97 ;;
+	esac
+}
+`
+	for _, tc := range []struct {
+		name, want string
+		failed     bool
+	}{
+		{"absent", "--new-archive\n", false},
+		{"present", "download\n--existing-archive\n", false},
+		{"unavailable", "", true},
+		{"incomplete", "download\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "artifacts"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(dir, "output")
+			if err := os.WriteFile(out, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "/bin/bash", "--noprofile", "--norc", "-c", fixture+resolveRun+`cat artifacts/original/archive-mode >> "$GITHUB_OUTPUT"`)
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "CASE=" + tc.name, "GITHUB_REF_NAME=v1.2.3", "GITHUB_REPOSITORY=example/repository", "GITHUB_OUTPUT=" + out}
+			if output, err := cmd.CombinedOutput(); ctx.Err() != nil || (err != nil) != tc.failed {
+				t.Fatalf("selector err=%v timeout=%v, output=%s", err, ctx.Err(), output)
+			}
+			if data, err := os.ReadFile(out); err != nil || string(data) != tc.want {
+				t.Fatalf("selector output=%q err=%v, want %q", data, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestReleaseRechecksNPMLatestBeforePyPI(t *testing.T) {
+	workflow := readWorkflowForTest(t, filepath.Join("..", ".github", "workflows", "release.yml"))
+	job := workflow.Jobs["publish-pypi"]
+	check, err := uniqueStepIndex(job.Steps, "Recheck npm release before PyPI")
+	publish, publishErr := uniqueStepIndex(job.Steps, "Publish to PyPI")
+	if err != nil || publishErr != nil || check < 0 || check >= publish || !slices.Contains(needsList(job.Needs), "publish") {
+		t.Fatal("PyPI publication needs a successful npm job and a fresh lineage check")
+	}
+	want := `set -euo pipefail
+package_name="$(node -p "require('./package.json').name")"
+package_version="$(node -p "require('./package.json').version")"
+npm view "${package_name}@latest" name version --json --prefer-online --registry="${REGISTRY_URL}" > artifacts/npm-latest.json
+go run ./internal/tools/releasepreflight npm-lineage \
+  --change-record-file release/change-record.v2.json \
+  --latest-file artifacts/npm-latest.json \
+  --expected-name "$package_name" \
+  --candidate-version "$package_version" \
+  --candidate-state existing_byte_match`
+	if strings.TrimSpace(job.Steps[check].Run) != want {
+		t.Fatal("PyPI publication must recheck the published npm version against latest")
+	}
+}
+
+func TestReleaseArchivedWheelsCannotBeRepublishedOn404(t *testing.T) {
+	workflow := readWorkflowForTest(t, filepath.Join("..", ".github", "workflows", "release.yml"))
+	steps := workflow.Jobs["publish-pypi"].Steps
+	index, err := uniqueStepIndex(steps, "Prepare PyPI distributions")
+	if err != nil || index < 0 {
+		t.Fatal("missing PyPI preflight")
+	}
+	const mock = `
+go() {
+  [[ "$1" == run && "$2" == ./internal/tools/releasepreflight ]] || return 97
+  case "$3" in
+    pypi-candidate-artifacts) return 0 ;;
+    pypi-existing) [[ "$STATUS" == 200 ]] ;;
+    *) return 97 ;;
+  esac
+}
+python3() { echo 1.2.3; }
+curl() { echo "$STATUS"; }
+`
+	for _, tc := range []struct {
+		name, mode, status, want string
+		failed                   bool
+	}{
+		{"new version", "--new-archive", "404", "skip_publish=false\n", false},
+		{"resume before archive", "--new-archive", "200", "skip_publish=true\n", false},
+		{"resume after archive", "--existing-archive", "200", "skip_publish=true\n", false},
+		{"archived version unavailable", "--existing-archive", "404", "", true},
+		{"ambiguous selection", "", "404", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for path, content := range map[string]string{
+				"artifacts/original/archive-mode": tc.mode + "\n",
+				"artifacts/pypi/fixture.whl":      "fixture",
+				"output":                          "",
+			} {
+				full := filepath.Join(dir, path)
+				if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := filepath.Join(dir, "output")
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "/bin/bash", "--noprofile", "--norc", "-c", mock+steps[index].Run)
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "STATUS=" + tc.status, "GITHUB_OUTPUT=" + out}
+			if output, err := cmd.CombinedOutput(); ctx.Err() != nil || (err != nil) != tc.failed {
+				t.Fatalf("PyPI preflight err=%v timeout=%v, output=%s", err, ctx.Err(), output)
+			}
+			if data, err := os.ReadFile(out); err != nil || string(data) != tc.want {
+				t.Fatalf("PyPI decision=%q err=%v, want %q", data, err, tc.want)
+			}
+		})
+	}
 }

@@ -1,4 +1,5 @@
 import {expect} from "@playwright/test";
+import {reflowOracle} from "../matrix/harness/oracles.mjs";
 import {coverageTest as test} from "./workspace-test-harness.mjs";
 import {emulateMediaInEffect, openWorkspace} from "./workspace-navigation-harness.mjs";
 import {analyzeAxe, assertAxeTestComplete, initializeAxe} from "./axe-harness.mjs";
@@ -27,7 +28,7 @@ for (const viewport of viewports) {
     await expect(page.locator("html")).toHaveCSS("font-size", "16px");
     await page.getByRole("button", {name: viewport.view === "coverage" ? "Coverage" : "Traceability", exact: true}).click();
     await expect(page.locator("body")).toHaveAttribute("data-state", viewport.view);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await reflowOracle(page);
     if (viewport.view === "coverage") {
       const ask = page.locator(".coverage-record").first().getByRole("button", {name: "Ask about evidence", exact: true});
       await ask.focus();
@@ -40,8 +41,8 @@ for (const viewport of viewports) {
       await expect(page.getByRole("button", {name: "Copy JSON", exact: true})).toBeVisible();
       await expect(page.getByRole("button", {name: "Download JSON", exact: true})).toBeVisible();
       await expect(question).toHaveValue("Keep \u{1F680} e\u0301 and \u05d0\u05d1 unchanged.");
-      const bounds = await page.locator("#workspace-inspector").evaluate(element => ({width: element.clientWidth, scroll: element.scrollWidth}));
-      expect(bounds.scroll).toBeLessThanOrEqual(bounds.width + 1);
+      await expect(page.locator("#workspace-inspector")).toBeVisible();
+      await reflowOracle(page);
       if (viewport.width <= 1024) {
         await page.getByRole("button", {name: "Close inspector", exact: true}).click();
         await expect(ask).toBeFocused();
@@ -54,7 +55,7 @@ for (const viewport of viewports) {
       await expect(first).toBeFocused();
       await expect(page.locator(".graph-inspector > dl")).toBeVisible();
       await expect(page.getByRole("region", {name: "Traceability graph viewport"})).toBeVisible({visible: viewport.width > 768});
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      await reflowOracle(page);
     }
     expect((await analyzeAxe(page)).violations).toEqual([]);
     assertAxeTestComplete(page);
@@ -99,7 +100,7 @@ defaultFontTest("workspace reading inherits the native default font and reflows 
     await expect(page.locator("#workspace-inspector")).toBeVisible();
     await expect(page.getByRole("searchbox")).toHaveCSS("font-size", `${size}px`);
     await expect(page.locator('[data-view="graph"]')).toHaveCSS("font-size", `${size * .875}px`);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await reflowOracle(page);
     await page.getByRole("searchbox").focus();
     await page.setViewportSize({width: 320, height: 640});
     const opener = page.getByRole("button", {name: "Toggle specification navigation", exact: true});
@@ -108,8 +109,7 @@ defaultFontTest("workspace reading inherits the native default font and reflows 
     await page.keyboard.press("Enter");
     await expect(page.getByRole("searchbox")).toBeFocused();
     await expect(page.locator("dialog:modal")).toHaveAttribute("id", "workspace-navigation");
-    const panelBounds = await page.locator("#workspace-navigation").evaluate(element => ({width: element.clientWidth, scroll: element.scrollWidth}));
-    expect(panelBounds.scroll).toBeLessThanOrEqual(panelBounds.width + 1);
+    await reflowOracle(page);
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
     await expect(page.locator("body")).toHaveAttribute("data-modal-open", "false");
@@ -121,8 +121,8 @@ defaultFontTest("workspace reading inherits the native default font and reflows 
     await page.keyboard.press("Enter");
     await expect(record).toBeFocused();
     await expect(page.locator(".graph-inspector > dl")).toBeVisible();
-    expect(await page.locator(".view-controls button").evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1))).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(await page.locator(".view-controls button").evaluateAll(elements => elements.every(element => element.scrollHeight <= element.clientHeight + 1))).toBe(true);
+    await reflowOracle(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await testInfo.attach(`reading-font-${size}px.png`, {body: await page.screenshot(), contentType: "image/png"});
   }

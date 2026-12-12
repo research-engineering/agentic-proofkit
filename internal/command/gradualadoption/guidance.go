@@ -197,28 +197,23 @@ func buildGuidance(raw any, options GuidanceOptions) (guidanceResult, error) {
 	if err != nil {
 		return guidanceResult{}, err
 	}
-	sourceFailedRuleIDs := sourceRuleIDs(sourceReport, "failed")
-	sourceWarningRuleIDs := sourceRuleIDs(sourceReport, "warning")
-	enforcementFailedRuleIDs := sourceFailedRuleIDs
-	if scopeEvidence["checkedScope"] != adoptionmode.ScopeAll {
-		touched := stringSet(stringArrayFromMap(scopeEvidence, "touchedRuleIds"))
-		enforcementFailedRuleIDs = []string{}
-		for _, ruleID := range sourceFailedRuleIDs {
-			if _, ok := touched[ruleID]; ok {
-				enforcementFailedRuleIDs = append(enforcementFailedRuleIDs, ruleID)
-			}
-		}
-	}
-	failures = append(failures, guidanceModeFailures(guidanceMode, scopeEvidence["checkedScope"].(string), sourceReport, agentGuidance, modernization, sourceFailedRuleIDs, enforcementFailedRuleIDs)...)
+	rules := classifySourceRules(sourceReport, scopeEvidence, guidanceMode)
+	failures = append(failures, guidanceModeFailures(guidanceMode, scopeEvidence["checkedScope"].(string), sourceReport, agentGuidance, modernization, rules)...)
 	if scopeEvidence["checkedScope"] == adoptionmode.ScopeNone && len(stringArrayFromMap(scopeEvidence, "touchedRuleIds")) > 0 {
 		failures = append(failures, "checkedScope none must not declare touchedRuleIds")
 	}
-	if hasActionableGap(sourceReport, agentGuidance, enforcementFailedRuleIDs) && len(stringArrayFromMap(agentGuidance, "requiredNextActions")) == 0 {
+	if hasActionableGap(sourceReport, agentGuidance, rules) && len(stringArrayFromMap(agentGuidance, "requiredNextActions")) == 0 {
 		failures = append(failures, "requiredNextActions must be non-empty when guidance has actionable gaps")
+	}
+	// A passing summary cannot erase blocked rules. Derive their preconditions
+	// after validating caller actions so advisory modes remain non-blocking.
+	if len(rules.blockers) > 0 {
+		blocked := stringArrayFromMap(agentGuidance, "blockedPreconditions")
+		agentGuidance["blockedPreconditions"] = admit.StringSliceToAny(uniqueStrings(append(blocked, rules.blockers...)))
 	}
 	state := guidanceState(guidanceMode, sourceReport, agentGuidance, failures)
 	guidance := map[string]any{
-		"agentActionPlan":                  guidanceActionPlan(guidanceMode, ownerRoute, agentGuidance, modernization, sourceFailedRuleIDs, sourceWarningRuleIDs, callerCommands, preparedCommands),
+		"agentActionPlan":                  guidanceActionPlan(guidanceMode, ownerRoute, agentGuidance, modernization, rules, callerCommands, preparedCommands),
 		"blockedPreconditions":             anyStringArrayFromMap(agentGuidance, "blockedPreconditions"),
 		"callerSuggestedAutofixCandidates": anyStringArrayFromMap(agentGuidance, "callerSuggestedAutofixCandidates"),
 		"candidateBoundaries":              modernization["candidateBoundaries"],
@@ -230,8 +225,8 @@ func buildGuidance(raw any, options GuidanceOptions) (guidanceResult, error) {
 		"ownerRoute":                       ownerRoute,
 		"proofBindingsMissing":             anyStringArrayFromMap(agentGuidance, "proofBindingsMissing"),
 		"requiredNextActions":              anyStringArrayFromMap(agentGuidance, "requiredNextActions"),
-		"sourceFailedRuleIds":              admit.StringSliceToAny(sourceFailedRuleIDs),
-		"sourceWarningRuleIds":             admit.StringSliceToAny(sourceWarningRuleIDs),
+		"sourceFailedRuleIds":              admit.StringSliceToAny(rules.failed),
+		"sourceWarningRuleIds":             admit.StringSliceToAny(rules.warnings),
 		"touchedRuleIds":                   anyStringArrayFromMap(scopeEvidence, "touchedRuleIds"),
 	}
 	rec := report.Record{
@@ -248,9 +243,9 @@ func buildGuidance(raw any, options GuidanceOptions) (guidanceResult, error) {
 			"guidanceMode":                         guidanceMode,
 			"proofBindingMissingCount":             len(stringArrayFromMap(agentGuidance, "proofBindingsMissing")),
 			"requiredNextActionCount":              len(stringArrayFromMap(agentGuidance, "requiredNextActions")),
-			"sourceFailedRuleCount":                len(sourceFailedRuleIDs),
+			"sourceFailedRuleCount":                len(rules.failed),
 			"sourceReportState":                    sourceReport["state"],
-			"sourceWarningRuleCount":               len(sourceWarningRuleIDs),
+			"sourceWarningRuleCount":               len(rules.warnings),
 			"touchedRuleCount":                     len(stringArrayFromMap(scopeEvidence, "touchedRuleIds")),
 		},
 		Diagnostics: []report.Diagnostic{
@@ -261,7 +256,7 @@ func buildGuidance(raw any, options GuidanceOptions) (guidanceResult, error) {
 				"state":      sourceReport["state"],
 			}},
 		},
-		RuleResults: guidanceRuleResults(guidanceMode, sourceReport["state"].(string), agentGuidance, modernization, failures, sourceFailedRuleIDs, sourceWarningRuleIDs, enforcementFailedRuleIDs),
+		RuleResults: guidanceRuleResults(guidanceMode, sourceReport["state"].(string), agentGuidance, modernization, failures, rules),
 		NonClaims:   admit.StringSliceToAny(nonClaims),
 	}
 	return guidanceResult{ExitCode: exitCode(rec), Guidance: guidance, Record: rec, preparedCommands: preparedCommands, callerCommands: callerCommands, renderer: options.Renderer}, nil
@@ -558,20 +553,46 @@ func admitCandidateBoundary(raw map[string]any, index int, failures *[]string) m
 	}
 }
 
-func sourceRuleIDs(sourceReport map[string]any, status string) []string {
-	rules, _ := sourceReport["ruleResults"].([]any)
-	ids := []string{}
-	for _, rawRule := range rules {
-		rule := rawRule.(map[string]any)
-		if rule["status"] == status {
-			ids = append(ids, rule["ruleId"].(string))
-		}
-	}
-	sort.Strings(ids)
-	return ids
+type sourceRules struct {
+	failed, warnings, checkedFailures, blockers []string
+	hasSkip, hasCheckedSkip                     bool
 }
 
-func guidanceModeFailures(mode string, checkedScope string, sourceReport map[string]any, agentGuidance map[string]any, modernization map[string]any, sourceFailedRuleIDs []string, enforcementFailedRuleIDs []string) []string {
+// Interpret each rule against the same declared scope. Report state remains
+// independent: a blocked aggregate cannot be cleared by a narrower selection.
+func classifySourceRules(report, scope map[string]any, mode string) sourceRules {
+	all := scope["checkedScope"] == adoptionmode.ScopeAll
+	touched := stringSet(stringArrayFromMap(scope, "touchedRuleIds"))
+	var rules sourceRules
+	for _, raw := range report["ruleResults"].([]any) {
+		rule := raw.(map[string]any)
+		id := rule["ruleId"].(string)
+		_, selected := touched[id]
+		checked := all || selected
+		switch rule["status"] {
+		case "failed":
+			rules.failed = append(rules.failed, id)
+			if checked {
+				rules.checkedFailures = append(rules.checkedFailures, id)
+			}
+		case "warning":
+			rules.warnings = append(rules.warnings, id)
+		case "blocked":
+			if mode != adoptionmode.EnforceTouched || checked || report["state"] == "blocked" {
+				rules.blockers = append(rules.blockers, id)
+			}
+		case "skipped":
+			rules.hasSkip = true
+			rules.hasCheckedSkip = rules.hasCheckedSkip || checked
+		}
+	}
+	sort.Strings(rules.failed)
+	sort.Strings(rules.warnings)
+	sort.Strings(rules.checkedFailures)
+	return rules
+}
+
+func guidanceModeFailures(mode string, checkedScope string, sourceReport map[string]any, agentGuidance map[string]any, modernization map[string]any, rules sourceRules) []string {
 	failures := []string{}
 	failures = append(failures, adoptionmode.ScopeFailures(mode, checkedScope)...)
 	if mode == adoptionmode.EnforceAll {
@@ -579,15 +600,18 @@ func guidanceModeFailures(mode string, checkedScope string, sourceReport map[str
 		if state != "passed" && state != "blocked" {
 			failures = append(failures, "enforce-all requires a passed source report")
 		}
-		if state == "passed" && len(enforcementFailedRuleIDs) > 0 {
+		if state == "passed" && len(rules.checkedFailures) > 0 {
 			failures = append(failures, "enforce-all fails closed for failed source rules")
 		}
 	}
 	if mode == adoptionmode.EnforceTouched {
+		if sourceReport["state"] == "skipped" && (!rules.hasSkip || rules.hasCheckedSkip) {
+			failures = append(failures, "enforce-touched requires skipped source reports to be attributed outside checked scope")
+		}
 		// Without rule attribution the failure cannot be proven outside scope.
-		if sourceReport["state"] == "failed" && len(sourceFailedRuleIDs) == 0 {
+		if sourceReport["state"] == "failed" && len(rules.failed) == 0 {
 			failures = append(failures, "enforce-touched fails closed for a source report failure without rule attribution")
-		} else if len(enforcementFailedRuleIDs) > 0 {
+		} else if len(rules.checkedFailures) > 0 {
 			failures = append(failures, "enforce-touched fails closed for failed source rules inside checked scope")
 		}
 	}
@@ -600,11 +624,11 @@ func guidanceModeFailures(mode string, checkedScope string, sourceReport map[str
 	return failures
 }
 
-func hasActionableGap(sourceReport map[string]any, agentGuidance map[string]any, enforcementFailedRuleIDs []string) bool {
+func hasActionableGap(sourceReport map[string]any, agentGuidance map[string]any, rules sourceRules) bool {
 	return sourceReport["state"] != "passed" ||
 		len(stringArrayFromMap(agentGuidance, "proofBindingsMissing")) > 0 ||
 		len(stringArrayFromMap(agentGuidance, "blockedPreconditions")) > 0 ||
-		len(enforcementFailedRuleIDs) > 0
+		len(rules.checkedFailures) > 0
 }
 
 func guidanceState(mode string, sourceReport map[string]any, agentGuidance map[string]any, failures []string) string {
@@ -618,10 +642,10 @@ func guidanceState(mode string, sourceReport map[string]any, agentGuidance map[s
 	return "passed"
 }
 
-func guidanceActionPlan(mode string, ownerRoute map[string]any, agentGuidance map[string]any, modernization map[string]any, sourceFailedRuleIDs []string, sourceWarningRuleIDs []string, callerCommands []string, preparedCommands []PreparedCommand) []any {
+func guidanceActionPlan(mode string, ownerRoute map[string]any, agentGuidance map[string]any, modernization map[string]any, rules sourceRules, callerCommands []string, preparedCommands []PreparedCommand) []any {
 	routeRefs := append(append(stringArrayFromMap(ownerRoute, "specPaths"), stringArrayFromMap(ownerRoute, "proofBindingPaths")...), stringArrayFromMap(ownerRoute, "evidencePaths")...)
 	routeRefs = uniqueStrings(routeRefs)
-	witnessRefs := append(append(sourceFailedRuleIDs, sourceWarningRuleIDs...), stringArrayFromMap(agentGuidance, "blockedPreconditions")...)
+	witnessRefs := slices.Concat(rules.failed, rules.warnings, stringArrayFromMap(agentGuidance, "blockedPreconditions"))
 	witnessRefs = uniqueStrings(witnessRefs)
 	actions := []any{
 		map[string]any{
@@ -694,7 +718,7 @@ func candidateBoundaryRefs(candidates []any) []string {
 	return uniqueStrings(refs)
 }
 
-func guidanceRuleResults(mode string, sourceState string, agentGuidance map[string]any, modernization map[string]any, failures []string, sourceFailedRuleIDs []string, sourceWarningRuleIDs []string, enforcementFailedRuleIDs []string) []report.RuleResult {
+func guidanceRuleResults(mode string, sourceState string, agentGuidance map[string]any, modernization map[string]any, failures []string, rules sourceRules) []report.RuleResult {
 	if len(failures) > 0 {
 		results := make([]report.RuleResult, 0, len(failures))
 		for index, failure := range failures {
@@ -714,13 +738,17 @@ func guidanceRuleResults(mode string, sourceState string, agentGuidance map[stri
 		Diagnostics: []report.Diagnostic{},
 	}}
 	if sourceState != "passed" {
+		status := adoptionmode.NonEnforcingStatus(mode)
+		if sourceState == "blocked" && adoptionmode.IsEnforcing(mode) {
+			status = "blocked"
+		}
 		results = append(results, report.RuleResult{
 			RuleID:  "proofkit.gradual-adoption-guidance.source-report",
-			Status:  adoptionmode.NonEnforcingStatus(mode),
+			Status:  status,
 			Message: "source report is not passed",
 			Diagnostics: []report.Diagnostic{
-				{Key: "enforcementFailedRuleIds", Value: admit.StringSliceToAny(enforcementFailedRuleIDs)},
-				{Key: "sourceFailedRuleIds", Value: admit.StringSliceToAny(sourceFailedRuleIDs)},
+				{Key: "enforcementFailedRuleIds", Value: admit.StringSliceToAny(rules.checkedFailures)},
+				{Key: "sourceFailedRuleIds", Value: admit.StringSliceToAny(rules.failed)},
 				{Key: "sourceReportState", Value: sourceState},
 			},
 		})
@@ -734,14 +762,18 @@ func guidanceRuleResults(mode string, sourceState string, agentGuidance map[stri
 		})
 	}
 	if len(stringArrayFromMap(agentGuidance, "blockedPreconditions")) > 0 {
+		status := adoptionmode.NonEnforcingStatus(mode)
+		if adoptionmode.IsEnforcing(mode) {
+			status = "blocked"
+		}
 		results = append(results, report.RuleResult{
 			RuleID:      "proofkit.gradual-adoption-guidance.blocked-preconditions",
-			Status:      adoptionmode.NonEnforcingStatus(mode),
-			Message:     "caller reported blocked proof preconditions",
+			Status:      status,
+			Message:     "caller reported blocked proof preconditions or source rules",
 			Diagnostics: []report.Diagnostic{{Key: "blockedPreconditions", Value: agentGuidance["blockedPreconditions"]}},
 		})
 	}
-	if len(sourceWarningRuleIDs) > 0 {
+	if len(rules.warnings) > 0 {
 		status := "warning"
 		if mode == adoptionmode.Observe {
 			status = "skipped"
@@ -750,7 +782,7 @@ func guidanceRuleResults(mode string, sourceState string, agentGuidance map[stri
 			RuleID:      "proofkit.gradual-adoption-guidance.source-warnings",
 			Status:      status,
 			Message:     "source report emitted warnings",
-			Diagnostics: []report.Diagnostic{{Key: "sourceWarningRuleIds", Value: admit.StringSliceToAny(sourceWarningRuleIDs)}},
+			Diagnostics: []report.Diagnostic{{Key: "sourceWarningRuleIds", Value: admit.StringSliceToAny(rules.warnings)}},
 		})
 	}
 	if candidates := anyArrayFromMap(modernization, "candidateBoundaries"); len(candidates) > 0 {

@@ -76,6 +76,69 @@ func TestBuildEnforceTouchedSkipsGapsOutsideTouchedSelection(t *testing.T) {
 	}
 }
 
+func TestEnforceTouchedRequiresAttributionBeforeExcludingGaps(t *testing.T) {
+	for _, origin := range []string{"candidate", "route", "child", "stale"} {
+		for _, scope := range []struct {
+			name    string
+			refs    []any
+			touched bool
+			status  string
+		}{
+			{"absent", nil, false, "failed"},
+			{"empty", []any{}, false, "failed"},
+			{"inside", []any{"REQ-CONSUMER-001"}, true, "failed"},
+			{"outside", []any{"REQ-CONSUMER-OTHER"}, false, "skipped"},
+		} {
+			t.Run(origin+"/"+scope.name, func(t *testing.T) {
+				input := completeInput()
+				input["mode"] = "enforce-touched"
+				field := "touchedRuleIds"
+				var source map[string]any
+				switch origin {
+				case "candidate":
+					source = map[string]any{
+						"admissionState": "advisory", "boundaryId": "consumer.pending", "candidateOwner": "owner",
+						"affectedPaths": input["ownerRoutes"].([]any)[0].(map[string]any)["nativeWitnessRefs"],
+					}
+					input["modernization"] = map[string]any{"candidateBoundaries": []any{source}}
+					field = "requirementRefs"
+				case "route":
+					source = map[string]any{
+						"routeId": "consumer.pending", "owner": "owner", "proofBindingPaths": []any{"bindings.json"},
+						"nativeWitnessRefs": []any{"test.go"},
+					}
+					input["ownerRoutes"] = append(input["ownerRoutes"].([]any), source)
+				case "child":
+					source = input["childReports"].([]any)[0].(map[string]any)
+					source["state"] = "failed"
+				case "stale":
+					policy := staleAuthorityInput("current", "docs/active.md", "")
+					input["staleAuthority"] = policy
+					source = policy["authoritySurfaces"].([]any)[0].(map[string]any)
+				}
+				if scope.refs == nil {
+					delete(source, field)
+				} else {
+					source[field] = scope.refs
+				}
+				result, err := BuildResult(decodeInput(t, input))
+				if err != nil {
+					t.Fatal(err)
+				}
+				failed := scope.status == "failed"
+				if len(result.Gaps) != 1 || result.Gaps[0].Touched != scope.touched ||
+					(result.ExitCode == 1) != failed || result.Record.RuleResults[0].Status != scope.status {
+					t.Fatalf("scope lost: exit=%d gaps=%v rules=%v", result.ExitCode, result.Gaps, result.Record.RuleResults)
+				}
+				question := AgentEnvelope(result)["clarificationQuestions"].([]any)[0].(map[string]any)
+				if question["blocking"] != failed || strings.Contains(question["question"].(string), "rule IDs") != (len(scope.refs) == 0) {
+					t.Fatalf("wrong scope clarification: %v", question)
+				}
+			})
+		}
+	}
+}
+
 func TestBuildFailsEnforcementForCandidateBoundaryAndMissingRoutes(t *testing.T) {
 	commandcoverage.SemanticRoute(t, "proofkit.command_coverage.source_oracle.v1.019121161710258748465811401750561144787409810075600633401815903137990004014878")
 	input := baseInput()

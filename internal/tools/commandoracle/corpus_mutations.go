@@ -43,6 +43,9 @@ func evaluateCounterfeit(item counterfeitCase) string {
 		return evaluateEventMutation("attribute-duplicate")
 	case "event-attribute-missing":
 		return evaluateEventMutation("attribute-missing")
+	case "event-attribute-paused", "event-descendant-repause", "event-failed-build-on-pass",
+		"event-pause-after-attribute", "event-pause-after-resume":
+		return evaluateEventMutation(strings.TrimPrefix(item.MutationID, "event-"))
 	case "event-descendant-skip":
 		return evaluateEventMutation("descendant-skip")
 	case "event-output-spoof":
@@ -139,11 +142,32 @@ func evaluateEventMutation(mutation string) string {
 	if got := observe(testEvent{Action: "run", Package: key.Package, Test: key.Test}); got != "" {
 		return got
 	}
-	if mutation == "pause-duplicate" {
-		if got := observe(testEvent{Action: "pause", Package: key.Package, Test: key.Test}); got != "" {
+	if mutation == "descendant-repause" {
+		for _, action := range []string{"run", "pause", "cont", "pause"} {
+			if got := observe(testEvent{Action: action, Package: key.Package, Test: key.Test + "/child"}); got != "" {
+				return got
+			}
+		}
+		return "admit"
+	}
+	switch mutation {
+	case "positive", "pause-duplicate", "pause-after-resume", "attribute-paused":
+		pause := testEvent{Action: "pause", Package: key.Package, Test: key.Test}
+		if got := observe(pause); got != "" {
 			return got
 		}
-		return decisionOrAdmit(ledger.observe(testEvent{Action: "pause", Package: key.Package, Test: key.Test}))
+		if mutation == "pause-duplicate" {
+			return decisionOrAdmit(ledger.observe(pause))
+		}
+		if mutation == "attribute-paused" {
+			return decisionOrAdmit(ledger.observe(testEvent{Action: "attr", Package: key.Package, Test: key.Test, Key: commandcoverage.ExecutionAttributeKey, Value: candidates[0].SourceMarker}))
+		}
+		if got := observe(testEvent{Action: "cont", Package: key.Package, Test: key.Test}); got != "" {
+			return got
+		}
+		if mutation == "pause-after-resume" {
+			return decisionOrAdmit(ledger.observe(pause))
+		}
 	}
 	if mutation == "run-duplicate" {
 		return decisionOrAdmit(ledger.observe(testEvent{Action: "run", Package: key.Package, Test: key.Test}))
@@ -173,6 +197,9 @@ func evaluateEventMutation(mutation string) string {
 			}
 		}
 	}
+	if mutation == "pause-after-attribute" {
+		return decisionOrAdmit(ledger.observe(testEvent{Action: "pause", Package: key.Package, Test: key.Test}))
+	}
 	if mutation == "attribute-duplicate" {
 		return decisionOrAdmit(ledger.observe(testEvent{Action: "attr", Package: key.Package, Test: key.Test, Key: commandcoverage.ExecutionAttributeKey, Value: candidates[0].SourceMarker}))
 	}
@@ -181,6 +208,9 @@ func evaluateEventMutation(mutation string) string {
 	}
 	if mutation == "pass-duplicate" {
 		return decisionOrAdmit(ledger.observe(testEvent{Action: "pass", Package: key.Package, Test: key.Test}))
+	}
+	if mutation == "failed-build-on-pass" {
+		return decisionOrAdmit(ledger.observe(testEvent{Action: "pass", Package: key.Package, FailedBuild: key.Package}))
 	}
 	if mutation != "package-pass-missing" {
 		if got := observe(testEvent{Action: "pass", Package: key.Package}); got != "" {

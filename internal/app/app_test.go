@@ -666,6 +666,64 @@ func TestAgentRouteModeAdmissionPrecedesInputRead(t *testing.T) {
 	}
 }
 
+func TestInventoryProjectionConflictPrecedesInput(t *testing.T) {
+	for _, flags := range [][]string{
+		{"--projection", "discovery-draft", "--normalized-inventory"},
+		{"--normalized-inventory", "--projection", "discovery-draft", "--input-pointer", "/missing"},
+	} {
+		args := append([]string{"test-evidence-inventory", "--input", "-"}, flags...)
+		var stdout, stderr bytes.Buffer
+		status := Run(t.Context(), args, panicReader{}, &stdout, &stderr)
+		if status != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "discovery-draft does not support --normalized-inventory") {
+			t.Fatalf("args=%v exit=%d bytes=%d stderr=%q", args, status, stdout.Len(), stderr.String())
+		}
+	}
+	// Compatible options still select the pointer against the caller's document.
+	runConversion(t, []byte("{}"), "test-evidence-inventory", "--input", "-", "--projection", "discovery-draft", "--input-pointer", "/missing").refused(t, "JSON pointer segment 0 does not exist")
+}
+
+func TestEnvelopeFlagDiagnosticsUsePublicRoutes(t *testing.T) {
+	for _, example := range []struct {
+		command string
+		flag    string
+		allowed []string
+	}{
+		{"gradual-adoption", "--agent-envelope", agentEnvelopeCommands},
+		{"requirement-source-view", "--agent-envelope", agentEnvelopeCommands},
+		{"adoption-doctor", "--contract-envelope", contractEnvelopeCommands},
+	} {
+		args := []string{example.command, "--input", "-", example.flag}
+		var stdout, stderr bytes.Buffer
+		code := Run(t.Context(), args, panicReader{}, &stdout, &stderr)
+		list, ok := strings.CutPrefix(strings.TrimSpace(stderr.String()), example.flag+" is valid only for ")
+		if !ok || code != 1 || stdout.Len() != 0 {
+			t.Fatalf("args=%v exit=%d bytes=%d stderr=%q", args, code, stdout.Len(), stderr.String())
+		}
+		var commands []string
+		for route := range strings.SplitSeq(list, ", ") {
+			help := runCLI(t, append(strings.Fields(route), "--help"), "")
+			heading, _, _ := strings.Cut(string(help), "\nFlag constraints:")
+			_, id, found := strings.Cut(heading, "Command ID:\n  ")
+			if !found || !strings.Contains(heading, "\n  "+example.flag+"\n") {
+				t.Fatalf("%q does not advertise %s", route, example.flag)
+			}
+			command, _, _ := strings.Cut(id, "\n")
+			commands = append(commands, command)
+		}
+		if !slices.Equal(commands, example.allowed) {
+			t.Fatalf("%s routes describe %v, want %v", example.flag, commands, example.allowed)
+		}
+	}
+	for _, flag := range []string{"--materialization-manifest", "--guidance-mode", "--checked-scope", "--touched-rule-id"} {
+		args := []string{"gradual-adoption", "--input", "-", flag}
+		var stdout, stderr bytes.Buffer
+		code := Run(t.Context(), args, panicReader{}, &stdout, &stderr)
+		if code != 1 || stdout.Len() != 0 || stderr.String() != "unsupported argument for gradual-adoption: "+flag+"\n" {
+			t.Fatalf("args=%v exit=%d bytes=%d stderr=%q", args, code, stdout.Len(), stderr.String())
+		}
+	}
+}
+
 func TestCLIDiagnosticsRedactSecretLikeCallerLabels(t *testing.T) {
 	secret := "ghp_FAKEFAKE1234567890"
 	cases := []struct {

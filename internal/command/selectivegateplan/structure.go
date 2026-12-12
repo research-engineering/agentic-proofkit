@@ -39,7 +39,7 @@ func InputStructure() map[string]any {
 			jsonshape.Required("requirementIds", jsonshape.Array(id, 1))), 0)),
 		jsonshape.Optional("unknownEdges", jsonshape.Nullable(jsonshape.Array(unknownEdgeStructure(false), 0))),
 	).JSONSchema()
-	schema["description"] = "Missing or null pathTriggeredCommands, fallbackCoverage and unknownEdges become empty arrays; fullWorkspaceCommand is optional but nonnull. Native admission owns trimming, privacy, safe paths and display-only command text, prefix and path-pattern grammar, sorted uniqueness and identity collisions. Scan ownership fixes its reason and the two Proofkit-owned command IDs; external ownership must not reuse either ID. Evaluation may fail closed while still emitting a plan. No witness is executed."
+	schema["description"] = "Missing or null pathTriggeredCommands, fallbackCoverage and unknownEdges become empty arrays; fullWorkspaceCommand is optional but nonnull. Native admission trims prose and preserves exact repository-relative path, prefix and pattern bytes, including surrounding spaces. It owns privacy, path and pattern grammar, display-only command text, sorted uniqueness and identity collisions. A generated output cannot be its own changed source. Scan ownership fixes its reason and the two Proofkit-owned command IDs; external ownership must not reuse either ID. Evaluation may fail closed while still emitting a plan. No witness is executed."
 	return schema
 }
 
@@ -74,7 +74,7 @@ func EvidencePlanStructure() jsonshape.Shape {
 
 func OutputStructure() map[string]any {
 	schema := EvidencePlanStructure().JSONSchema()
-	schema["description"] = "Both ok and fail_closed plans use the plan owner's evidence-admission structure. Native relations require ok exactly when failures is empty, unique command keys and edge IDs, truthful fallback coverage, and retained scan/fallback commands for successful plans. Native checks own privacy, safe paths, scan ownership and canonical ordering. The producer additionally emits appliesTo=[artifact-integrity] and nonempty witness command/requirement lists; re-admission permits broader caller-authored lists. Planning is advisory, not execution or merge approval."
+	schema["description"] = "Both ok and fail_closed plans use the plan owner's evidence-admission structure. Native relations require ok exactly when failures is empty, unique command keys and edge IDs, truthful fallback coverage, and retained scan/fallback commands for successful plans. Native checks own privacy, safe paths, scan ownership and canonical ordering. Successful plans bind every proof-like path to a witness with both commands and requirement IDs. Each generated obligation must report source_changed and match a changed source distinct from its output. The producer emits appliesTo=[artifact-integrity] and nonempty witness lists. Re-admission permits broader caller-authored lists outside these coverage requirements. Planning is advisory, not execution or merge approval."
 	return schema
 }
 

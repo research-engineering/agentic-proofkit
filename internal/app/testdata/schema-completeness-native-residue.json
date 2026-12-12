@@ -2584,7 +2584,7 @@
    "perturbation": "long-string",
    "pointer": "/witnessPlan/commands/0/id",
    "class": "referenceClosure",
-   "owner": "specproofbundleadmission.linkageFailures",
+   "owner": "specproofbundleadmission.linkBindings",
    "evidence": "witness-plan command is not referenced by requirement bindings:"
   },
   {

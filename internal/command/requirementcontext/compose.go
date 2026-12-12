@@ -236,11 +236,7 @@ func admitCatalog(raw any) (string, []catalogSource, error) {
 
 func admitCatalogEntry(raw any, kind, defaultRef string) (catalogSource, error) {
 	record := raw.(map[string]any)
-	_, err := admit.NonEmptyText(record["path"], "requirement context catalog entry path")
-	if err != nil {
-		return catalogSource{}, err
-	}
-	path, err := admit.SafeRepoRelativePath(record["path"].(string), "requirement context catalog entry path")
+	path, err := admit.RepoRelativePath(record["path"], "requirement context catalog entry path")
 	if err != nil {
 		return catalogSource{}, err
 	}

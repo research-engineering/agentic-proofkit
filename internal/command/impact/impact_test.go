@@ -227,6 +227,66 @@ func TestBuildPreservesExactWitnessRouteTuple(t *testing.T) {
 	}
 }
 
+func TestBuildRequiresEveryBindingAtEachChangedWitnessPath(t *testing.T) {
+	const path = "internal/command/impact/impact_test.go"
+	first, second := validImpactObligation(), validImpactObligation()
+	secondID, err := compactproofcontract.BindingRecordID(compactproofcontract.BindingIdentity{
+		RequirementID: "REQ-PROOFKIT-002", SurfaceID: second["surfaceId"].(string), ScenarioID: second["scenarioId"].(string),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second["bindingRecordId"] = secondID
+	second["requirementId"] = "REQ-PROOFKIT-002"
+	second["declaredWitnessRoutes"] = validDeclaredWitnessRoutes(secondID)
+	input := validImpactInput()
+	input["obligationCatalog"] = []any{first, second}
+	input["changedPaths"] = []any{path}
+	input["proofLikePaths"] = []any{path}
+	// Clearing either role alone is legal. Clearing both for any one binding
+	// must fail even if another change reason has already selected it.
+	input["changedBindingRecordIds"] = []any{secondID}
+	for mask := 0; mask < 16; mask++ {
+		routes := []any{}
+		for i, binding := range []map[string]any{first, second} {
+			for j, raw := range binding["declaredWitnessRoutes"].([]any) {
+				if mask&(1<<(2*i+j)) == 0 {
+					continue
+				}
+				route := raw.(map[string]any)
+				routes = append(routes, map[string]any{
+					"bindingRecordId": route["bindingRecordId"], "resolutionOrderIndex": route["resolutionOrderIndex"],
+					"role": route["role"], "selector": route["selector"], "witnessRouteId": route["witnessRouteId"],
+				})
+			}
+		}
+		sort.Slice(routes, func(i, j int) bool {
+			return routes[i].(map[string]any)["witnessRouteId"].(string) < routes[j].(map[string]any)["witnessRouteId"].(string)
+		})
+		input["changedWitnessPathCoverage"] = []any{}
+		if len(routes) > 0 {
+			input["changedWitnessPathCoverage"] = []any{map[string]any{"path": path, "routes": routes}}
+		}
+		result, exitCode, err := Build(input)
+		if err != nil {
+			t.Fatalf("mask %04b: %v", mask, err)
+		}
+		complete := mask&3 != 0 && mask&12 != 0
+		if (exitCode == 0) != complete || (result["impactState"] == "ok") != complete {
+			t.Fatalf("mask %04b: exit=%d, failures=%v", mask, exitCode, result["failures"])
+		}
+		for i, id := range []string{testBindingRecordID, secondID} {
+			missing := mask&(3<<(2*i)) == 0
+			if containsStringValue(result["failures"].([]any), "changed witness coverage missing binding "+id+" for "+path) != missing {
+				t.Fatalf("mask %04b: binding %s missing=%v, failures=%v", mask, id, missing, result["failures"])
+			}
+		}
+		if complete && len(result["obligations"].([]any)) != 2 {
+			t.Fatalf("mask %04b lost a binding", mask)
+		}
+	}
+}
+
 func TestBuildRejectsWitnessRouteOutsideDeclaration(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -351,7 +411,7 @@ func validImpactObligation() map[string]any {
 		"blockingStatus":                    "blocking",
 		"commands":                          []any{"go test ./..."},
 		"declaredMutationResistanceClaimId": "claim.unverified",
-		"declaredWitnessRoutes":             validDeclaredWitnessRoutes(),
+		"declaredWitnessRoutes":             validDeclaredWitnessRoutes(testBindingRecordID),
 		"preconditioned":                    false,
 		"requirementId":                     "REQ-PROOFKIT-001",
 		"requiredEnvironmentClasses":        []any{"local-go"},
@@ -360,7 +420,7 @@ func validImpactObligation() map[string]any {
 	}
 }
 
-func validDeclaredWitnessRoutes() []any {
+func validDeclaredWitnessRoutes(bindingID string) []any {
 	routes := []any{}
 	for _, item := range []struct {
 		role     string
@@ -369,12 +429,12 @@ func validDeclaredWitnessRoutes() []any {
 		{role: compactproofcontract.FalsificationWitnessRole, selector: "internal/command/impact/impact_test.go::TestRejectsWitness"},
 		{role: compactproofcontract.PositiveWitnessRole, selector: "internal/command/impact/impact_test.go::TestWitness"},
 	} {
-		routeID, err := compactproofcontract.WitnessRouteID(testBindingRecordID, item.role, item.selector)
+		routeID, err := compactproofcontract.WitnessRouteID(bindingID, item.role, item.selector)
 		if err != nil {
 			panic(err)
 		}
 		routes = append(routes, map[string]any{
-			"bindingRecordId":      testBindingRecordID,
+			"bindingRecordId":      bindingID,
 			"environmentClasses":   []any{"local-go"},
 			"resolutionOrderIndex": json.Number("1"),
 			"role":                 item.role,
@@ -423,6 +483,21 @@ func TestBuildMatchesUnicodeGeneratedArtifactSources(t *testing.T) {
 				t.Fatalf("failures=%#v, want exit=%d", failures, test.wantExit)
 			}
 		})
+	}
+}
+
+func TestGeneratedMirrorNeedsIndependentChangeEvenWithOverlappingPattern(t *testing.T) {
+	input := validImpactInput()
+	const generated = "docs/generated.md"
+	input["generatedArtifactRules"] = []any{map[string]any{"generatedPath": generated, "sourcePathPatterns": []any{"docs/**"}}}
+	input["changedPaths"] = []any{generated}
+	result, exitCode, err := Build(input)
+	if err != nil || exitCode != 1 || !containsStringValue(result["failures"].([]any), "changed generated mirror without source change: "+generated) {
+		t.Fatalf("output alone: exit=%d error=%v report=%#v", exitCode, err, result)
+	}
+	input["changedPaths"] = []any{generated, "docs/source.md"}
+	if result, code, err := Build(input); err != nil || code != 0 || result["impactState"] != "ok" {
+		t.Fatalf("independent source: exit=%d error=%v report=%#v", code, err, result)
 	}
 }
 

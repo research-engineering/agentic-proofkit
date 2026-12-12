@@ -16,13 +16,12 @@ type releaseManifestEvidence struct {
 }
 
 func readReleaseJSON[T any](root, path string) (T, []byte, error) {
-	const maximumBytes = 16 << 20
-	content, err := artifactfile.ReadBounded(root, path, maximumBytes)
+	content, err := artifactfile.ReadBounded(root, path, maxRetainedRecordBytes)
 	if err != nil {
 		var zero T
 		return zero, nil, err
 	}
-	record, err := admission.DecodeTypedJSON[T](bytes.NewReader(content), maximumBytes)
+	record, err := admission.DecodeTypedJSON[T](bytes.NewReader(content), maxRetainedRecordBytes)
 	return record, content, err
 }
 

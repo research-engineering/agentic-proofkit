@@ -326,7 +326,7 @@ func html(view map[string]any, exports []browserdoc.ExportFile) string {
 		},
 		Cards: cards,
 		Table: &browserdoc.Table{Columns: []browserdoc.Column{
-			{Key: "node", Label: "Node"},
+			{Key: "node", Label: "Node", RecordID: true},
 			{Key: "label", Label: "Label"},
 			{Key: "kind", Label: "Kind"},
 			{Key: "depth", Label: "Depth"},

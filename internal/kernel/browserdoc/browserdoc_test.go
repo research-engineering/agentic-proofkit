@@ -307,6 +307,25 @@ func TestStatusNamesTheStateInTextAndSelectsAClosedTone(t *testing.T) {
 	}
 }
 
+func TestRecordIDColumnFollowsItsKeyAcrossHeaderAndRows(t *testing.T) {
+	output := table(Table{
+		Columns: []Column{{Key: "related", Label: "Related"}, {Key: "record", Label: "Record", RecordID: true}},
+		Rows: []Row{
+			{ID: "a", Cells: []Cell{TableCell("record", "a", true), TableCell("related", "a", true)}},
+			{ID: "b", Cells: []Cell{TableCell("related", "a", true), TableCell("record", "b", true)}},
+		},
+	})
+	for _, want := range []string{
+		"<th scope=\"col\">Related</th>\n<th scope=\"col\" data-proofkit-record-id>Record</th>",
+		"<td><code>a</code></td>\n<td data-proofkit-record-id><code>a</code></td>",
+		"<td><code>a</code></td>\n<td data-proofkit-record-id><code>b</code></td>",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %q in table:\n%s", want, output)
+		}
+	}
+}
+
 func TestTableCellsBreakOnlyAtSeparatorsAndLongRuns(t *testing.T) {
 	hash := "bef7043a7ad46d3a65098986129e4e6208af005ff8cc3a6b9d08d6616a303fa0"
 	for fragment, want := range map[string]string{

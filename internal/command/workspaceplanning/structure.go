@@ -107,6 +107,6 @@ func ShardOutputStructure() map[string]any {
 	for _, key := range []string{"failures", "rootPackageNames"} {
 		fields[key].(map[string]any)["uniqueItems"] = true
 	}
-	schema["description"] = "Both successful and failed partitions have this shape. Exit zero means failures is empty; exit one with a report means evaluation failed. Shard indices are zero-based, labels one-based, and both arrays have shardTotal records. Root names are unique in first-observed order; shard-owned root names may repeat in failed reports. Closures/execution use native dependency order. Count, matrix equality, name linkage and graph semantics are native derived invariants, not JSON Schema equality checks. Reports and optional agent envelopes do not execute gates or grant CI/merge authority."
+	schema["description"] = "Both successful and failed partitions have this shape. Exit zero means failures is empty; exit one with a report means evaluation failed. Shard indices are zero-based, labels one-based, and both arrays have shardTotal records. Root names are unique in first-observed order; shard-owned root names may repeat in failed reports. Each successful shard filters its topologically ordered dependency closure to its own roots for execution, preserving transitive order through packages owned elsewhere. Count, matrix equality, name linkage and graph semantics are native derived invariants, not JSON Schema equality checks. Reports and optional agent envelopes do not execute gates or grant CI/merge authority."
 	return schema
 }

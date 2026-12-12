@@ -444,11 +444,17 @@ func enforcedGaps(input Input, gaps []gap) []gap {
 	for _, item := range gaps {
 		if !isUnconditionalBlockedGap(item) &&
 			adoptionmode.IsEnforcing(input.Mode) &&
-			(input.Mode == adoptionmode.EnforceAll || item.Touched) {
+			(input.Mode == adoptionmode.EnforceAll || item.Touched || item.needsRuleAttribution()) {
 			enforced = append(enforced, item)
 		}
 	}
 	return enforced
+}
+
+// A negative intersection only proves exclusion for a gap with declared
+// rule references. Keep the observed touched flag separate from enforcement.
+func (item gap) needsRuleAttribution() bool {
+	return !item.Touched && len(item.RuleRefs) == 0 && !isUnconditionalBlockedGap(item)
 }
 
 func blockedGaps(gaps []gap) []gap {
@@ -496,13 +502,17 @@ func ruleResults(input Input, gaps []gap, enforced []gap) []report.RuleResult {
 		if input.Mode == adoptionmode.Warn {
 			status = stateWarning
 		}
+		message := item.Message
 		if _, ok := enforcedSet[item.GapID]; ok {
 			status = stateFailed
+			if item.needsRuleAttribution() {
+				message += " Supply rule references to establish whether this gap is outside the touched scope."
+			}
 		}
 		results = append(results, report.RuleResult{
 			RuleID:  reportKind + "." + item.Kind,
 			Status:  status,
-			Message: item.Message,
+			Message: message,
 			Diagnostics: []report.Diagnostic{
 				{Key: "gapId", Value: item.GapID},
 				{Key: "phase", Value: item.Phase},

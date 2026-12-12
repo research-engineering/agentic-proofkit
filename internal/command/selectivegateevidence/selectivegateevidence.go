@@ -362,7 +362,7 @@ func admitReceipts(raw any) ([]receiptSummary, error) {
 		if err != nil {
 			return nil, err
 		}
-		evidenceRef, err := safePathAny(record["evidenceRef"], "receipt evidenceRef")
+		evidenceRef, err := admit.RepoRelativePath(record["evidenceRef"], "receipt evidenceRef")
 		if err != nil {
 			return nil, err
 		}
@@ -372,7 +372,7 @@ func admitReceipts(raw any) ([]receiptSummary, error) {
 		}
 		var sourcePath *string
 		if rawSource, ok := record["sourcePath"]; ok {
-			value, err := safePathAny(rawSource, "receipt sourcePath")
+			value, err := admit.RepoRelativePath(rawSource, "receipt sourcePath")
 			if err != nil {
 				return nil, err
 			}
@@ -541,23 +541,11 @@ func arrayOfRecords(raw any, context string) ([]map[string]any, error) {
 	return result, nil
 }
 
-func safePathAny(raw any, context string) (string, error) {
-	value, ok := raw.(string)
-	if !ok {
-		return "", fmt.Errorf("%s must be a repository-relative POSIX path", context)
-	}
-	return admit.SafeRepoRelativePath(value, context)
-}
-
 func nullableSourcePath(raw any, context string) (*string, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	value, ok := raw.(string)
-	if !ok {
-		return nil, fmt.Errorf("%s must be a repo-relative path or null", context)
-	}
-	path, err := admit.SafeRepoRelativePath(value, context)
+	path, err := admit.RepoRelativePath(raw, context)
 	if err != nil {
 		return nil, err
 	}

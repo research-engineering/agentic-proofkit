@@ -144,6 +144,9 @@ func parallelSelectorConflicts(commandIDs []string, policies map[string]policy) 
 
 // A shared literal prefix before the first wildcard cannot prove disjointness.
 func selectorPrefix(value string) string {
+	if value == "." {
+		return ""
+	}
 	prefix, _, wildcard := strings.Cut(value, "*")
 	if wildcard {
 		return prefix

@@ -1,18 +1,44 @@
 {
   "schemaVersion": 2,
-  "previousVersion": "0.20.0",
-  "version": "0.20.1",
-  "changeClass": "compatible",
-  "breakingChanges": [],
+  "previousVersion": "0.20.1",
+  "version": "0.21.0",
+  "changeClass": "breaking",
+  "breakingChanges": [
+    {
+      "changeId": "proofkit.planning.exact-paths",
+      "summary": "Structural paths retain significant whitespace. Scheduler selectors must be canonical, generated outputs cannot count as their own source, and changed witness coverage must include every matching binding. Successful evidence plans must retain their proof routes and source-change reasons."
+    },
+    {
+      "changeId": "proofkit.admission.bound-relations",
+      "summary": "Admission rejects incompatible per-command environments, repeated receipt check IDs, conflicting merge provenance, cyclic test replacements, disconnected inventory paths, contradictory profile facts, ambiguous readiness policies and inconsistent enforcement results. Repair actions identify their active findings. Built-in scaffold defaults have their own provenance."
+    },
+    {
+      "changeId": "proofkit.cli.invocation-contract",
+      "summary": "View commands reject unsupported mirror flags. Color requires explicit text output. Invalid inventory modes fail before reading input. Source conversion describes mirrored JSON. Integration identity may change when a consumed command contract changes."
+    },
+    {
+      "changeId": "proofkit.materialization.replay-budget",
+      "summary": "Generation 3 transactions count identical unchanged file bytes once. Older binaries may be unable to admit a large journal from this version. Finish or recover a pending operation with the version that created it before switching versions."
+    }
+  ],
   "additions": [
     {
-      "changeId": "proofkit.python-wheel.deflate-reader-version",
-      "summary": "Correct the ZIP extraction version of every Deflate wheel entry to 2.0 in both headers and verify those fields before packaging is qualified. Users pinned to 0.20.0 should reinstall 0.20.1 for corrected wheels. The CLI contract, supported platforms and dependency versions are unchanged."
+      "changeId": "proofkit.workspace.dependency-and-view-order",
+      "summary": "Shard order retains transitive dependencies. Tree diagnostics, context omissions, traceability edges, recovery instructions, keyboard focus and deep workspace navigation now preserve their source identities."
+    },
+    {
+      "changeId": "proofkit.release.evidence-replay",
+      "summary": "Local release checks compare execution outcomes, receipt artifacts, coverage counts, distribution targets and release channels. Repeated publication separates the original archive from the new attempt. Wheel ZIP dates use the first valid DOS date."
     }
   ],
   "migration": {
-    "required": false,
-    "steps": []
+    "required": true,
+    "steps": [
+      "Finish pending repository transactions before upgrading or rolling back. Keep the matching binary and an independent backup until recovery is complete. Review any previously trimmed paths against the files on disk.",
+      "Pin the package to 0.21.0, refresh CLI schemas and generated integrations, and review the new plans and identifiers before applying changes. Use --color only with --format text and --mirror-output only with a supported --output.",
+      "Regenerate impact inputs and selective plans from the full binding catalog. Remove ambiguous selectors, independent-source gaps, cyclic replacements and duplicate check IDs. Re-run affected witnesses and admit new receipts without rewriting previous evidence.",
+      "Update consumers of scaffold provenance, repair actions and transaction diagnostics. Verify exact release artifacts and retain the evidence of each publication attempt separately."
+    ]
   },
   "platformRequirements": [
     "Published Darwin arm64 binaries are verified on macOS 15 or later by the required macos-15 CI job. Release publication additionally requires the original candidate npm and Python carriers to pass native Intel macOS 15 qualification. Both targets declare a macOS 13.0 minimum in Mach-O build metadata; macOS 13 and 14 are not executed or verified.",
