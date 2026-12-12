@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  axeTargetSelector, documentSecurityHeaders, judgeAxe, judgeContent, judgeControlContrast,
+  axeTargetSelector, documentSecurityHeaders, glyphsSurvive, judgeAxe, judgeContent, judgeControlContrast,
   judgeDocumentHeaders, judgeKeyboard, judgeReflow, judgeSecurityEvents, OracleFailure, SecurityMonitor,
   textContrastThreshold,
 } from "./oracles.mjs";
@@ -65,14 +65,29 @@ test("control contrast decisions isolate every placeholder and checkbox operand"
 
 test("reflow decision basis never masks one region operand behind another", () => {
   const region = {role: "region", name: "Data", tabIndex: 0, overflowX: "auto", holdsGraphOrTable: true};
-  const valid = {documentOverflow: 1, overflowing: [region]};
+  const valid = {documentOverflow: 0, overflowing: [region]};
   assert.doesNotThrow(() => judgeReflow(valid));
   assert.doesNotThrow(() => judgeReflow({...valid, overflowing: [{...region, overflowX: "scroll"}]}));
-  refuses(judgeReflow, {...valid, documentOverflow: 2}, "document width");
+  for (const documentOverflow of [1, 2, NaN]) {
+    refuses(judgeReflow, {...valid, documentOverflow}, "document width");
+  }
   for (const change of [{role: null}, {name: ""}, {tabIndex: -1}, {overflowX: "hidden"}, {holdsGraphOrTable: false}]) {
     refuses(judgeReflow, {...valid, overflowing: [region, {...region, ...change}]}, JSON.stringify(change));
   }
   assert.doesNotThrow(() => judgeReflow(valid));
+});
+
+test("generated paint requires measurable ink on the same pixels as the uncovered text", () => {
+  const sample = (a, b) => ({width: 2, height: 1, rgba: [0, a, 0, 255, 0, 0, b, 255]});
+  const base = sample(0, 0), full = sample(255, 255);
+  assert.equal(glyphsSurvive([base, full, base, full]), true);
+  assert.equal(glyphsSurvive([base, base, base, full]), false);
+  assert.equal(glyphsSurvive([base, full, base, base]), false);
+  assert.equal(glyphsSurvive([base, full, base, sample(1, 2)]), false);
+  assert.equal(glyphsSurvive([base, sample(255, 0), base, sample(255, 2)]), true);
+  assert.equal(glyphsSurvive([base, sample(255, 0), base, sample(255, 3)]), false);
+  assert.equal(glyphsSurvive([base, sample(0, 255), base, sample(3, 0)]), false);
+  assert.equal(glyphsSurvive([base, {...full, width: 1, height: 2}, base, full]), false);
 });
 
 test("content decisions isolate record cardinality, text presence and findings", () => {

@@ -50,7 +50,8 @@ projections remain independently owned by the spec-proof-core package.
   authority- and witness-gated executable envelope transitions, closed
   blockers and clarifications when those preconditions are absent, exact
   accepted-subject carry into each nonterminal successor, and an explicit
-  terminal stop packet.
+  terminal stop packet. A repair step targets the exact checkpoint findings,
+  even when the retained context contains additional findings.
 - `REQ-PROOFKIT-WORKFLOW-004`: typed subject/finding resolution, incoming
   subject identity on every noninitial stage, and internally consistent
   caller-declared digests.
@@ -145,7 +146,8 @@ repository transaction owner. Both expected identities are required for apply;
 local edits or malformed baselines block mutation. Recovery uses historical
 journal state without assuming the current tool renderer. New journals use v3
 for presence and absence, while retained present-only v1 and absence-bearing v2
-identities and recovery remain stable.
+identities and recovery remain stable. Pending journal identity is reported
+separately from the operation's expected identity when they differ.
 Host discovery, body loading, and approved-launcher invocation require separate
 isolated native-host observations; direct CLI execution cannot prove skill use.
 

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +25,7 @@ import (
 )
 
 func TestMaterializationWholeChainIsCanonicalAndOwnerClosed(t *testing.T) {
+	t.Run("bounded plan text", testBoundedPlanText)
 	root := t.TempDir()
 	request := validRequest(t, root)
 
@@ -77,6 +80,48 @@ func TestMaterializationWholeChainIsCanonicalAndOwnerClosed(t *testing.T) {
 	manifest, err := AdmitManifest(manifestRaw)
 	if err != nil || manifest.ProjectID != "pilot.project" || len(manifest.Routes) != 3 {
 		t.Fatalf("materialized manifest=%#v err=%v", manifest, err)
+	}
+}
+
+func testBoundedPlanText(t *testing.T) {
+	root := t.TempDir()
+	raw := validRequest(t, root)
+	sources := raw["requirementSources"].([]any)
+	for _, count := range []int{1, MaximumRequirementSources} {
+		for len(sources) < count {
+			source := maps.Clone(sources[0].(map[string]any))
+			source["sourceId"] = fmt.Sprintf("pilot.extra%d", len(sources))
+			source["specPackagePath"] = fmt.Sprintf("docs/specs/%sextra%d", strings.Repeat(strings.Repeat("domain-", 12)+"/", 8), len(sources))
+			source["groups"] = []any{}
+			sources = append(sources, source)
+		}
+		raw["requirementSources"] = sources
+		plan, err := BuildPlan(t.Context(), raw, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := RenderPlanText(plan)
+		if err != nil || len(text) > MaximumTextBytes || strings.Count(text, "\n") > MaximumTextLines {
+			t.Fatalf("plan text size=%d: %v", len(text), err)
+		}
+		tx := plan.Transaction
+		header := fmt.Sprintf("Adoption materialization plan\nState: ready\nProject: %s\nTransaction: %s\nDesired state: %s\nOperations: %d\n", plan.ProjectID, tx.TransactionID, tx.DesiredStateID, len(tx.Operations))
+		visible := strings.Count(text, "\n- ")
+		omitted := len(tx.Operations) - visible
+		if visible == 0 || omitted < 0 || (omitted > 0) != (count > 1) {
+			t.Fatalf("unexpected omission count %d for %d sources", omitted, count)
+		}
+		var expected strings.Builder
+		expected.WriteString(header)
+		for _, op := range tx.Operations[:visible] {
+			fmt.Fprintf(&expected, "- %s %s\n", op.Action, op.Path)
+		}
+		if omitted > 0 {
+			fmt.Fprintf(&expected, "Omitted operations: %d. Review the full plan with --format json before applying.\n", omitted)
+		}
+		if text != expected.String() {
+			t.Fatal("plan text lost its identities, operation prefix or exact omission notice")
+		}
 	}
 }
 
@@ -237,6 +282,22 @@ func TestMaterializationOutputAdmissionRejectsCrossOwnerMutants(t *testing.T) {
 func TestReceiptAdmissionRejectsOperationAttributionMutants(t *testing.T) {
 	transactionID := "sha256:" + strings.Repeat("a", 64)
 	desiredStateID := "sha256:" + strings.Repeat("b", 64)
+	for _, id := range []string{"sha256:" + strings.Repeat("c", 64), transactionID, ""} {
+		pending := &repositorytransaction.RecoveryRequiredError{TransactionID: id}
+		result, code, err := pendingReceipt(OperationApply, transactionID, desiredStateID, pending, nil)
+		if err != nil || code != 1 {
+			t.Fatalf("pending receipt=%#v code=%d err=%v", result, code, err)
+		}
+		receipt, err := AdmitReceiptOutput(jsonRoundTripValue(t, result.JSONValue()))
+		if err != nil || receipt.ExpectedTransactionID != transactionID || receipt.TransactionResult == nil || receipt.TransactionResult.TransactionID != id {
+			t.Fatalf("pending receipt identity changed: %#v %v", receipt, err)
+		}
+		text, err := RenderReceiptText(receipt)
+		if err != nil || !strings.Contains(text, "\nExpected transaction: "+transactionID+"\n") ||
+			strings.Contains(text, "Pending transaction:") != (id != "") || id != "" && !strings.Contains(text, "\nPending transaction: "+id+"\n") {
+			t.Fatalf("pending transaction %q: %q, %v", id, text, err)
+		}
+	}
 	tests := []Receipt{
 		{
 			ExpectedDesiredStateID: desiredStateID,

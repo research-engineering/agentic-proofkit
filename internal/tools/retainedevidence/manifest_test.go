@@ -23,6 +23,7 @@ func TestManifestUsesDownloadableArtifactPaths(t *testing.T) {
 	}
 	for path, value := range map[string]string{
 		"attestations/github-artifact-attestations.json": "attestation\n",
+		"release/attempt-manifest.json":                  "attempt\n",
 		"release/github-release.json":                    "release\n",
 	} {
 		sum := sha256.Sum256([]byte(value))
@@ -79,6 +80,17 @@ func TestManifestRejectsUnboundAttestationAndSymlink(t *testing.T) {
 	})
 }
 
+func TestVerifyRejectsAttemptDrift(t *testing.T) {
+	root := retainedEvidenceFixture(t)
+	if err := Write(root); err != nil {
+		t.Fatal(err)
+	}
+	writeRetainedFixture(t, root, "release/attempt-manifest.json", "another attempt\n")
+	if err := Verify(root); err == nil {
+		t.Fatal("the current attempt was not bound to retained evidence")
+	}
+}
+
 func TestVerifyRejectsManifestAddressDrift(t *testing.T) {
 	root := retainedEvidenceFixture(t)
 	if err := Write(root); err != nil {
@@ -101,6 +113,7 @@ func retainedEvidenceFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeRetainedFixture(t, root, "attestations/github-artifact-attestations.json", "attestation\n")
+	writeRetainedFixture(t, root, "release/attempt-manifest.json", "attempt\n")
 	writeRetainedFixture(t, root, "release/github-release.json", "release\n")
 	return root
 }

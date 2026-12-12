@@ -65,14 +65,14 @@ func TestNPMAbsenceBranchEntrypoint(t *testing.T) {
 }
 
 type npmBranchCase struct {
-	name, payload, stderr  string
-	viewExit, existingExit int
-	publish, success       bool
-	wantLimit              string
-	delayedChildStartup    bool
-	lateReadyObservation   bool
-	pendingSignalAtBlock   bool
-	removeCleanupWait      bool
+	name, payload, stderr               string
+	viewExit, existingExit, lineageExit int
+	publish, success, archived          bool
+	wantLimit                           string
+	delayedChildStartup                 bool
+	lateReadyObservation                bool
+	pendingSignalAtBlock                bool
+	removeCleanupWait                   bool
 }
 
 func testNPMAbsenceBranchExecution(t *testing.T) {
@@ -214,6 +214,20 @@ func testNPMAbsenceBranchExecution(t *testing.T) {
 				})
 			}
 		}
+		if job == "publish" {
+			for _, item := range []npmBranchCase{
+				{name: "archived version unavailable", payload: `{"error":{"code":"E404"}}`, viewExit: 1, archived: true},
+				{name: "stale predecessor", payload: `{"error":{"code":"E404"}}`, viewExit: 1, lineageExit: 1},
+				{name: "stale replay", payload: `[]`, lineageExit: 1},
+			} {
+				t.Run(job+"/"+item.name, func(t *testing.T) {
+					result := executeNPMAbsenceBranch(t, header, body, item)
+					if err := checkNPMAbsenceBranch(result, item, job); err != nil {
+						t.Fatalf("lineage guard did not stop publication: %v (trace=%q)", err, result.trace)
+					}
+				})
+			}
+		}
 		for _, item := range cases {
 			t.Run(job+"/"+item.name, func(t *testing.T) {
 				result := executeNPMAbsenceBranch(t, header, body, item)
@@ -240,7 +254,11 @@ func testNPMAbsenceBranchExecution(t *testing.T) {
 				t.Fatal("counterexample changed more than the selected shell header")
 			}
 			result := executeNPMAbsenceBranch(t, mutantHeader, mutantBody, cases[1])
-			if result.exitCode != 0 || result.stderr != cases[1].stderr || result.trace != "view\nabsent\nreaped\npublish\ncomplete\n" {
+			trace := "view\nabsent\nreaped\n"
+			if job == "publish" {
+				trace += "latest\nlineage unpublished\n"
+			}
+			if result.exitCode != 0 || result.stderr != cases[1].stderr || result.trace != trace+"publish\ncomplete\n" {
 				t.Fatal("counterexample did not preserve classifier rejection and reach mocked publish")
 			}
 			if err := checkNPMAbsenceBranch(result, cases[1], job); err == nil || err.Error() != "rejected npm view reached publish" {
@@ -332,6 +350,13 @@ func checkNPMAbsenceBranch(result npmBranchResult, item npmBranchCase, job strin
 			wantStderr = "fixture@1.2.3 already exists and matches the candidate artifact; skipping publish\n"
 		}
 	}
+	if job == "publish" && (item.success || item.lineageExit != 0) {
+		state := "existing_byte_match"
+		if item.viewExit != 0 {
+			state = "unpublished"
+		}
+		wantTrace += "latest\nlineage " + state + "\n"
+	}
 	if result.stdout != "" || result.stderr != wantStderr {
 		return fmt.Errorf("branch output differs from exact safe cause")
 	}
@@ -359,6 +384,14 @@ func executeNPMAbsenceBranch(t *testing.T, header, body string, item npmBranchCa
 	if err := os.MkdirAll(filepath.Join(dir, "artifacts", "registry"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "artifacts", "original"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mode := "--new-archive"
+	if item.archived {
+		mode = "--existing-archive"
+	}
+	writeFile(t, filepath.Join(dir, "artifacts", "original", "archive-mode"), mode+"\n")
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +430,14 @@ trap cleanup EXIT
 trap 'printf "cancelled\n" >> trace; if [[ "$BRANCH_CONTROL" == 1 ]]; then printf C >&5; fi; exit 124' TERM INT
 npm() {
   case "$1" in
-    view) printf 'view\n' >> trace; printf '%s' "$BRANCH_PAYLOAD"; printf 'E404 Not found diagnostic-marker\n' >&2; return "$BRANCH_VIEW_EXIT" ;;
+    view)
+      if [[ "$2" == fixture@latest ]]; then
+        [[ "$*" == "view fixture@latest name version --json --prefer-online --registry=unused" ]] || return 97
+        printf 'latest\n' >> trace
+        printf 'latest-fixture'
+        return 0
+      fi
+      printf 'view\n' >> trace; printf '%s' "$BRANCH_PAYLOAD"; printf 'E404 Not found diagnostic-marker\n' >&2; return "$BRANCH_VIEW_EXIT" ;;
     publish) printf 'publish\n' >> trace ;;
     *) return 97 ;;
   esac
@@ -406,6 +446,12 @@ go() {
   [[ "$1" == run && "$2" == ./internal/tools/releasepreflight ]] || return 97
   shift 2
   case "$1" in
+    npm-lineage)
+      [[ "$*" == "npm-lineage --change-record-file release/change-record.v2.json --latest-file artifacts/registry/npm-latest.json --expected-name fixture --candidate-version 1.2.3 --candidate-state ${11}" ]] || return 97
+      [[ "$(<artifacts/registry/npm-latest.json)" == latest-fixture ]] || return 97
+      printf 'lineage %s\n' "${11}" >> trace
+      return "$BRANCH_LINEAGE_EXIT"
+      ;;
     npm-existing)
       printf 'existing\n' >> trace
       if [[ "$BRANCH_EXISTING_EXIT" != 0 ]]; then printf 'fixture existing byte mismatch\n' >&2; fi
@@ -464,7 +510,7 @@ report=report.json
 	defer deadline.Stop()
 	cmd := exec.CommandContext(ctx, "/bin/bash", "--noprofile", "--norc", "-c", script)
 	cmd.Dir = dir
-	cmd.Env = childcoverage.Environment(t, []string{"PATH=" + dir, "HOME=" + dir, "TMPDIR=" + dir, "PROOFKIT_BRANCH_ENTRYPOINT=1", "BRANCH_BINARY=" + binary, "BRANCH_PAYLOAD=" + item.payload, fmt.Sprintf("BRANCH_VIEW_EXIT=%d", item.viewExit), fmt.Sprintf("BRANCH_EXISTING_EXIT=%d", item.existingExit), "BRANCH_CONTROL=0", "BRANCH_DELAY_START=0", "BRANCH_PENDING_SIGNAL=0"})
+	cmd.Env = childcoverage.Environment(t, []string{"PATH=" + dir, "HOME=" + dir, "TMPDIR=" + dir, "PROOFKIT_BRANCH_ENTRYPOINT=1", "BRANCH_BINARY=" + binary, "BRANCH_PAYLOAD=" + item.payload, fmt.Sprintf("BRANCH_VIEW_EXIT=%d", item.viewExit), fmt.Sprintf("BRANCH_EXISTING_EXIT=%d", item.existingExit), fmt.Sprintf("BRANCH_LINEAGE_EXIT=%d", item.lineageExit), "BRANCH_CONTROL=0", "BRANCH_DELAY_START=0", "BRANCH_PENDING_SIGNAL=0"})
 	cmd.Cancel = func() error {
 		return control.signalCarrier(func() error { return cmd.Process.Signal(syscall.SIGTERM) })
 	}

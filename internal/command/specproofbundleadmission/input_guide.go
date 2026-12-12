@@ -64,8 +64,11 @@ Bundle template (fill required inputs and child result operands):
   its own command's node is unchanged, even under the same plan ID; edits to
   other commands or to nonClaims do not unlink it. Rerun the witness whose
   node changed; never copy a receipt under a new digest without running it.
-  Scheduler and binding command/environment sets must agree; unbound
-  scheduler commands fail. Sorting does not repair a wrong link.
+  If a selector names both a requirement and a scenario, commands bound to
+  either ID qualify. The plan must include every environment declared by
+  each binding command. It may add environments when each affected binding
+  row lists the full union of its planned commands' environments. Unbound
+  scheduler commands fail.
   Preserve each receipt's recorded environment; independently check it against
   the actual runner policy. Bundle linkage is not full environment/currentness
   verification and does not inspect files or recompute digest subjects.
@@ -78,6 +81,9 @@ Admit the completed bundle (use - for stdin):
   receiptId; each must exist, pass and be merge_satisfying, with a matching
   receiptProducerAdmission child. That child uses receipt-producer-admission's
   actual report/input plus its environmentClasses and receiptKinds arrays.
+  For each merge_satisfying receipt, its merge-obligation producer row must
+  match receiptId, producerId, receiptKind, environmentClass, status and the
+  exact provenanceRef path, including any significant spaces.
   Its producer policy remains caller-declared; structural agreement does not
   authenticate the producer. Do not manufacture that child for local examples.
   Run currentness and trust checks under consumer authority; neither is implied

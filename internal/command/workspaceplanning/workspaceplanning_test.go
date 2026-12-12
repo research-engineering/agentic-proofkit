@@ -2,10 +2,13 @@ package workspaceplanning
 
 import (
 	"encoding/json"
-	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
 
 func TestChangedPackagePlanAdmitsPackagesRootAndSchema(t *testing.T) {
@@ -195,5 +198,116 @@ func TestShardPartitionRejectsRootDependenciesThatContradictPackages(t *testing.
 	closure := partition["shards"].([]any)[0].(map[string]any)["dependencyClosurePackageNames"]
 	if !reflect.DeepEqual(closure, []any{"beta", "alpha"}) {
 		t.Fatalf("dependencyClosurePackageNames=%#v, want [beta alpha]", closure)
+	}
+}
+
+func TestShardExecutionPreservesTransitiveDependencyOrder(t *testing.T) {
+	// Enumerate all DAGs on three packages independently of native traversal.
+	names := []string{"a", "b", "c"}
+	cases := 0
+	for mask := range 1 << 6 {
+		packages := []any{}
+		var reaches [3][3]bool
+		bit := 1
+		for i, name := range names {
+			deps := []any{}
+			for j, dep := range names {
+				if i == j {
+					continue
+				}
+				if mask&bit != 0 {
+					deps = append(deps, dep)
+					reaches[i][j] = true
+				}
+				bit <<= 1
+			}
+			packages = append(packages, shardNode(name, deps...))
+		}
+		for k := range names {
+			for i := range names {
+				for j := range names {
+					reaches[i][j] = reaches[i][j] || reaches[i][k] && reaches[k][j]
+				}
+			}
+		}
+		if reaches[0][0] || reaches[1][1] || reaches[2][2] {
+			continue
+		}
+		for subset := 1; subset < 8; subset++ {
+			roots := []any{}
+			for i, pkg := range packages {
+				if subset&(1<<i) != 0 {
+					roots = append(roots, pkg)
+				}
+			}
+			for total := 1; total <= len(roots); total++ {
+				input := emptyShardInput(strconv.Itoa(total))
+				input["packages"], input["roots"] = packages, roots
+				plan, code, err := BuildShardPartition(input)
+				if err != nil || code != 0 {
+					t.Fatalf("valid graph %v failed: %v %v", input, plan, err)
+				}
+				for _, raw := range plan["shards"].([]any) {
+					assertShardOrder(t, raw.(map[string]any), names, reaches)
+				}
+				cases++
+			}
+		}
+	}
+	if cases != 300 {
+		t.Fatalf("covered %d graph/root/shard cases, want 300", cases)
+	}
+}
+
+func TestFailedShardRetainsRootDiagnostics(t *testing.T) {
+	input := emptyShardInput("2")
+	alpha, beta := shardNode("alpha"), shardNode("beta", "alpha")
+	input["roots"] = []any{alpha, beta}
+	for _, duplicate := range []bool{false, true} {
+		want := []any{"alpha"}
+		reason := "shard 0 dependency closure omits owned package alpha"
+		if duplicate {
+			input["packages"] = []any{alpha, beta}
+			input["roots"] = []any{alpha, beta, alpha}
+			want = []any{}
+			reason = "workspace package name must be unique: alpha"
+		}
+		report, code, err := BuildShardPartition(input)
+		if err != nil || code != 1 || !slices.Contains(report["failures"].([]any), any(reason)) {
+			t.Fatalf("missing shard rejection for %v: %v %v", input, report, err)
+		}
+		first := report["shards"].([]any)[0].(map[string]any)
+		if !slices.Equal(first["executionPackageNames"].([]any), want) {
+			t.Fatalf("lost root diagnostic for %v: %v", input, first)
+		}
+	}
+}
+
+func assertShardOrder(t *testing.T, shard map[string]any, names []string, reaches [3][3]bool) {
+	t.Helper()
+	execution := shard["executionPackageNames"].([]any)
+	owned := shard["rootPackageNames"].([]any)
+	var projected []any
+	for _, name := range shard["dependencyClosurePackageNames"].([]any) {
+		if slices.Contains(owned, name) {
+			projected = append(projected, name)
+		}
+	}
+	if len(execution) != len(owned) || !slices.Equal(execution, projected) {
+		t.Fatalf("execution must project the closure onto local roots: %v", shard)
+	}
+	for i, name := range names {
+		if !slices.Contains(owned, any(name)) {
+			continue
+		}
+		rank := slices.Index(execution, any(name))
+		if rank < 0 {
+			t.Fatalf("missing root %s: %v", name, shard)
+		}
+		for j, dep := range names {
+			if reaches[i][j] && slices.Index(execution, any(dep)) > rank {
+				t.Fatalf("%s must precede %s: %v", dep, name, shard)
+			}
+		}
 	}
 }

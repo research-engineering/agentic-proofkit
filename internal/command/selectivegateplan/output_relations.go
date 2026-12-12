@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/pathpattern"
 )
 
 // Field admission precedes relation admission; failed plans remain reportable.
@@ -95,14 +96,24 @@ func validateDerivedCommands(byKey map[string]map[string]any, commands []map[str
 			return err
 		}
 	}
-	if len(plan["proofLikePaths"].([]any)) > 0 {
+	proofLikePaths := admit.AnySliceToString(plan["proofLikePaths"].([]any))
+	if len(proofLikePaths) > 0 {
 		if err := require("requirement-impact", "", "changed_requirement_or_proof_surface"); err != nil {
 			return err
 		}
 	}
+	changedPaths := admit.AnySliceToString(plan["changedPaths"].([]any))
 	for _, raw := range plan["generatedArtifacts"].([]any) {
 		artifact := raw.(map[string]any)
-		if err := require("generated-artifact", artifact["path"].(string), "generated_artifact_"+artifact["reason"].(string)); err != nil {
+		path := artifact["path"].(string)
+		patterns, err := pathpattern.CompileAll(admit.AnySliceToString(artifact["sourceOfTruth"].([]any)), "generated artifact sourceOfTruth")
+		if err != nil {
+			return err
+		}
+		if artifact["reason"] != "source_changed" || !pathpattern.SourceChanged(path, patterns, changedPaths) {
+			return fmt.Errorf("selective gate plan output generated artifact requires an independently changed source: %s", path)
+		}
+		if err := require("generated-artifact", path, "generated_artifact_source_changed"); err != nil {
 			return err
 		}
 	}
@@ -113,14 +124,23 @@ func validateDerivedCommands(byKey map[string]map[string]any, commands []map[str
 			return fmt.Errorf("selective gate plan output artifact-integrity obligation is missing its required command")
 		}
 	}
+	bound := map[string]struct{}{}
 	for _, raw := range plan["touchedRequirementWitnesses"].([]any) {
 		witness := raw.(map[string]any)
+		// Caller-authored witness lists may be empty, but an empty list
+		// cannot establish coverage of a changed proof-like path.
+		if len(witness["commands"].([]any)) > 0 && len(witness["requirementIds"].([]any)) > 0 {
+			bound[witness["path"].(string)] = struct{}{}
+		}
 		for _, command := range witness["commands"].([]any) {
 			expected := map[string]any{"id": "requirement-witness", "command": command, "sourcePath": witness["path"]}
 			if !hasOutputCommand(byKey, expected) || byKey[outputCommandKey(expected)]["reason"] != "changed_requirement_witness" {
 				return fmt.Errorf("selective gate plan output requirement-witness obligation is missing its required command")
 			}
 		}
+	}
+	if failures := unboundProofFailures(proofLikePaths, bound); len(failures) > 0 {
+		return fmt.Errorf("selective gate plan output %s", failures[0])
 	}
 	return nil
 }

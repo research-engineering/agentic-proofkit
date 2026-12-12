@@ -335,32 +335,43 @@ func validateCoreFields(evidence map[string]any, policy policy, blockedReasons *
 	}
 }
 
-func factsField(evidence map[string]any, blockedReasons *[]string, failures *[]string) []map[string]any {
-	raw, ok := evidence["facts"].([]any)
-	if !ok || len(raw) == 0 {
-		*blockedReasons = append(*blockedReasons, "evidence.facts must be a non-empty array")
-		return []map[string]any{}
-	}
-	facts := make([]map[string]any, 0, len(raw))
+type evidenceObject struct {
+	path   string
+	fields map[string]any
+}
+
+// Keep source coordinates when a non-object is skipped. Counts still refer
+// only to the objects that were evaluated.
+func evidenceObjects(raw []any, path string, keys []string, blockedReasons, failures *[]string) []evidenceObject {
+	objects := make([]evidenceObject, 0, len(raw))
 	for index, item := range raw {
 		record, ok := item.(map[string]any)
-		context := fmt.Sprintf("evidence.facts[%d]", index)
+		context := fmt.Sprintf("%s[%d]", path, index)
 		if !ok {
 			*blockedReasons = append(*blockedReasons, context+" must be an object")
 			continue
 		}
-		validateExactKeys(record, []string{"factId", "imageRefs", "kind", "metadata", "refs", "sourceCommits", "urls"}, context, failures)
-		facts = append(facts, record)
+		validateExactKeys(record, keys, context, failures)
+		objects = append(objects, evidenceObject{path: context, fields: record})
 	}
-	return facts
+	return objects
 }
 
-func validateFacts(facts []map[string]any, policy policy, blockedReasons *[]string, failures *[]string) int {
+func factsField(evidence map[string]any, blockedReasons *[]string, failures *[]string) []evidenceObject {
+	raw, ok := evidence["facts"].([]any)
+	if !ok || len(raw) == 0 {
+		*blockedReasons = append(*blockedReasons, "evidence.facts must be a non-empty array")
+		return nil
+	}
+	return evidenceObjects(raw, "evidence.facts", []string{"factId", "imageRefs", "kind", "metadata", "refs", "sourceCommits", "urls"}, blockedReasons, failures)
+}
+
+func validateFacts(facts []evidenceObject, policy policy, blockedReasons *[]string, failures *[]string) int {
 	factIDs := []string{}
 	factKinds := []string{}
 	endpointCount := 0
-	for index, fact := range facts {
-		context := fmt.Sprintf("evidence.facts[%d]", index)
+	for _, entry := range facts {
+		fact, context := entry.fields, entry.path
 		if factID := ruleIDField(fact, "factId", context, blockedReasons); factID != nil {
 			factIDs = append(factIDs, *factID)
 		}
@@ -384,8 +395,8 @@ func validateFacts(facts []map[string]any, policy policy, blockedReasons *[]stri
 		for commitIndex, commit := range sourceCommits {
 			validateSourceCommit(commit, fmt.Sprintf("%s.sourceCommits[%d]", context, commitIndex), policy, failures)
 		}
-		for endpointIndex, endpoint := range urls {
-			validateEndpoint(endpoint, fmt.Sprintf("%s.urls[%d]", context, endpointIndex), policy, blockedReasons, failures)
+		for _, endpoint := range urls {
+			validateEndpoint(endpoint.fields, endpoint.path, policy, blockedReasons, failures)
 		}
 		if metadata, exists := fact["metadata"]; exists {
 			if _, ok := metadata.(map[string]any); !ok {
@@ -409,28 +420,17 @@ func validateFacts(facts []map[string]any, policy policy, blockedReasons *[]stri
 	return endpointCount
 }
 
-func optionalEndpointArrayField(fact map[string]any, context string, blockedReasons *[]string, failures *[]string) []map[string]any {
+func optionalEndpointArrayField(fact map[string]any, context string, blockedReasons *[]string, failures *[]string) []evidenceObject {
 	rawValue, exists := fact["urls"]
 	if !exists {
-		return []map[string]any{}
+		return nil
 	}
 	raw, ok := rawValue.([]any)
 	if !ok || len(raw) == 0 {
 		*blockedReasons = append(*blockedReasons, context+".urls must be a non-empty array when present")
-		return []map[string]any{}
+		return nil
 	}
-	endpoints := make([]map[string]any, 0, len(raw))
-	for index, item := range raw {
-		record, ok := item.(map[string]any)
-		childContext := fmt.Sprintf("%s.urls[%d]", context, index)
-		if !ok {
-			*blockedReasons = append(*blockedReasons, childContext+" must be an object")
-			continue
-		}
-		validateExactKeys(record, []string{"endpointId", "endpointKind", "expiresAt", "replacementPlanRef", "temporaryEndpointApprovalRef", "url"}, childContext, failures)
-		endpoints = append(endpoints, record)
-	}
-	return endpoints
+	return evidenceObjects(raw, context+".urls", []string{"endpointId", "endpointKind", "expiresAt", "replacementPlanRef", "temporaryEndpointApprovalRef", "url"}, blockedReasons, failures)
 }
 
 func validateEndpoint(endpoint map[string]any, context string, policy policy, blockedReasons *[]string, failures *[]string) {
@@ -602,7 +602,8 @@ func stringArrayField(record map[string]any, field string, context string, block
 		*blockedReasons = append(*blockedReasons, err.Error())
 		return []string{}
 	}
-	return uniqueSorted(values)
+	// Positional diagnostics refer to the caller's order, including duplicates.
+	return values
 }
 
 func optionalStringArrayField(record map[string]any, field string, context string, blockedReasons *[]string) []string {

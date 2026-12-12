@@ -2,6 +2,7 @@ package readinesscloseout
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +40,25 @@ func TestBuildAdmitsClosedFrontierAndRejectsMissingClosedPhrase(t *testing.T) {
 		}
 	}
 	t.Fatalf("missing frontier phrase failure: %#v", record.RuleResults)
+}
+
+func TestFrontierRequiresDistinctNormalizedStatuses(t *testing.T) {
+	open := strings.Replace(closedFrontierMarkdown(), "DONE | PROD-09 | Closeout | Frontier closed Closure gates:", "NEXT | PROD-09 | Closeout | Frontier open", 1)
+	if report, code, err := Build(minimalCloseoutInput(open)); err != nil || code != 0 || report.State != "passed" {
+		t.Fatalf("valid open frontier rejected: exit=%d err=%v state=%s", code, err, report.State)
+	}
+	invalidClosure := strings.Replace(open, "NEXT | PROD-09", "DONE | PROD-09", 1)
+	input := minimalCloseoutInput(invalidClosure)
+	if report, code, err := Build(input); err != nil || code != 1 || report.State != "failed" {
+		t.Fatalf("missing closure facts: exit=%d err=%v state=%s", code, err, report.State)
+	}
+	for _, alias := range []string{"DONE", "\u0085DONE\t"} {
+		input["frontier"].(map[string]any)["openStatus"] = alias
+		report, code, err := Build(input)
+		if err == nil || !strings.Contains(err.Error(), "openStatus and closedStatus must differ") || code != 1 || report.ReportKind != "" {
+			t.Fatalf("ambiguous policy was evaluated: exit=%d err=%v state=%s", code, err, report.State)
+		}
+	}
 }
 
 func TestBuildReportsDuplicateBacklogRowFailure(t *testing.T) {
@@ -197,6 +217,12 @@ func TestBuildRejectsPassedClassificationForBlockedOwnerRow(t *testing.T) {
 		t.Fatalf("Build() status=%d state=%s, want failed", status, record.State)
 	}
 	assertRuleMessageContains(t, record, "PROD-09.PROD-01.classification", "passed classification requires DONE owner status")
+	// Declaration counters preserve the caller label, even when validation
+	// rejects it. Only state and rule results carry the validation outcome.
+	if record.Summary["passed"] != 1 || record.Summary["failed"] != 1 ||
+		record.Diagnostics[2].Key != "passedRowIds" || !slices.Equal(record.Diagnostics[2].Value.([]any), []any{"PROD-01"}) {
+		t.Fatalf("lost distinction between declaration and validation: %v %v", record.Summary, record.Diagnostics)
+	}
 }
 
 func TestBuildAddsMandatoryBoundaryNonClaims(t *testing.T) {
@@ -254,6 +280,71 @@ func TestBuildRejectsBroadNegationAndFrontierOverclaim(t *testing.T) {
 	}
 }
 
+func TestFrontierNegationBindsOnlyOneSubjectAndPredicate(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		pass bool
+	}{
+		{"Future authoring rows must not claim merge authority is established.", true},
+		{"Future authoring rows must not claim that merge authority\nis established.", true},
+		{"Future authoring rows must not claim m&#101;rge authority is established.", true},
+		{"We must not claim rollout, but future authoring rows prove merge authority is established.", false},
+		{"We must not claim rollout\nbut future authoring rows prove merge authority is established.", false},
+		{"Future authoring rows must not claim rollout but prove merge authority is established.", false},
+		{"Future authoring rows prove merge authority is established, but must not claim rollout.", false},
+		{"Future authoring rows prove merge authority\nis established.", false},
+		{"Future authoring rows must not claim merge authority is established, but merge authority is established.", false},
+		{"Future authoring rows must not claim merge authority is established and prove it is established.", false},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			input := minimalCloseoutInput(closedFrontierMarkdown("", tc.text))
+			input["phraseRules"] = []any{frontierAuthorityPhraseRule()}
+			input["negatedNonClaimPhrases"] = []any{"must not claim"}
+			record, code, err := Build(input)
+			if err != nil || (code == 0) != tc.pass || (record.State == "passed") != tc.pass {
+				t.Fatalf("wrong scope: exit=%d err=%v state=%s", code, err, record.State)
+			}
+			if !tc.pass {
+				assertRuleMessageContains(t, record, "PROD-09.frontier.non_claims", "live authority claim")
+			}
+		})
+	}
+}
+
+func TestFrontierDenialCanNegateTheRulePredicateItself(t *testing.T) {
+	rule := frontierAuthorityPhraseRule()
+	rule["predicatePhrases"] = []any{"prove"}
+	input := minimalCloseoutInput(closedFrontierMarkdown("", "Future authoring rows do not prove merge authority."))
+	input["phraseRules"] = []any{rule}
+	input["negatedNonClaimPhrases"] = []any{"do not prove merge authority"}
+	report, code, err := Build(input)
+	if err != nil || code != 0 || report.State != "passed" {
+		t.Fatalf("valid denial rejected: exit=%d err=%v state=%s", code, err, report.State)
+	}
+}
+
+func TestFrontierDenialIsCheckedForEachMatchedRule(t *testing.T) {
+	input := minimalCloseoutInput(closedFrontierMarkdown("", "Future authoring rows must not claim merge authority is established."))
+	first := frontierAuthorityPhraseRule()
+	first["predicatePhrases"] = []any{}
+	first["directClaimPhrases"] = []any{"merge authority is established"}
+	input["phraseRules"] = []any{first}
+	input["negatedNonClaimPhrases"] = []any{"must not claim"}
+	if result, code, err := Build(input); err != nil || code != 0 || result.State != "passed" {
+		t.Fatalf("direct claim denial not recognized: exit=%d err=%v state=%s", code, err, result.State)
+	}
+	second := frontierAuthorityPhraseRule()
+	second["ruleId"] = "distinct.claim"
+	second["subjectPhrases"] = []any{"authoring"}
+	second["failureMessage"] = "unresolved scope"
+	input["phraseRules"] = []any{first, second}
+	result, code, err := Build(input)
+	if err != nil || code != 1 || result.State != "failed" || result.Summary["failed"] != 1 {
+		t.Fatalf("suppression crossed rule boundaries: exit=%d err=%v summary=%v", code, err, result.Summary)
+	}
+	assertRuleMessageContains(t, result, "PROD-09.frontier.non_claims", "unresolved scope")
+}
+
 func TestPhraseScanDecodesOneStrictCharacterReference(t *testing.T) {
 	for _, item := range []struct {
 		name       string
@@ -302,7 +393,12 @@ func TestPhraseScanDecodesOneStrictCharacterReference(t *testing.T) {
 }
 
 func TestBuildRejectsScopeFreeNegatedNonClaimPhrases(t *testing.T) {
-	for _, phrase := range []string{"must not", "do not", "does not", "not", "no", "non claim", "later row", "is blocked", "blocked on later rows", "blocked until later row", "remains blocked on later rows"} {
+	for _, phrase := range []string{
+		"must not", "do not", "does not", "not", "no", "non claim", "later row", "is blocked",
+		"blocked on later rows", "blocked until later row", "remains blocked on later rows",
+		"not only claim", "not only prove", "does not only claim", "claims no", "not only cl&#97;im",
+		"must not claim rollout but prove deployment", "remain blocked on rollout and prove deployment",
+	} {
 		t.Run(phrase, func(t *testing.T) {
 			input := minimalCloseoutInput(closedFrontierMarkdown())
 			input["negatedNonClaimPhrases"] = []any{phrase}
@@ -319,7 +415,10 @@ func TestBuildAdmitsConcreteBlockedScopeNonClaimPhrase(t *testing.T) {
 	input := minimalCloseoutInput(closedFrontierMarkdown(
 		"Future authoring rows remain blocked on public-source tag release.",
 	))
-	input["phraseRules"] = []any{frontierAuthorityPhraseRule()}
+	rule := frontierAuthorityPhraseRule()
+	rule["predicatePhrases"] = []any{"blocked"}
+	rule["evidencePhrases"] = []any{"public source tag release"}
+	input["phraseRules"] = []any{rule}
 	input["negatedNonClaimPhrases"] = []any{"remain blocked on public source tag release"}
 
 	record, status, err := Build(input)
@@ -328,6 +427,11 @@ func TestBuildAdmitsConcreteBlockedScopeNonClaimPhrase(t *testing.T) {
 	}
 	if status != 0 || record.State != "passed" {
 		t.Fatalf("Build() rejected concrete blocked scope: status=%d record=%#v", status, record)
+	}
+	input["negatedNonClaimPhrases"] = []any{}
+	record, status, err = Build(input)
+	if err != nil || status != 1 || record.State != "failed" {
+		t.Fatalf("control without blocked-scope declaration: status=%d err=%v record=%#v", status, err, record)
 	}
 }
 

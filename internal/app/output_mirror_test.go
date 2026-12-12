@@ -64,6 +64,31 @@ func TestPublishedOutputMirrorRequiresAdmittedOutput(t *testing.T) {
 	}
 }
 
+func TestRequirementViewMirrorAdmissionIsRouteSpecific(t *testing.T) {
+	for _, route := range []string{"requirement-source-view", "requirement-proof-view", "requirement-coverage-view"} {
+		args := []string{route, "--input", "-"}
+		for range 2 {
+			args = append(args, "--mirror-output")
+			var stdout, stderr bytes.Buffer
+			code := Run(t.Context(), args, panicReader{}, &stdout, &stderr)
+			if code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "--mirror-output") {
+				t.Fatalf("args=%v exit=%d bytes=%d stderr=%q", args, code, stdout.Len(), stderr.String())
+			}
+		}
+	}
+	// A value consumed by --input can have the same spelling as a flag.
+	grouped := conversionFixture(t, "source.grouped.json")
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("--mirror-output", grouped, 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := runCLI(t, []string{"requirement-source-view", "--input", "-"}, string(grouped))
+	got := runCLI(t, []string{"requirement-source-view", "--input", "--mirror-output"}, "")
+	if !bytes.Equal(got, want) {
+		t.Fatal("the input operand was treated as a switch")
+	}
+}
+
 func TestPublishedOutputMirrorRefusesLateTemporaryContentChange(t *testing.T) {
 	grouped := conversionFixture(t, "source.grouped.json")
 	const output = "report.json"

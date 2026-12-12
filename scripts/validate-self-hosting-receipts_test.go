@@ -694,7 +694,7 @@ func releasePackageGateWorkflowExpectation() packageGateWorkflowExpectation {
 		label:        "release workflow",
 		workflowName: "release",
 		workflowConcurrency: &workflowConcurrencyExpectation{
-			group:            "release-${{ github.ref }}",
+			group:            "release-${{ (github.event_name == 'push' || inputs.mode == 'publish') && 'agentic-proofkit' || github.ref }}",
 			cancelInProgress: false,
 		},
 		jobID:       "candidate",
@@ -715,7 +715,7 @@ func releasePackageGateWorkflowExpectation() packageGateWorkflowExpectation {
 			"candidate-intel":      []string{"candidate"},
 			"publish-readiness":    []string{"candidate", "candidate-intel"},
 			"publish":              []string{"publish-readiness"},
-			"publish-pypi":         []string{"publish-readiness"},
+			"publish-pypi":         []string{"publish-readiness", "publish"},
 			"release-metadata":     []string{"candidate", "publish", "publish-pypi"},
 			"release-attestations": []string{"candidate", "publish", "publish-pypi", "release-metadata"},
 			"release-assets":       []string{"candidate", "publish", "publish-pypi", "release-metadata", "release-attestations"},
@@ -856,6 +856,7 @@ func TestReleaseWorkflowRetainsReleaseAssetAndPostCreateEvidenceClosure(t *testi
 		"artifacts/attestations/*.json",
 		"artifacts/release/github-release.json",
 		"artifacts/retained-evidence-checksums.sha256",
+		"artifacts/release/attempt-manifest.json",
 		"artifacts/release/release-notes.md",
 	} {
 		if !strings.Contains(uploadPath, item) {

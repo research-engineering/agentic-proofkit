@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/research-engineering/agentic-proofkit/internal/tools/packagearchive"
@@ -44,14 +45,84 @@ func TestWheelCriterionRejectsUnsafeNonBinaryEntries(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			wheel, binary := writePythonWheelFixture(t, root, test.extras...)
-			writeJSON(t, filepath.Join(root, "artifacts/pypi/python-packages.json"), map[string]any{
-				"packageName": testPythonPackageName, "packageVersion": "1.2.3",
-				"packages": []any{map[string]any{"binarySha256": binary, "filename": testPythonWheelName, "name": testPythonPackageName, "sha256": wheel, "version": "1.2.3"}},
-			})
-			result, _ := pythonArtifactCriterion(root, packageJSON{Version: "1.2.3"})
+			writeCloseoutWheels(t, root, test.extras...)
+			manifest, subjects := closeoutNPMSubjects(t, root)
+			result, _ := pythonArtifactCriterion(root, manifest, subjects)
 			if result.Status != test.want {
 				t.Fatalf("wheel topology criterion = %q, want %q", result.Status, test.want)
+			}
+		})
+	}
+}
+
+func closeoutNPMSubjects(t *testing.T, root string) (packageJSON, map[string]string) {
+	t.Helper()
+	manifest := packageJSON{Name: testNPMPackageName, Version: "1.2.3"}
+	writeNPMArtifact(t, root, testNPMTarballName, npmArchive(t, npmArchiveHeaders()))
+	result, subjects := packageArtifactCriterion(root, manifest)
+	if result.Status != "satisfied" {
+		t.Fatal("expected a complete npm fixture")
+	}
+	return manifest, subjects
+}
+
+func TestWheelCriterionRequiresCompletePlatformAndBinaryIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*pythonPackageSet)
+		want string
+	}{
+		{"reordered", func(set *pythonPackageSet) { slices.Reverse(set.Packages) }, "satisfied"},
+		{"single native wheel", func(set *pythonPackageSet) { set.Packages = set.Packages[:1] }, "missing_evidence"},
+		{"missing target", func(set *pythonPackageSet) { set.Packages = set.Packages[:3] }, "missing_evidence"},
+		{"duplicate", func(set *pythonPackageSet) { set.Packages[2] = set.Packages[1] }, "missing_evidence"},
+		{"surplus", func(set *pythonPackageSet) { set.Packages = append(set.Packages, set.Packages[2]) }, "missing_evidence"},
+		{"wrong kind", func(set *pythonPackageSet) { set.ArtifactKind = "other" }, "missing_evidence"},
+		{"wrong schema", func(set *pythonPackageSet) { set.SchemaVersion++ }, "missing_evidence"},
+		{"wrong suffix", func(set *pythonPackageSet) { set.Packages[0].PlatformSuffix = "linux-arm64" }, "missing_evidence"},
+		{"wrong platform tag", func(set *pythonPackageSet) { set.Packages[1].PlatformTag = "any" }, "missing_evidence"},
+		{"wrong wheel tag", func(set *pythonPackageSet) { set.Packages[1].WheelTag = "py3-none-any" }, "missing_evidence"},
+		{"wrong Python tag", func(set *pythonPackageSet) { set.Packages[2].PythonTag = "py2" }, "missing_evidence"},
+		{"wrong ABI", func(set *pythonPackageSet) { set.Packages[3].AbiTag = "abi3" }, "missing_evidence"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			manifest, subjects := closeoutNPMSubjects(t, root)
+			set := writeCloseoutWheels(t, root)
+			tc.edit(&set)
+			writeJSON(t, filepath.Join(root, "artifacts/pypi/python-packages.json"), set)
+			result, _ := pythonArtifactCriterion(root, manifest, subjects)
+			if result.Status != tc.want {
+				t.Fatalf("status = %q, want %q", result.Status, tc.want)
+			}
+		})
+	}
+	for _, edit := range []string{"renamed wheel", "swapped payloads"} {
+		t.Run(edit, func(t *testing.T) {
+			root := t.TempDir()
+			manifest, subjects := closeoutNPMSubjects(t, root)
+			set := writeCloseoutWheels(t, root)
+			if edit == "renamed wheel" {
+				directory := filepath.Join(root, "artifacts/pypi")
+				first := &set.Packages[0]
+				original := filepath.Join(directory, first.Filename)
+				first.Filename = "agentic_proofkit-1.2.3-py3-none-any.whl"
+				if err := os.Rename(original, filepath.Join(directory, first.Filename)); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writePythonWheelFixture(t, root, &set.Packages[0], 2)
+				writePythonWheelFixture(t, root, &set.Packages[1], 1)
+			}
+			for _, wheel := range set.Packages {
+				if !pythonWheelBytesMatch(root, wheel) {
+					t.Fatal("mutated fixture must still match both declared hashes")
+				}
+			}
+			writeJSON(t, filepath.Join(root, "artifacts/pypi/python-packages.json"), set)
+			result, _ := pythonArtifactCriterion(root, manifest, subjects)
+			if result.Status != "missing_evidence" {
+				t.Fatalf("accepted %s with matching declared digests", edit)
 			}
 		})
 	}
@@ -274,8 +345,6 @@ func TestBuildInputRejectsUnadmittedNPMArchiveSubjects(t *testing.T) {
 		}},
 		{"regular malformed archive with matching checksums", func(t *testing.T, root string) {
 			writeNPMArtifact(t, root, testNPMTarballName, []byte("not a gzip archive"))
-			packagePaths := []string{"artifacts/package/" + testNPMTarballName, "artifacts/pypi/" + testPythonWheelName}
-			writeChecksumFile(t, root, "artifacts/release/sbom-subjects.sha256", packagePaths)
 			writeCloseoutArchiveChecksums(t, root)
 		}},
 	} {

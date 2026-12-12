@@ -5,6 +5,7 @@ import {test} from "./workspace-test-harness.mjs";
 
 import {analyzeAxe, assertAxeTestComplete, initializeAxe} from "./axe-harness.mjs";
 import {readGraphInk} from "./graph-geometry-oracle.mjs";
+import {reflowOracle} from "../matrix/harness/oracles.mjs";
 
 import {admittedWorkspaceURL, emulateMediaInEffect, isWorkspaceNavigationResponse, navigateWorkspace, openWorkspace, reloadWorkspace, staticViewCSP} from "./workspace-navigation-harness.mjs";
 
@@ -1436,20 +1437,9 @@ async function assertReflow(page, row) {
   await page.setViewportSize({width: 320, height: 800});
   if (row.heading === "Handoff packet") await page.getByRole("button", {name: "Toggle question inspector"}).click();
   await assertWorkspaceState(page, row);
-  const result = await page.evaluate(() => {
-    const documentOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
-    const internal = [...document.querySelectorAll("*")]
-      .filter((element) => element.clientWidth > 0 && element.scrollWidth - element.clientWidth > 1)
-      .map((element) => ({
-        clientWidth: element.clientWidth,
-        className: element.className,
-        id: element.id,
-        label: element.getAttribute("aria-label"),
-        role: element.getAttribute("role"),
-        scrollWidth: element.scrollWidth,
-        tagName: element.tagName,
-      }));
-    const viewTitles = [...document.querySelectorAll(".view-controls button")].map(button => {
+  const {overflowing} = await reflowOracle(page);
+  const viewTitles = await page.locator(".view-controls button").evaluateAll(buttons =>
+    buttons.map(button => {
       const lines = new Set();
       const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
@@ -1461,14 +1451,11 @@ async function assertReflow(page, row) {
         }
       }
       return {title: button.textContent.trim(), lines: lines.size};
-    });
-    return {documentOverflow, internal, viewTitles};
-  });
-  expect(result.documentOverflow).toBeLessThanOrEqual(1);
-  expect(result.viewTitles).toEqual([
+    }));
+  expect(viewTitles).toEqual([
     {title: "Specifications", lines: 1}, {title: "Coverage", lines: 1}, {title: "Diff", lines: 1}, {title: "Traceability", lines: 1},
   ]);
-  const unlabelledOverflow = result.internal.filter((viewport) =>
+  const unlabelledOverflow = overflowing.filter((viewport) =>
     !["graph-viewport", "table-viewport"].includes(viewport.className) ||
     viewport.role !== "region" ||
     !viewport.label);

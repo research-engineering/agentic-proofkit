@@ -44,7 +44,10 @@ func TestRetainedEvidenceReadersRejectNonRegularPaths(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := []byte(`{"schemaVersion":1}`)
+	content, err := os.ReadFile(filepath.Join(completeFixture(t), packageartifactrecord.RecordPath))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}

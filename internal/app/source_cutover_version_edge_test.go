@@ -72,7 +72,7 @@ var nativeBoundaryDirectionDeltas = []string{
 	"adoption-doctor/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"adoption-doctor/output:compatibilitySummary,contractId,rootDefinitionDigest,rootDefinitionRef",
 	"scaffold-profile-plan/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
-	"scaffold-profile-plan/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
+	"scaffold-profile-plan/output:compatibilitySummary,contractId,rootDefinitionDigest,rootDefinitionRef",
 	"conformance-profile/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"conformance-profile/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"migration-plan/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
@@ -389,6 +389,15 @@ func sourceCutoverDirectionDelta(previous, current map[string]any) ([]string, er
 		// Other later grammar is checked against the dispatcher and public
 		// command projection by TestCLIContractMatchesDispatcherAndHelp.
 		switch name {
+		case "change-workflow-plan", "native-evidence-guidance":
+			color := []any{map[string]any{
+				"flag": "--color", "requiredFlags": []any{},
+				"requiredFlagValues": []any{map[string]any{"flag": "--format", "value": "text"}},
+			}}
+			if !reflect.DeepEqual(next["flagPresenceRequirements"], color) {
+				return nil, fmt.Errorf("%s color condition changed without declaration", name)
+			}
+			delete(next, "flagPresenceRequirements")
 		case "requirement-spec-tree-view":
 			if !reflect.DeepEqual(next["allowedFlags"], []any{"--format", "--input", "--input-pointer", "--mirror-output", "--output"}) ||
 				!reflect.DeepEqual(next["singleOccurrenceFlags"], []any{"--format", "--input", "--input-pointer", "--mirror-output", "--output"}) ||

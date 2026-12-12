@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -885,7 +886,7 @@ func enforceTarballIdentity(input admittedInput, failures *[]string) {
 	if !strings.HasSuffix(input.Package.ArtifactPath, "/"+tarballName) && input.Package.ArtifactPath != tarballName {
 		*failures = append(*failures, "tarball_pilot artifactPath must end with the package name and version tarball filename")
 	}
-	if !strings.HasSuffix(input.Package.PackManifestPath, "npm-pack.json") {
+	if path.Base(input.Package.PackManifestPath) != "npm-pack.json" {
 		*failures = append(*failures, "tarball_pilot packManifestPath must point to npm-pack.json")
 	}
 	if !strings.HasPrefix(input.Rollback.VersionPin, "file:") {

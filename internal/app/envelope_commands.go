@@ -190,7 +190,7 @@ func parseEnvelopeCommandArgs(command string, args []string, builders agentEnvel
 			options.agentEnvelope = true
 		case "--guidance-mode":
 			if command != "gradual-adoption-guidance" {
-				return envelopeCommandArgs{}, fmt.Errorf("--guidance-mode, --checked-scope, and --touched-rule-id are valid only for gradual-adoption-guidance")
+				return envelopeCommandArgs{}, fmt.Errorf("unsupported argument for %s: %s", command, args[index])
 			}
 			if index+1 >= len(args) {
 				return envelopeCommandArgs{}, fmt.Errorf("--guidance-mode requires %s", adoptionmode.CLIAllowedText())
@@ -203,7 +203,7 @@ func parseEnvelopeCommandArgs(command string, args []string, builders agentEnvel
 			index++
 		case "--checked-scope":
 			if command != "gradual-adoption-guidance" {
-				return envelopeCommandArgs{}, fmt.Errorf("--guidance-mode, --checked-scope, and --touched-rule-id are valid only for gradual-adoption-guidance")
+				return envelopeCommandArgs{}, fmt.Errorf("unsupported argument for %s: %s", command, args[index])
 			}
 			if index+1 >= len(args) {
 				return envelopeCommandArgs{}, fmt.Errorf("--checked-scope requires %s", adoptionmode.CLIScopeText())
@@ -216,7 +216,7 @@ func parseEnvelopeCommandArgs(command string, args []string, builders agentEnvel
 			index++
 		case "--touched-rule-id":
 			if command != "gradual-adoption-guidance" {
-				return envelopeCommandArgs{}, fmt.Errorf("--guidance-mode, --checked-scope, and --touched-rule-id are valid only for gradual-adoption-guidance")
+				return envelopeCommandArgs{}, fmt.Errorf("unsupported argument for %s: %s", command, args[index])
 			}
 			if index+1 >= len(args) || args[index+1] == "" {
 				return envelopeCommandArgs{}, fmt.Errorf("--touched-rule-id requires a rule id")
@@ -225,7 +225,7 @@ func parseEnvelopeCommandArgs(command string, args []string, builders agentEnvel
 			index++
 		case "--materialization-manifest":
 			if !builders.supportsMaterializationFile {
-				return envelopeCommandArgs{}, fmt.Errorf("--materialization-manifest is valid only for gradual-adoption-bootstrap")
+				return envelopeCommandArgs{}, fmt.Errorf("unsupported argument for %s: %s", command, args[index])
 			}
 			options.materialization = true
 		default:

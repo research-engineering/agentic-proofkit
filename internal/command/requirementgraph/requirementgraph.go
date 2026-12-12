@@ -148,31 +148,41 @@ func appendSpecificationRequirementEdges(snapshot requirementcontext.Snapshot, t
 			requirementsBySource[source.SourceID()] = append(requirementsBySource[source.SourceID()], requirement.RequirementID)
 		}
 	}
+	// A source can have several reference IDs at a node. Requirements have
+	// unique source ownership, so each node/source pair contributes once.
+	type declaration struct {
+		nodeID         string
+		requirementIDs []string
+	}
+	var declarations []declaration
 	relationCount := 0
 	for _, node := range tree.Nodes {
+		seen := map[string]struct{}{}
 		for _, ref := range node.SourceRefs {
-			if ref.SourceRole == "requirements" {
-				relationCount += len(requirementsBySource[ref.SourceID])
+			if ref.SourceRole != "requirements" || ref.SourceID == "" {
+				continue
 			}
+			if _, duplicate := seen[ref.SourceID]; duplicate {
+				continue
+			}
+			seen[ref.SourceID] = struct{}{}
+			ids := requirementsBySource[ref.SourceID]
+			relationCount += len(ids)
+			declarations = append(declarations, declaration{node.NodeID, ids})
 		}
 	}
 	if err := budget.reserveOutput(0, relationCount); err != nil {
 		return err
 	}
-	for _, node := range tree.Nodes {
-		for _, ref := range node.SourceRefs {
-			if ref.SourceRole != "requirements" {
-				continue
+	for _, group := range declarations {
+		fromNodeID := "spec:" + group.nodeID
+		for _, requirementID := range group.requirementIDs {
+			toNodeID := "requirement:" + requirementID
+			edgeID, err := semanticGraphID("declaration-edge", map[string]any{"edgeKind": "declares", "fromNodeId": fromNodeID, "toNodeId": toNodeID})
+			if err != nil {
+				return err
 			}
-			for _, requirementID := range requirementsBySource[ref.SourceID] {
-				fromNodeID := "spec:" + node.NodeID
-				toNodeID := "requirement:" + requirementID
-				edgeID, err := semanticGraphID("declaration-edge", map[string]any{"edgeKind": "declares", "fromNodeId": fromNodeID, "toNodeId": toNodeID})
-				if err != nil {
-					return err
-				}
-				*edges = append(*edges, map[string]any{"edgeId": edgeID, "edgeKind": "declares", "evidencePlane": "specification_coverage", "fromNodeId": fromNodeID, "toNodeId": toNodeID})
-			}
+			*edges = append(*edges, map[string]any{"edgeId": edgeID, "edgeKind": "declares", "evidencePlane": "specification_coverage", "fromNodeId": fromNodeID, "toNodeId": toNodeID})
 		}
 	}
 	return nil

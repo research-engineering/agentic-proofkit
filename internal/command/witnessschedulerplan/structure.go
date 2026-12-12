@@ -35,7 +35,7 @@ func InputStructure() map[string]any {
 	).JSONSchema()
 	schema["properties"].(map[string]any)["vocabulary"] = witnesscommand.VocabularyStructure()
 	schema["required"] = append(schema["required"].([]any), "vocabulary")
-	schema["description"] = "Commands and policies are nonempty. Native admission owns canonical integer spelling and host range, text trimming, path/selector safety, RuleID privacy, sorted uniqueness, command/policy identity uniqueness and witness vocabulary constraints. Cache/retry/side-effect compatibility, command-policy bijection, timeout equality and parallel resource/lock collisions are evaluated after admission. Those failures still emit structurally valid reports. Unsupported cancellation admits omitted or null graceMs; cooperative cancellation requires a positive graceMs."
+	schema["description"] = "Commands and policies are nonempty. Native admission owns canonical integer spelling and host range, prose trimming, path/selector safety, RuleID privacy, sorted uniqueness, command/policy identity uniqueness and witness vocabulary constraints. Repository-relative selectors retain surrounding spaces and require canonical path segments before comparison and hashing. A standalone dot covers the whole repository. Cache/retry/side-effect compatibility, command-policy bijection, timeout equality and parallel resource/lock collisions are evaluated after admission. Those failures still emit structurally valid reports. Unsupported cancellation admits omitted or null graceMs; cooperative cancellation requires a positive graceMs."
 	return schema
 }
 

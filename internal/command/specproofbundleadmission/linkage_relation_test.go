@@ -2,10 +2,108 @@ package specproofbundleadmission
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"sort"
 	"testing"
 )
+
+// Keep two real plan nodes but isolate the command-to-environment relation
+// from the rest of the repository bindings.
+func twoCommandBundle(t *testing.T) map[string]any {
+	t.Helper()
+	input := validBundleInput(t)
+	plan := input["witnessPlan"].(map[string]any)
+	plan["commands"] = []any{planCommand(input, "proofkit.go-test"), planCommand(input, "proofkit.python-package")}
+	plan["policies"] = []any{planPolicy(input, "proofkit.go-test"), planPolicy(input, "proofkit.python-package")}
+	file := input["requirementBindings"].(map[string]any)
+	file["witnessCommands"] = []any{
+		map[string]any{"commandId": "proofkit.go-test", "command": "go test ./...", "environmentClass": "local-go"},
+		map[string]any{"commandId": "proofkit.python-package", "command": "npm run python:package", "environmentClass": "local-python"},
+	}
+	file["requirements"] = []any{map[string]any{
+		"requirementId": "A", "ownerId": "example", "claimLevel": "blocking", "proofState": "witness_backed",
+		"specPath": "docs/requirements.json", "nonClaims": []any{"Synthetic metadata only."},
+	}}
+	file["bindings"] = []any{map[string]any{
+		"requirementId": "A", "scenarioId": "B", "witnessId": "first", "witnessKind": "contract", "witnessPath": "test.go",
+		"commandIds": []any{"proofkit.go-test", "proofkit.python-package"}, "environmentClasses": []any{"local-go", "local-python"},
+	}}
+	receipt := validProofReceipt()
+	receipt["witnessSelectors"] = []any{"B"}
+	input["receiptAdmission"] = proofReceiptChild(t, []any{receipt})
+	return input
+}
+
+func TestBundleRetainsDeclaredEnvironmentsPerCommand(t *testing.T) {
+	input := twoCommandBundle(t)
+	if record, code, err := Build(input); err != nil || code != 0 || record.State != "passed" {
+		t.Fatalf("matched environments: %v, %d, %v", err, code, record.RuleResults)
+	}
+	commands := input["requirementBindings"].(map[string]any)["witnessCommands"].([]any)
+	first, second := commands[0].(map[string]any), commands[1].(map[string]any)
+	first["environmentClass"], second["environmentClass"] = second["environmentClass"], first["environmentClass"]
+	record, code, err := Build(input)
+	if err != nil || code != 1 || record.State != "failed" || len(record.RuleResults) != 2 {
+		t.Fatalf("swapped environments: %v, %d, %v", err, code, record.RuleResults)
+	}
+	for _, command := range []map[string]any{first, second} {
+		assertFailedRuleMessage(t, record.RuleResults, failureRuleIDPrefix,
+			command["commandId"].(string)+" omits binding environment "+command["environmentClass"].(string))
+	}
+}
+
+func TestBundleSelectorUnionsRequirementAndScenarioCommands(t *testing.T) {
+	for _, parent := range []string{"A", "Z"} {
+		input := twoCommandBundle(t)
+		file := input["requirementBindings"].(map[string]any)
+		requirement := file["requirements"].([]any)[0].(map[string]any)
+		requirement["requirementId"] = parent
+		other := maps.Clone(requirement)
+		other["requirementId"] = "B"
+		file["requirements"] = []any{requirement, other}
+		row := file["bindings"].([]any)[0].(map[string]any)
+		row["requirementId"], row["commandIds"], row["environmentClasses"] = parent, []any{"proofkit.go-test"}, []any{"local-go"}
+		second := maps.Clone(row)
+		second["requirementId"], second["scenarioId"] = "B", "C"
+		second["commandIds"], second["environmentClasses"] = []any{"proofkit.python-package"}, []any{"local-python"}
+		file["bindings"] = []any{row, second}
+		for _, command := range file["witnessCommands"].([]any) {
+			declaration := command.(map[string]any)
+			id := declaration["commandId"].(string)
+			receipt := validProofReceipt()
+			receipt["receiptKind"], receipt["proofNodeDigest"] = id, selfHostingNodeDigest(id)
+			receipt["environmentClass"], receipt["witnessSelectors"] = declaration["environmentClass"], []any{"B"}
+			input["receiptAdmission"] = proofReceiptChild(t, []any{receipt})
+			if record, code, err := Build(input); err != nil || code != 0 || record.State != "passed" {
+				t.Errorf("parent=%s command=%s lost selector B: %v, %d, %v", parent, id, err, code, record.RuleResults)
+			}
+		}
+	}
+}
+
+func TestMergeReceiptLinksExactProvenancePath(t *testing.T) {
+	for _, test := range []struct {
+		proof, producer string
+		wantExit        int
+	}{
+		{"artifacts/run.json ", "artifacts/run.json ", 0},
+		{"artifacts/run.json ", "artifacts/run.json", 1},
+		{"artifacts/run.json", "artifacts/other.json", 1},
+	} {
+		input := validMergeBundleInput(t)
+		proof, producer := mergeProofReceipt(), validProducerReceipt()
+		proof["provenanceRef"], producer["provenanceRef"] = test.proof, test.producer
+		input["receiptAdmission"] = proofReceiptChild(t, []any{proof})
+		input["receiptProducerAdmission"] = producerAdmissionChild(t, []any{validProducer()}, []any{producer}, []any{"proofkit.go-test"}, []any{"local-go"})
+		record, code, err := Build(input)
+		if err != nil || code != test.wantExit || (record.State == "passed") != (test.wantExit == 0) {
+			t.Errorf("proof=%q producer=%q: %v, %d, %v", test.proof, test.producer, err, code, record.RuleResults)
+		} else if test.wantExit != 0 {
+			assertFailedRuleMessage(t, record.RuleResults, failureRuleIDPrefix, "provenanceRef does not match producer admission row")
+		}
+	}
+}
 
 func TestBundleReceiptEnvironmentIsBoundToItsWitnessCommand(t *testing.T) {
 	for _, environment := range []string{"local-go", "local-go-python", "unplanned-environment"} {

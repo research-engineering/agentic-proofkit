@@ -192,8 +192,8 @@ func nativeStructures() []nativeStructure {
 		id: "proofkit.requirement-source-conversion.output.v1.json-schema", direction: "output", aggregateVersion: "1",
 		commands: []string{"requirement-source-conversion"},
 		variants: []nativeStructureVariant{
-			{id: "01-flat-document", when: "--to flat without --output", schema: func() (map[string]any, error) { return requirementsourceconversion.FlatStructure(), nil }},
-			{id: "02-grouped-source", when: "--to grouped without --output", schema: func() (map[string]any, error) { return requirementsourceconversion.GroupedStructure(), nil }},
+			{id: "01-flat-document", when: "--to flat without --output", also: []string{"--to flat --output --mirror-output"}, schema: func() (map[string]any, error) { return requirementsourceconversion.FlatStructure(), nil }},
+			{id: "02-grouped-source", when: "--to grouped without --output", also: []string{"--to grouped --output --mirror-output"}, schema: func() (map[string]any, error) { return requirementsourceconversion.GroupedStructure(), nil }},
 		},
 	}, {
 		id:           "proofkit.requirement-source-transition.input.v2.json-schema",
@@ -775,8 +775,8 @@ func nativeStructures() []nativeStructure {
 		predecessors: []string{"proofkit.scaffold-project-structure.input.v1.root-shape", "proofkit.scaffold-project-structure.input.v2.root-shape", "proofkit.scaffold-project-structure.input.v2.json-schema"}, commands: []string{"scaffold-project-structure"},
 		schema: func() (map[string]any, error) { return projectstructure.InputStructure(), nil },
 	}, {
-		id: "proofkit.scaffold-project-structure.output.v2.json-schema", direction: "output", aggregateVersion: "1", semanticVersion: 2,
-		predecessors: []string{"proofkit.scaffold-project-structure.output.v1.root-shape", "proofkit.scaffold-project-structure.output.v1.json-schema"}, commands: []string{"scaffold-project-structure"},
+		id: "proofkit.scaffold-project-structure.output.v3.json-schema", direction: "output", aggregateVersion: "1", semanticVersion: 3,
+		predecessors: []string{"proofkit.scaffold-project-structure.output.v1.root-shape", "proofkit.scaffold-project-structure.output.v1.json-schema", "proofkit.scaffold-project-structure.output.v2.json-schema"}, commands: []string{"scaffold-project-structure"},
 		variants: []nativeStructureVariant{
 			{id: "01-agent-envelope", when: "--agent-envelope with admitted input", schema: func() (map[string]any, error) { return projectstructure.EnvelopeStructure(), nil }},
 			{id: "02-scaffold", when: "without --agent-envelope", schema: func() (map[string]any, error) { return projectstructure.OutputStructure(), nil }},
@@ -787,8 +787,8 @@ func nativeStructures() []nativeStructure {
 		predecessors: []string{"proofkit.scaffold-profile-plan.input.v1.root-shape"}, commands: []string{"scaffold-profile-plan"},
 		schema: func() (map[string]any, error) { return scaffoldprofileplan.InputStructure(), nil },
 	}, {
-		id: "proofkit.scaffold-profile-plan.output.v1.json-schema", direction: "output",
-		predecessors: []string{"proofkit.scaffold-profile-plan.output.v1.root-shape"}, commands: []string{"scaffold-profile-plan"},
+		id: "proofkit.scaffold-profile-plan.output.v2.json-schema", direction: "output", semanticVersion: 2,
+		predecessors: []string{"proofkit.scaffold-profile-plan.output.v1.root-shape", "proofkit.scaffold-profile-plan.output.v1.json-schema"}, commands: []string{"scaffold-profile-plan"},
 		variants: []nativeStructureVariant{
 			{id: "01-plan", when: "default JSON mode", schema: func() (map[string]any, error) { return scaffoldprofileplan.OutputStructure(), nil }},
 		},

@@ -93,7 +93,7 @@ test("every observed output field retains independent required, type, null and c
 
 test("spec tree summary bounds and scalar types cannot be weakened unnoticed", () => {
   const bounds = {
-    report: {nodeCount: [1, 4096], edgeCount: [0, 8192], overlayCount: [0, 4096], maxDepth: [0, 512], sourceRefCount: [1, null], visitedNodeCount: [0, 8193], failureCount: [0, null], staleSourceRefCount: [0, null], callerAnnotationCount: [0, null]},
+    report: {nodeCount: [1, 4096], edgeCount: [0, 8192], overlayCount: [0, 4096], maxDepth: [0, 512], sourceRefCount: [1, null], visitedNodeCount: [0, 4096], failureCount: [0, null], staleSourceRefCount: [0, null], callerAnnotationCount: [0, null]},
     view: {nodeCount: [1, 4096], edgeCount: [0, 8192], overlayCount: [0, 4096], maxDepth: [1, 512], sourceRefCount: [1, null], staleSourceRefCount: [0, 0], callerAnnotationCount: [0, null]},
   };
   for (const [kind, counters] of Object.entries(bounds)) {
@@ -184,7 +184,7 @@ test("spec tree bounded arrays retain native minimum and maximum cardinalities",
   }
 });
 
-test("spec tree schemas accept native failed reports visiting undeclared child IDs", () => {
+test("spec tree reports retain unresolved edges without visiting undeclared children", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "proofkit-spec-tree-native-"));
   const binary = path.join(dir, "agentic-proofkit");
   const env = {...process.env};
@@ -209,7 +209,10 @@ test("spec tree schemas accept native failed reports visiting undeclared child I
       assert.equal(output.state, count === 0 ? "passed" : "failed");
       assert.equal(output.summary.nodeCount, 1);
       assert.equal(output.summary.edgeCount, count);
-      assert.equal(output.summary.visitedNodeCount, count + 1);
+      assert.equal(output.summary.visitedNodeCount, 1);
+      assert.equal(output.summary.maxDepth, 1);
+      assert.equal(output.summary.failureCount, count);
+      assert.deepEqual(output.diagnostics.find(d => d.key === "edges").value, input.edges);
       assert.equal(validators.report(output), true, JSON.stringify(validators.report.errors));
     }
   } finally {

@@ -100,7 +100,7 @@ func Verify(ctx context.Context, run Runner) error {
 	if err := verifyFailure(ctx, run, "pre-read input pointer", bytesInvocation(nil, "change", "plan", "--input", "proofkit-smoke-missing-input.json", "--input-pointer", "invalid"), "JSON pointer"); err != nil {
 		return err
 	}
-	if err := verifyFailure(ctx, run, "JSON color denial", bytesInvocation(input, "change", "plan", "--input", "-", "--color", "never"), "--color is valid only with --format text"); err != nil {
+	if err := verifyFailure(ctx, run, "JSON color denial", unreadInvocation("change", "plan", "--input", "-", "--color", "never"), "change plan --color requires --format text"); err != nil {
 		return err
 	}
 	if err := verifyFailure(ctx, run, "exclusive help", bytesInvocation(input, "change", "plan", "--help", "--format", "text"), "help accepts no additional arguments"); err != nil {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -200,13 +199,25 @@ type trustedPublisherSet struct {
 }
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]...); err != nil {
 		diagnostic.WriteError(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run() (returnErr error) {
+func run(args ...string) (returnErr error) {
+	archiveMode := ""
+	switch {
+	case len(args) == 0:
+	case len(args) == 2 && args[0] == "--check-archive" && (args[1] == "true" || args[1] == "false"):
+		return checkArchiveChannels(".", args[1] == "true")
+	case len(args) == 1 && args[0] == "--new-archive":
+		archiveMode = "new"
+	case len(args) == 1 && args[0] == "--existing-archive":
+		archiveMode = "existing"
+	default:
+		return fmt.Errorf("usage: releasemanifest [--new-archive|--existing-archive|--check-archive <true|false>]")
+	}
 	const root = "."
 	manifest, err := readPackageJSON(root, "package.json")
 	if err != nil {
@@ -294,7 +305,14 @@ func run() (returnErr error) {
 	if err != nil {
 		return err
 	}
-	trustedPublishers, err := trustedPublisherSetFromEnv(manifest, npmPublicationMode, pypiPublicationMode, os.Getenv)
+	channelsFor := func(npmMode, pypiMode string) ([]channelEvidence, error) {
+		publishers, err := trustedPublisherSetFromEnv(manifest, npmMode, pypiMode, os.Getenv)
+		if err != nil {
+			return nil, err
+		}
+		return releaseChannels(localRecords, registryRecords, npmMode, pythonPackages, pypiRegistry, pypiMode, assets, publishers), nil
+	}
+	channels, err := channelsFor(npmPublicationMode, pypiPublicationMode)
 	if err != nil {
 		return err
 	}
@@ -349,7 +367,7 @@ func run() (returnErr error) {
 			Node: nodeVersion,
 			Npm:  npmVersion,
 		},
-		Channels:                releaseChannels(localRecords, registryRecords, npmPublicationMode, pythonPackages, pypiRegistry, pypiPublicationMode, assets, trustedPublishers),
+		Channels:                channels,
 		LocalPackEvidence:       packageEvidenceSet(localRecords, assetShaByFilename(assets)),
 		RegistryInstallEvidence: installEvidence,
 		NonClaims: []string{
@@ -359,17 +377,22 @@ func run() (returnErr error) {
 		},
 	}
 	notes := releasechange.RenderMarkdown(changeRecord, manifest.Name, pythonPackageName, pypiRegistry != nil)
+	if archiveMode != "" {
+		release, err = recordArchiveAttempt(root, archiveMode, release, []byte(notes), npmRegistry, channelsFor)
+		if err != nil {
+			return err
+		}
+	}
 	return publishReleaseMetadata(root, release, notes, checksums, sbomSubjectChecksums)
 }
 
 func publishReleaseMetadata(root string, release releaseManifest, notes string, checksums, sbomSubjectChecksums []string) error {
-	manifestBytes, err := json.MarshalIndent(release, "", "  ")
+	manifestBytes, err := metadataJSON(release)
 	if err != nil {
 		return err
 	}
-	manifestBytes = append(manifestBytes, '\n')
 	notesBytes := []byte(notes)
-	metadataChecksums := fmt.Sprintf("%x  release-manifest.json\n%x  release-notes.md\n", sha256.Sum256(manifestBytes), sha256.Sum256(notesBytes))
+	metadataChecksums := metadataChecksumFile(manifestBytes, notesBytes)
 	for _, output := range []struct {
 		name    string
 		content []byte
@@ -378,7 +401,7 @@ func publishReleaseMetadata(root string, release releaseManifest, notes string, 
 		{"sbom-subjects.sha256", []byte(strings.Join(sbomSubjectChecksums, "\n") + "\n")},
 		{"release-manifest.json", manifestBytes},
 		{"release-notes.md", notesBytes},
-		{"metadata-checksums.sha256", []byte(metadataChecksums)},
+		{"metadata-checksums.sha256", metadataChecksums},
 	} {
 		if err := artifactfile.WriteAtomic(root, "artifacts/release/"+output.name, output.content, 0o600); err != nil {
 			return fmt.Errorf("write %s: %w", output.name, err)

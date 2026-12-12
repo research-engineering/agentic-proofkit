@@ -14,6 +14,61 @@ type requiredInventoryEntry struct {
 
 func requiredBindingWitnessInventory() map[inventoryKey]requiredInventoryEntry {
 	return map[inventoryKey]requiredInventoryEntry{
+		{"REQ-PROOFKIT-QUALITY-015", "proofkit.supply-chain-quality.coverage-inventory-reconciliation"}: {
+			witnessPath: "internal/tools/releasecloseoutinput/self_evidence_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestSelfEvidenceBindsCoverageToCurrentInventories"},
+		},
+		{"REQ-PROOFKIT-QUALITY-015", "proofkit.supply-chain-quality.observed-execution-exit"}: {
+			witnessPath: "internal/tools/releasecloseoutinput/self_evidence_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestSelfEvidenceRequiresObservedExecutionExit"},
+		},
+		{"REQ-PROOFKIT-QUALITY-015", "proofkit.supply-chain-quality.receipt-artifact-and-provenance-identity"}: {
+			witnessPath: "internal/tools/releasecloseoutinput/self_evidence_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestSelfEvidenceBindsProducerAndRunToProvenance", "TestSelfEvidenceRejectsCorrelatedArtifactReferenceDrift"},
+		},
+		{"REQ-PROOFKIT-QUALITY-015", "proofkit.supply-chain-quality.release-channel-cardinality"}: {
+			witnessPath: "internal/tools/releasecloseoutinput/main_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestCloseoutRequiresExactlyOneRowPerManifestChannel"},
+		},
+		{"REQ-PROOFKIT-RECEIPT-004", "proofkit.receipt-authority.bundle-command-and-provenance-linkage"}: {
+			witnessPath: "internal/command/specproofbundleadmission/linkage_relation_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestBundleRetainsDeclaredEnvironmentsPerCommand", "TestBundleSelectorUnionsRequirementAndScenarioCommands", "TestMergeReceiptLinksExactProvenancePath"},
+		},
+		{"REQ-PROOFKIT-SPEC-003", "proofkit.spec-proof-core.parallel-selector-path-identity"}: {
+			witnessPath: "internal/command/witnessschedulerplan/parallel_conflicts_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestParallelSelectorsUseCanonicalRepositoryPaths", "TestSchedulerPathIdentityChangesNodeDigest"},
+		},
+		{"REQ-PROOFKIT-SPEC-004", "proofkit.spec-proof-core.impact-binding-and-source-completeness"}: {
+			witnessPath: "internal/command/impact/impact_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestBuildRequiresEveryBindingAtEachChangedWitnessPath", "TestGeneratedMirrorNeedsIndependentChangeEvenWithOverlappingPattern"},
+		},
+		{"REQ-PROOFKIT-SPEC-004", "proofkit.spec-proof-core.selective-command-receipt-path-identity"}: {
+			witnessPath: "internal/command/selectivegateevidence/path_admission_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestCommandSourcePathBindsTheExactReceiptAndDecision"},
+		},
+		{"REQ-PROOFKIT-SPEC-006", "proofkit.spec-proof-core.falsifier-supersession-order"}: {
+			witnessPath: "internal/command/testevidenceinventory/testevidenceinventory_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestInventoryRejectsSelfSupersessionWithAnIndependentActiveFalsifier", "TestSupersessionOrdersOnThreeEquivalentFalsifiers"},
+		},
+		{"REQ-PROOFKIT-WORKFLOW-011", "proofkit.agent-workflow.workflow-color-format-relation"}: {
+			witnessPath: "internal/app/agent_workflow_command_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestWorkflowColorRequiresExplicitText"},
+		},
+		{"REQ-PROOFKIT-WORKFLOW-015", "proofkit.agent-workflow.project-status-closed-stdout"}: {
+			witnessPath: "internal/app/project_status_command_test.go",
+			commandIDs:  []string{"proofkit.go-test"}, environmentClasses: []string{"local-go"},
+			selectors: []string{"TestProjectStatusClosedStdoutReturnsFailure"},
+		},
 		{"REQ-PROOFKIT-SPEC-044", "proofkit.spec-proof-core.source-conversion-hand-authored"}: {
 			witnessPath: "internal/command/requirementsourceconversion/conversion_test.go",
 			selectors: []string{

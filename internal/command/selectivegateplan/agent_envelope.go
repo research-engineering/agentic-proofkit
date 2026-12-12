@@ -94,15 +94,22 @@ func AgentEnvelope(plan map[string]any) map[string]any {
 	}
 	failures := stringArrayFromAny(plan["failures"])
 	omitted := planOmissions(len(allContextRefs)-len(contextRefs), len(allCommands)-len(commands))
-	state := "passed"
+	state, fanout := "passed", "bounded"
+	// The envelope owner can still prune ambiguous local command references.
+	// Keep the full plan as the authority even below the local item limits.
+	escalation := "Check the complete source plan before relying on receipts. If references are missing, inspect the omitted items or run a wider caller-owned gate."
+	verifyInstruction := "Run the listed commands or collect equivalent admitted receipts only after confirming that the list covers the complete source plan."
+	verifyCommands, verifyEvidenceRefs := commandIDs, commandIDs
 	if plan["planState"] == "fail_closed" {
-		state = "failed"
-	}
-	verifyInstruction := "No required commands are listed; inspect plan failures and caller policy before treating the scope as proven."
-	verifyEvidenceRefs := refIDs(contextRefs)
-	if len(commandIDs) > 0 {
-		verifyInstruction = "Run the listed caller-owned proof commands or collect equivalent admitted receipts."
-		verifyEvidenceRefs = commandIDs
+		state, fanout = "failed", "full-gate"
+		escalation = "Repair the reported plan failures or run a full caller-owned gate before relying on selective verification."
+		verifyInstruction = "Repair missing bindings or other reported failures and rebuild the plan, or use a full caller-owned gate."
+		verifyCommands, verifyEvidenceRefs = []any{}, refIDs(contextRefs)
+	} else if len(omitted) > 0 || len(commandIDs) == 0 {
+		fanout = "wide"
+		escalation = "Inspect the complete source plan or run a wider caller-owned gate."
+		verifyInstruction = escalation
+		verifyCommands, verifyEvidenceRefs = []any{}, refIDs(contextRefs)
 	}
 	blocked := make([]map[string]any, 0, len(failures))
 	for index, failure := range failures {
@@ -126,12 +133,6 @@ func AgentEnvelope(plan map[string]any) map[string]any {
 			"question":           fmt.Sprintf("Which caller-owned route or policy resolves this selective plan failure: %s?", failure),
 			"questionId":         fmt.Sprintf("proofkit.agent.clarify.selective-plan-failure.%03d", index+1),
 		})
-	}
-	fanout := "bounded"
-	escalation := "Caller-owned receipts for listed commands are sufficient for this bounded envelope."
-	if len(omitted) > 0 {
-		fanout = "wide"
-		escalation = "Caller must inspect the omitted selective plan items or run a wider/full caller-owned gate."
 	}
 	return agentenvelope.Build(agentenvelope.Input{
 		EnvelopeID: "proofkit.selective-gate-plan.agent-envelope",
@@ -174,7 +175,7 @@ func AgentEnvelope(plan map[string]any) map[string]any {
 				"stepId":       "proofkit.agent.selective-gate-plan.route",
 			},
 			{
-				"commandIds":   commandIDs,
+				"commandIds":   verifyCommands,
 				"evidenceRefs": verifyEvidenceRefs,
 				"instruction":  verifyInstruction,
 				"nonClaims":    []any{"Verify guidance does not execute commands.", "Verify guidance does not prove receipt freshness or merge approval."},

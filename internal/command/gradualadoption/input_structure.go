@@ -45,7 +45,7 @@ func GuidanceInputStructure() map[string]any {
 		"scopeEvidence": evaluatedJSON("Scope evidence is projected with collected failures; mode/scope compatibility remains native evaluation."),
 		"sourceReport":  sourceReportStructure(),
 	}
-	return inputDescription(structureObject(guidanceInputKeys, fields, "agentGuidance", "modernization", "ownerRoute", "scopeEvidence"), "Only identity, mode, nonClaims and sourceReport have hard input constraints. NonClaims are sorted unique secret-safe text; sourceReport rules retain ID/status only, ignoring optional JSON payloads. Mode options are valid only with the contract envelope on the public CLI. Enforcement policy and actionability are native evaluation, not input refusal.")
+	return inputDescription(structureObject(guidanceInputKeys, fields, "agentGuidance", "modernization", "ownerRoute", "scopeEvidence"), "Only identity, mode, nonClaims and sourceReport have hard input constraints. NonClaims are sorted unique secret-safe text; sourceReport rules retain ID/status only, ignoring optional JSON payloads. Blocked rule IDs join blockedPreconditions even when the source reports passed. In enforce-touched only checked rules apply unless the report itself is blocked. A skipped report requires explicit skipped rules wholly outside the touched scope. Individual skipped rules alone do not block a passed source. Mode options are valid only with the contract envelope on the public CLI. Enforcement policy and actionability are native evaluation, not input refusal.")
 }
 
 func BootstrapInputStructure() map[string]any {

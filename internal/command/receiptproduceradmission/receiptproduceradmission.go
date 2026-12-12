@@ -506,9 +506,7 @@ func sortedText(raw any, context string, allowEmpty bool) ([]string, error) {
 }
 
 func sortedPaths(raw any, context string, allowEmpty bool) ([]string, error) {
-	return sortedMapped(raw, context, allowEmpty, func(value any, itemContext string) (string, error) {
-		return pathField(value, itemContext)
-	})
+	return sortedMapped(raw, context, allowEmpty, pathField)
 }
 
 func sortedMapped(raw any, context string, allowEmpty bool, mapper func(any, string) (string, error)) ([]string, error) {
@@ -582,11 +580,7 @@ func vocabularyValue(raw any, vocabulary []string, context string) (string, erro
 }
 
 func pathField(raw any, context string) (string, error) {
-	value, ok := raw.(string)
-	if !ok {
-		return "", fmt.Errorf("%s must be a repository-relative POSIX path", context)
-	}
-	return admit.SafeRepoRelativePath(value, context)
+	return admit.RepoRelativePath(raw, context)
 }
 
 func optionalPathField(raw any, context string) (*string, error) {

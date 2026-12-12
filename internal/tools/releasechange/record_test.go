@@ -198,33 +198,44 @@ func TestCurrentChangeRecordNamesReviewedSemanticChanges(t *testing.T) {
 	assertCurrentChangeRecordNotesRejected(t, "appended duplicate change section", record, notes+"## Breaking Contract Changes\n\n- `proofkit.surplus.section`: Surplus section.\n")
 }
 
-func TestCurrentWheelReleasePreservesCLIContract(t *testing.T) {
+func TestCurrentReleaseBindsReviewedCLIContract(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	record, err := Read(filepath.Join(root, RecordPath))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.PreviousVersion != "0.20.0" || record.Version != "0.20.1" || record.ChangeClass != "compatible" || record.Migration.Required || len(record.Migration.Steps) != 0 {
-		t.Fatal("wheel metadata correction must be a compatible patch without migration")
+	if record.PreviousVersion != "0.20.1" || record.Version != "0.21.0" || record.ChangeClass != "breaking" || !record.Migration.Required {
+		t.Fatal("stricter admission and CLI changes require a pre-1.0 minor release with migration")
 	}
 	content, err := os.ReadFile(filepath.Join(root, "proofkit", "cli-contract.v2.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Independently read back from the published 0.20.0 npm contract resource.
-	const publishedContractSHA256 = "390731005b2043888e411a008dd1b8848d490c3d09b9379ef508cab3985453e4"
-	if fmt.Sprintf("%x", sha256.Sum256(content)) != publishedContractSHA256 {
-		t.Fatal("wheel metadata correction changed the published CLI contract")
+	// The package-level witness binds exact reviewed bytes in addition to the application ABI projection.
+	const reviewedSHA256 = "ae2546312582704b7221d46742b975746c54991f72c62b95abb50e311b3082c2"
+	if got := fmt.Sprintf("%x", sha256.Sum256(content)); got != reviewedSHA256 {
+		t.Fatalf("release CLI contract differs from reviewed bytes: %s", got)
 	}
 }
 
-var currentBreakingChanges []Change
-
-var currentAdditions = []Change{
-	{ChangeID: "proofkit.python-wheel.deflate-reader-version", Summary: "Correct the ZIP extraction version of every Deflate wheel entry to 2.0 in both headers and verify those fields before packaging is qualified. Users pinned to 0.20.0 should reinstall 0.20.1 for corrected wheels. The CLI contract, supported platforms and dependency versions are unchanged."},
+var currentBreakingChanges = []Change{
+	{ChangeID: "proofkit.planning.exact-paths", Summary: "Structural paths retain significant whitespace. Scheduler selectors must be canonical, generated outputs cannot count as their own source, and changed witness coverage must include every matching binding. Successful evidence plans must retain their proof routes and source-change reasons."},
+	{ChangeID: "proofkit.admission.bound-relations", Summary: "Admission rejects incompatible per-command environments, repeated receipt check IDs, conflicting merge provenance, cyclic test replacements, disconnected inventory paths, contradictory profile facts, ambiguous readiness policies and inconsistent enforcement results. Repair actions identify their active findings. Built-in scaffold defaults have their own provenance."},
+	{ChangeID: "proofkit.cli.invocation-contract", Summary: "View commands reject unsupported mirror flags. Color requires explicit text output. Invalid inventory modes fail before reading input. Source conversion describes mirrored JSON. Integration identity may change when a consumed command contract changes."},
+	{ChangeID: "proofkit.materialization.replay-budget", Summary: "Generation 3 transactions count identical unchanged file bytes once. Older binaries may be unable to admit a large journal from this version. Finish or recover a pending operation with the version that created it before switching versions."},
 }
 
-var currentMigrationSteps []string
+var currentAdditions = []Change{
+	{ChangeID: "proofkit.workspace.dependency-and-view-order", Summary: "Shard order retains transitive dependencies. Tree diagnostics, context omissions, traceability edges, recovery instructions, keyboard focus and deep workspace navigation now preserve their source identities."},
+	{ChangeID: "proofkit.release.evidence-replay", Summary: "Local release checks compare execution outcomes, receipt artifacts, coverage counts, distribution targets and release channels. Repeated publication separates the original archive from the new attempt. Wheel ZIP dates use the first valid DOS date."},
+}
+
+var currentMigrationSteps = []string{
+	"Finish pending repository transactions before upgrading or rolling back. Keep the matching binary and an independent backup until recovery is complete. Review any previously trimmed paths against the files on disk.",
+	"Pin the package to 0.21.0, refresh CLI schemas and generated integrations, and review the new plans and identifiers before applying changes. Use --color only with --format text and --mirror-output only with a supported --output.",
+	"Regenerate impact inputs and selective plans from the full binding catalog. Remove ambiguous selectors, independent-source gaps, cyclic replacements and duplicate check IDs. Re-run affected witnesses and admit new receipts without rewriting previous evidence.",
+	"Update consumers of scaffold provenance, repair actions and transaction diagnostics. Verify exact release artifacts and retain the evidence of each publication attempt separately.",
+}
 
 func validateCurrentChangeRecord(record Record, notes string) error {
 	if !slices.Equal(record.BreakingChanges, currentBreakingChanges) {
@@ -244,7 +255,7 @@ func validateCurrentChangeRecord(record Record, notes string) error {
 
 func currentExpectedReleaseNotes() string {
 	lines := []string{
-		"# @research-engineering/agentic-proofkit 0.20.1",
+		"# @research-engineering/agentic-proofkit 0.21.0",
 		"",
 		"## Breaking Contract Changes",
 		"",
@@ -262,7 +273,11 @@ func currentExpectedReleaseNotes() string {
 	if len(currentAdditions) == 0 {
 		lines = append(lines, "- None.")
 	}
-	lines = append(lines, "", "## Migration", "", "No consumer migration is required.", "")
+	lines = append(lines, "", "## Migration", "", "Migration is required:", "")
+	for _, step := range currentMigrationSteps {
+		lines = append(lines, "- "+step)
+	}
+	lines = append(lines, "")
 	lines = append(lines,
 		"## Platform Requirements",
 		"",
@@ -290,7 +305,7 @@ func currentExpectedReleaseNotes() string {
 		"Primary npm channel:",
 		"",
 		"```bash",
-		"npm install --save-dev --save-exact @research-engineering/agentic-proofkit@0.20.1",
+		"npm install --save-dev --save-exact @research-engineering/agentic-proofkit@0.21.0",
 		"```",
 		"",
 		"Pre-1.0 npm consumers must keep this dependency exact-pinned.",
@@ -302,7 +317,7 @@ func currentExpectedReleaseNotes() string {
 		"## Rollback",
 		"",
 		"- First follow the migration and persistent-state compatibility restrictions above; changing a package pin does not roll back repository state.",
-		"- Pin npm consumers to the previous admitted version 0.20.0 with `npm install --save-dev --save-exact @research-engineering/agentic-proofkit@0.20.0`.",
+		"- Pin npm consumers to the previous admitted version 0.20.1 with `npm install --save-dev --save-exact @research-engineering/agentic-proofkit@0.20.1`.",
 		"- Treat local package artifacts as candidates until registry identity is proven.",
 	)
 	return strings.Join(lines, "\n") + "\n"

@@ -363,17 +363,21 @@ func TestCallerSpecGlobPresetsAgreeWithNativeAdmission(t *testing.T) {
 		t.Fatalf("caller spec-glob presets = %v", callerSpecGlobPresets())
 	}
 	schema := InputStructure()
-	for _, presetID := range stackpreset.IDs() {
+	for _, presetID := range append([]string{""}, stackpreset.IDs()...) {
 		for _, operand := range []string{"omitted", "null", "explicit"} {
 			t.Run(presetID+"/"+operand, func(t *testing.T) {
 				input := validScaffoldInput()
-				input["presetId"] = presetID
+				if presetID != "" {
+					input["presetId"] = presetID
+				}
 				paths := input["paths"].(map[string]any)
 				switch operand {
 				case "omitted":
 					delete(paths, "specGlobs")
 				case "null":
 					paths["specGlobs"] = nil
+				case "explicit":
+					paths["specGlobs"] = []any{"docs/specs/**/*.md"}
 				}
 				result, nativeErr := BuildResult(input)
 				schemaErr := schemacheck.Validate(schema, input)
@@ -387,15 +391,27 @@ func TestCallerSpecGlobPresetsAgreeWithNativeAdmission(t *testing.T) {
 					}
 					return
 				}
-				want := "caller_input"
-				if operand != "explicit" {
-					want = "stack_preset"
+				want, evidence := "caller_input", "paths.specGlobs"
+				if operand != "explicit" && presetID == "" {
+					want, evidence = "default", "docs/specs/**/*.md"
+				} else if operand != "explicit" {
+					want, evidence = "stack_preset", "stack-preset:"+presetID+".starterProofLikePaths"
 				}
+				if err := OutputShape().CheckGenerated(result.Plan, "scaffold plan"); err != nil {
+					t.Fatal(err)
+				}
+				found := 0
 				for _, raw := range result.Plan["provenance"].([]any) {
 					row := raw.(map[string]any)
-					if row["fieldPath"] == "requirements.specGlobs" && row["source"] != want {
-						t.Fatalf("specGlobs provenance %v, want %s", row["source"], want)
+					if row["fieldPath"] == "requirements.specGlobs" {
+						found++
+						if row["source"] != want || row["evidenceRef"] != evidence {
+							t.Fatalf("specGlobs provenance %v, want %s from %s", row, want, evidence)
+						}
 					}
+				}
+				if found != 1 {
+					t.Fatalf("specGlobs provenance count = %d, want 1", found)
 				}
 			})
 		}

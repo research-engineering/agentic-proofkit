@@ -3,6 +3,7 @@ package adoptionmaterialization
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/command/adoptionplan"
 	"github.com/research-engineering/agentic-proofkit/internal/command/requirementbinding"
@@ -122,11 +123,7 @@ func admitArtifactWrapper(raw any, context string) (string, any, error) {
 	if err := admit.KnownKeys(record, []string{"path", "record"}, "adoption materialization "+context); err != nil {
 		return "", nil, err
 	}
-	pathText, err := admit.NonEmptyText(record["path"], "adoption materialization "+context+" path")
-	if err != nil {
-		return "", nil, err
-	}
-	path, err := admit.SafeRepoRelativePath(pathText, "adoption materialization "+context+" path")
+	path, err := admitArtifactPath(record["path"], "adoption materialization "+context+" path")
 	if err != nil {
 		return "", nil, err
 	}
@@ -135,4 +132,17 @@ func admitArtifactWrapper(raw any, context string) (string, any, error) {
 		return "", nil, fmt.Errorf("adoption materialization %s record is required", context)
 	}
 	return path, child, nil
+}
+
+// The wrapper requires a nonblank path. Spaces in any other filename are
+// significant both when planning the write and when reading its manifest.
+func admitArtifactPath(raw any, context string) (string, error) {
+	path, err := admit.RepoRelativePath(raw, context)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(path) == "" {
+		return "", fmt.Errorf("%s must be nonblank", context)
+	}
+	return path, nil
 }

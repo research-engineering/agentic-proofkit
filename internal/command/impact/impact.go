@@ -127,19 +127,33 @@ func build(input input) (map[string]any, int) {
 	sort.Slice(changedWitnessCoverage, func(left int, right int) bool {
 		return changedWitnessCoverage[left].Path < changedWitnessCoverage[right].Path
 	})
-	parentedProofPaths := map[string]struct{}{}
+	coveredBindings := map[string]map[string]struct{}{}
 	changedPathSet := stringSet(input.ChangedPaths)
 	for _, coverage := range changedWitnessCoverage {
 		if _, ok := changedPathSet[coverage.Path]; !ok {
 			continue
 		}
-		parentedProofPaths[coverage.Path] = struct{}{}
+		coveredBindings[coverage.Path] = map[string]struct{}{}
 		for _, route := range coverage.Routes {
+			coveredBindings[coverage.Path][route.BindingRecordID] = struct{}{}
 			addReason(reasonsByRecordID, route.BindingRecordID, witnessChanged)
 			if witnessRoutesByRecordID[route.BindingRecordID] == nil {
 				witnessRoutesByRecordID[route.BindingRecordID] = map[string]witnessRoute{}
 			}
 			witnessRoutesByRecordID[route.BindingRecordID][route.WitnessRouteID] = route
+		}
+	}
+	// One role can establish the path-to-binding link. Every distinct binding
+	// already known to the catalog must still be represented for that path.
+	for _, binding := range input.ObligationCatalog {
+		for _, route := range binding.DeclaredWitnessRoutes {
+			path, _, _ := strings.Cut(route.Selector, "::")
+			if _, changed := changedPathSet[path]; !changed {
+				continue
+			}
+			if _, covered := coveredBindings[path][binding.BindingRecordID]; !covered {
+				failures = append(failures, "changed witness coverage missing binding "+binding.BindingRecordID+" for "+path)
+			}
 		}
 	}
 	obligations := []map[string]any{}
@@ -169,7 +183,7 @@ func build(input input) (map[string]any, int) {
 	ignoredProofLikePaths := stringSet(input.IgnoredProofLikePaths)
 	unboundProofChanges := []any{}
 	for _, proofPath := range input.ProofLikePaths {
-		if _, ok := parentedProofPaths[proofPath]; ok {
+		if _, ok := coveredBindings[proofPath]; ok {
 			continue
 		}
 		if _, ok := ignoredProofLikePaths[proofPath]; ok {
@@ -679,19 +693,7 @@ func generatedMirrorFailures(rules []generatedArtifactRule, changedPaths []strin
 		if _, ok := changed[rule.GeneratedPath]; !ok {
 			continue
 		}
-		sourceChanged := false
-		for _, changedPath := range changedPaths {
-			for _, pattern := range rule.SourcePathPatterns {
-				if pattern.MatchAdmitted(changedPath) {
-					sourceChanged = true
-					break
-				}
-			}
-			if sourceChanged {
-				break
-			}
-		}
-		if !sourceChanged {
+		if !pathpattern.SourceChanged(rule.GeneratedPath, rule.SourcePathPatterns, changedPaths) {
 			failures = append(failures, fmt.Sprintf("changed generated mirror without source change: %s", rule.GeneratedPath))
 		}
 	}

@@ -36,8 +36,9 @@ const inputGuide = `Receipt currentness input guide:
   Keep sanitized source bytes/encoding and evidenceRefs for independent replay.
   Do not claim whole-repository freshness from an incomplete dependency list.
 
-  Every obligation needs nonempty currentnessChecks and scopeChecks. Check and
-  obligation IDs must be unique; checkClass/scopeClass name consumer-owned rules.
+  Every obligation needs nonempty currentnessChecks and scopeChecks. Use unique
+  obligation IDs and a distinct checkId across both lists within each obligation.
+  checkClass and scopeClass name consumer-owned rules.
   Choose scope admission from evidence: admitted_current_scope,
   not_admitted_current_scope, unknown_current_scope, or not_applicable.
   Include both recordedScopeDigest and currentScopeDigest keys. Admission allows

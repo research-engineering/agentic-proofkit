@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	cliContractPublicABISHA256               = "d556cdf95bf2d1c08bc4b96613b0b56096a5c18f786806995d481cf2cdc685d4"
+	cliContractPublicABISHA256               = "5704ce356b176f08e4db3b66044d3a42904cd8f573fe386f1695eddc9e714adf"
 	maxAggregateFileReadBytesForContractTest = 64 << 20
 	maxPackageManifestBytesForContractTest   = 256 << 10
 	maxSourceFileBytesForContractTest        = 8 << 20
@@ -579,9 +579,9 @@ func assertRootShapeDefinition(t *testing.T, id string, definition map[string]an
 			"proofkit.adoption-doctor.input.v1.json-schema":                           {},
 			"proofkit.adoption-doctor.output.v2.json-schema":                          {},
 			"proofkit.scaffold-project-structure.input.v3.json-schema":                {},
-			"proofkit.scaffold-project-structure.output.v2.json-schema":               {},
+			"proofkit.scaffold-project-structure.output.v3.json-schema":               {},
 			"proofkit.scaffold-profile-plan.input.v1.json-schema":                     {},
-			"proofkit.scaffold-profile-plan.output.v1.json-schema":                    {},
+			"proofkit.scaffold-profile-plan.output.v2.json-schema":                    {},
 			"proofkit.status.output.v1.json-schema":                                   {},
 			"proofkit.next.output.v1.json-schema":                                     {},
 			"proofkit.integration-source.output.v1.json-schema":                       {},

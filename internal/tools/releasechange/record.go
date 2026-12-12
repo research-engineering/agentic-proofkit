@@ -203,7 +203,7 @@ func RenderMarkdown(record Record, npmPackage, pythonPackage string, pypiPublish
 		fmt.Sprintf("- Pin npm consumers to the previous admitted version %s with `npm install --save-dev --save-exact %s@%s`.", record.PreviousVersion, npmPackage, record.PreviousVersion),
 	)
 	if pypiPublished {
-		lines = append(lines, fmt.Sprintf("- Pin Python/uv consumers with `uv tool install %s==%s`.", pythonPackage, record.PreviousVersion))
+		lines = append(lines, "- Restore the exact Python/uv version previously admitted by the consumer after verifying its wheel is available. The npm predecessor may have no PyPI release.")
 	}
 	lines = append(lines, "- Treat local package artifacts as candidates until registry identity is proven.")
 	return strings.Join(lines, "\n") + "\n"

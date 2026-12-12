@@ -188,7 +188,7 @@ func validatePlanShape(plan Plan) error {
 			return fmt.Errorf("repository transaction operation overlaps its control directory")
 		}
 		paths = append(paths, operation.Path)
-		aggregate += operation.Before.ByteCount + operation.After.ByteCount
+		aggregate += plan.operationBytes(operation)
 		if aggregate > MaximumAggregateBytes {
 			return fmt.Errorf("repository transaction exceeds the aggregate byte limit")
 		}

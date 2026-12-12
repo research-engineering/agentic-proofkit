@@ -1230,6 +1230,7 @@
         "tests/browser",
         "tests/matrix/harness/oracles.mjs",
         "tests/matrix/harness/oracles.test.mjs",
+        "tests/visual/exact-png.mjs",
         "tsconfig.browser.json"
       ],
       "outputSelectors": [
@@ -1422,6 +1423,7 @@
         "tests/matrix/static",
         "tests/visual/environment-probe.mjs",
         "tests/visual/environment.json",
+        "tests/visual/exact-png.mjs",
         "tests/visual/fonts.conf"
       ],
       "outputSelectors": [
@@ -1519,6 +1521,7 @@
         "tests/matrix/workspace",
         "tests/visual/environment-probe.mjs",
         "tests/visual/environment.json",
+        "tests/visual/exact-png.mjs",
         "tests/visual/fonts.conf"
       ],
       "outputSelectors": [

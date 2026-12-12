@@ -101,6 +101,79 @@ func TestBuildRetainsCommandsTriggeredByUnicodePaths(t *testing.T) {
 	}
 }
 
+func TestPrivatePrefixDoesNotExcludeADifferentDirectory(t *testing.T) {
+	input := validPlanInput()
+	input["changedPaths"] = []any{" docs/a.zip", "docs/a.zip"}
+	input["privatePathPrefixes"] = []any{" docs/"}
+	input["archiveOrBinaryPathPatterns"] = []any{"**/*.zip"}
+	input["artifactIntegrityPolicies"] = []any{map[string]any{
+		"pathPattern": "docs/*.zip", "command": "npm run verify", "policy": "archive.hash",
+	}}
+	plan, code, err := Build(input)
+	if err != nil || code != 0 {
+		t.Fatalf("private prefix changed the wrong directory: %v %v", plan, err)
+	}
+	projection, err := AdmitEvidencePlan(jsonRoundTrip(t, plan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := projection.Raw["artifactIntegrity"].([]any)
+	prefixes := projection.Raw["privatePathExclusions"].(map[string]any)["pathPrefixes"].([]any)
+	if len(checks) != 1 || checks[0].(map[string]any)["path"] != "docs/a.zip" || len(prefixes) != 1 || prefixes[0] != " docs/" {
+		t.Fatalf("archive paths changed: checks=%v prefixes=%v", checks, prefixes)
+	}
+}
+
+func TestFailedPlanEnvelopeRequiresRepairBeforeVerification(t *testing.T) {
+	for _, wide := range []bool{false, true} {
+		input := validPlanInput()
+		paths := []any{"tests/unbound.go"}
+		if wide {
+			for i := range contextLimit {
+				paths = append(paths, "src/"+string(rune('a'+i)))
+			}
+		}
+		input["changedPaths"], input["proofLikePathPatterns"] = paths, []any{"tests/**"}
+		plan, code, err := Build(input)
+		if err != nil || code != 1 {
+			t.Fatalf("unbound proof-like path: exit=%d err=%v", code, err)
+		}
+		packet := AgentEnvelope(plan)
+		bounds, cost := packet["bounds"].(map[string]any), packet["costContract"].(map[string]any)
+		verify := packet["actionPlan"].([]any)[1].(map[string]any)
+		if cost["stopReason"] != "blocked_precondition" || cost["escalation"] != bounds["escalation"] ||
+			!strings.Contains(bounds["escalation"].(string), "Repair") || len(verify["commandIds"].([]any)) != 0 ||
+			!strings.Contains(verify["instruction"].(string), "Repair") {
+			t.Fatalf("failed plan gave positive guidance: bounds=%v cost=%v verify=%v", bounds, cost, verify)
+		}
+	}
+	plan, code, err := Build(validPlanInput())
+	if err != nil || code != 0 {
+		t.Fatal("invalid positive control")
+	}
+	verify := AgentEnvelope(plan)["actionPlan"].([]any)[1].(map[string]any)
+	if len(verify["commandIds"].([]any)) == 0 || !strings.Contains(verify["instruction"].(string), "Run the listed") {
+		t.Fatalf("successful plan lost verification guidance: %v", verify)
+	}
+}
+
+func TestPlanEnvelopeDoesNotPromiseSufficiencyAfterIdentityPruning(t *testing.T) {
+	input := validPlanInput()
+	input["baseCommands"] = []any{planCommand("secret-scan", "go test ./other", "other")}
+	plan, code, err := Build(input)
+	if err != nil || code != 0 {
+		t.Fatalf("plan must retain two distinct command tuples: %v %v", plan, err)
+	}
+	packet := AgentEnvelope(plan)
+	bounds := packet["bounds"].(map[string]any)
+	cost := packet["costContract"].(map[string]any)
+	if len(packet["commands"].([]any)) != 0 || bounds["truncated"] != true ||
+		cost["stopReason"] != "wide_or_full_gate_required" || cost["escalation"] != bounds["escalation"] ||
+		!strings.Contains(bounds["escalation"].(string), "complete source plan") {
+		t.Fatalf("missing escalation after ambiguous command identities: %v %v", bounds, cost)
+	}
+}
+
 func TestBuildEmitsOwnerMarkedScanObligation(t *testing.T) {
 	input := validPlanInput()
 	input["scanObligation"] = map[string]any{

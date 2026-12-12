@@ -43,7 +43,8 @@ let requestSequence = 0;
 /** @type {AbortController | null} */
 let activeViewController = null;
 let selectionState = emptySelectionState();
-let requestsLocked = false;
+/** @type {ReturnType<typeof workspaceFailure> | null} */
+let sessionLock = null;
 let handoffPending = false;
 /** @type {"specifications" | "coverage"} */
 let lookupView = "specifications";
@@ -74,13 +75,13 @@ function setActiveView(activeView) {
 }
 
 function handoffUnavailable() {
-  return manifest === null || requestsLocked || handoffPending;
+  return manifest === null || sessionLock !== null || handoffPending;
 }
 
 function reconcileRequestControls() {
   for (const control of document.querySelectorAll("[data-protected-request]")) {
     if (control instanceof HTMLButtonElement || control instanceof HTMLInputElement || control instanceof HTMLSelectElement) {
-      control.disabled = control === submit || control.hasAttribute("data-evidence-question") ? handoffUnavailable() : requestsLocked;
+      control.disabled = control === submit || control.hasAttribute("data-evidence-question") ? handoffUnavailable() : sessionLock !== null;
     }
   }
 }
@@ -93,7 +94,7 @@ function completeContentView(state) {
 }
 
 async function initializeWorkspace() {
-  if (requestsLocked) return;
+  if (sessionLock) return;
   activeViewController?.abort();
   activeViewController = new AbortController();
   const signal = activeViewController.signal;
@@ -163,13 +164,21 @@ function beginView(title, requestPrefix, view, focusContent = false) {
   return {requestId, signal: activeViewController.signal, status, focusAfterCommit};
 }
 
-/** @param {ReturnType<typeof workspaceFailure>} failure */
-function applyFailureLock(failure) {
+/** @param {ReturnType<typeof workspaceFailure>} failure @param {boolean} [announce] */
+function applyFailureLock(failure, announce = false) {
   if (!failure.lock) return;
-  requestsLocked = true;
+  // Session state outlives both the submitting view and the local selection.
+  // A concurrent stale reply cannot grant reload after a terminal denial.
+  if (sessionLock && (sessionLock.action !== "reload" || failure.action === "reload")) return;
+  sessionLock = failure;
   reconcileRequestControls();
   navigation.cancel();
-  if (failure.action === "reload" && !recovery.hasChildNodes()) {
+  const reason = document.createElement("p");
+  reason.setAttribute("role", announce ? "alert" : "note");
+  reason.dataset.state = failure.kind;
+  reason.textContent = failure.message;
+  recovery.replaceChildren(reason);
+  if (failure.action === "reload") {
     const action = document.createElement("button");
     action.type = "button";
     action.title = failure.message;
@@ -192,11 +201,11 @@ function showFailure(error, container, retry, optional = false) {
   const action = document.createElement("button");
   action.type = "button";
   action.dataset.protectedRequest = "";
-  action.disabled = requestsLocked;
+  action.disabled = sessionLock !== null;
   action.append(icon("refresh-cw"), document.createTextNode("Retry"));
   action.addEventListener("click", () => {
     if (!action.isConnected) return;
-    if (!requestsLocked) retry();
+    if (!sessionLock) retry();
   });
   container.append(action);
 }
@@ -221,7 +230,7 @@ function admitCurrentViewResponse(response, requestId, signal) {
 
 /** @param {number} [offset] @param {import("./workspace-navigation.js").LookupFilters} [filters] @param {number[]} [history] */
 async function renderSpecifications(offset = 0, filters = activeFilters, history = []) {
-  if (requestsLocked) return;
+  if (sessionLock) return;
   lookupView = "specifications";
   activeFilters = filters;
   const query = Object.freeze({...filters, maxRecords: 64, offset});
@@ -326,7 +335,7 @@ async function renderSpecifications(offset = 0, filters = activeFilters, history
 
 /** @param {number} [offset] @param {import("./workspace-navigation.js").LookupFilters} [filters] @param {number[]} [history] */
 async function renderCoverage(offset = 0, filters = activeFilters, history = []) {
-  if (requestsLocked) return;
+  if (sessionLock) return;
   lookupView = "coverage";
   activeFilters = filters;
   const query = Object.freeze({...filters, maxRecords: 64, offset});
@@ -361,7 +370,7 @@ async function renderCoverage(offset = 0, filters = activeFilters, history = [])
 
 /** @param {number} [offset] */
 async function renderDiff(offset = 0) {
-  if (requestsLocked) return;
+  if (sessionLock) return;
   const {requestId, signal, status} = beginView("Semantic diff", "browser.diff", "diff");
   if (!manifest.diffAvailable) {
     content.setAttribute("aria-busy", "false");
@@ -389,7 +398,7 @@ async function renderDiff(offset = 0) {
 
 /** @param {number} [offset] @param {number} [edgeOffset] @param {string | null} [initialId] */
 async function renderGraph(offset = 0, edgeOffset = 0, initialId = null) {
-  if (requestsLocked) return;
+  if (sessionLock) return;
   const {requestId, signal, status, focusAfterCommit} = beginView("Traceability graph", "browser.graph", "graph", initialId !== null);
   if (!manifest.graphAvailable) {
     content.setAttribute("aria-busy", "false");
@@ -663,8 +672,9 @@ submit.addEventListener("click", async () => {
     setWorkspaceState("handoff-result");
   } catch (error) {
     const failure = workspaceFailure(error);
-    applyFailureLock(failure);
-    if (submissionViewRequestId !== activeRequestId) return;
+    const obsolete = submissionViewRequestId !== activeRequestId;
+    applyFailureLock(failure, obsolete);
+    if (obsolete) return;
     handoffPreview.clear();
     status.setAttribute("role", "alert");
     status.setAttribute("aria-live", "assertive");
@@ -683,7 +693,7 @@ const navigation = initializeNavigation({
   nextRequestId,
   select(filters) { void (lookupView === "coverage" ? renderCoverage(0, filters) : renderSpecifications(0, filters)); panels.closeNavigation(); },
   fail: showFailure,
-  locked: () => requestsLocked,
+  locked: () => sessionLock !== null,
 });
 announceSelection();
 void initializeWorkspace();

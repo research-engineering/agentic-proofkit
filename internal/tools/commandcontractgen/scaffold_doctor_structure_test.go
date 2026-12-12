@@ -32,12 +32,12 @@ func scaffoldDoctorOwners() map[string]scaffoldDoctorOwner {
 			[]func() map[string]any{adoptiondoctor.EnvelopeStructure, adoptiondoctor.OutputStructure, agentenvelope.InvalidInputStructure}},
 		"proofkit.scaffold-project-structure.input.v3.json-schema": {"scaffold-project-structure", "input", "3", "1",
 			map[string]string{"01-root": "default JSON mode"}, []func() map[string]any{projectstructure.InputStructure}},
-		"proofkit.scaffold-project-structure.output.v2.json-schema": {"scaffold-project-structure", "output", "2", "1",
+		"proofkit.scaffold-project-structure.output.v3.json-schema": {"scaffold-project-structure", "output", "3", "1",
 			map[string]string{"01-agent-envelope": "--agent-envelope with admitted input", "02-scaffold": "without --agent-envelope", "03-invalid-input-envelope": invalid},
 			[]func() map[string]any{projectstructure.EnvelopeStructure, projectstructure.OutputStructure, agentenvelope.InvalidInputStructure}},
 		"proofkit.scaffold-profile-plan.input.v1.json-schema": {"scaffold-profile-plan", "input", "1", "1",
 			map[string]string{"01-root": "default JSON mode"}, []func() map[string]any{scaffoldprofileplan.InputStructure}},
-		"proofkit.scaffold-profile-plan.output.v1.json-schema": {"scaffold-profile-plan", "output", "1", "1",
+		"proofkit.scaffold-profile-plan.output.v2.json-schema": {"scaffold-profile-plan", "output", "2", "1",
 			map[string]string{"01-plan": "default JSON mode"}, []func() map[string]any{scaffoldprofileplan.OutputStructure}},
 	}
 }
@@ -56,8 +56,11 @@ func TestScaffoldDoctorOwnersConserveIdentityAndRetirePredecessors(t *testing.T)
 			if id == "proofkit.scaffold-project-structure.input.v3.json-schema" {
 				predecessors = []string{"proofkit.scaffold-project-structure.input.v1.root-shape", "proofkit.scaffold-project-structure.input.v2.root-shape", "proofkit.scaffold-project-structure.input.v2.json-schema"}
 			}
-			if id == "proofkit.scaffold-project-structure.output.v2.json-schema" {
-				predecessors = append(predecessors, "proofkit.scaffold-project-structure.output.v1.json-schema")
+			if id == "proofkit.scaffold-project-structure.output.v3.json-schema" {
+				predecessors = append(predecessors, "proofkit.scaffold-project-structure.output.v1.json-schema", "proofkit.scaffold-project-structure.output.v2.json-schema")
+			}
+			if id == "proofkit.scaffold-profile-plan.output.v2.json-schema" {
+				predecessors = append(predecessors, "proofkit.scaffold-profile-plan.output.v1.json-schema")
 			}
 			if id == "proofkit.adoption-doctor.output.v2.json-schema" {
 				predecessors = append(predecessors, "proofkit.adoption-doctor.output.v1.json-schema")
@@ -158,7 +161,7 @@ func TestScaffoldDoctorSummariesKeepIndependentPolicyNotes(t *testing.T) {
 	if !reflect.DeepEqual(summary, got) {
 		t.Fatal("published summary differs from enriched owner summary")
 	}
-	aggregate, _ := nativeStructureOwner("proofkit.scaffold-project-structure.output.v2.json-schema")
+	aggregate, _ := nativeStructureOwner("proofkit.scaffold-project-structure.output.v3.json-schema")
 	if !strings.HasPrefix(aggregate.summary("1")[0].(string), "contractSchemaVersion=1 (aggregate;") {
 		t.Fatal("output variants without a root schemaVersion need aggregate version authority")
 	}
@@ -166,15 +169,12 @@ func TestScaffoldDoctorSummariesKeepIndependentPolicyNotes(t *testing.T) {
 
 func TestScaffoldStructureConsumerIdentityRejectsRetiredSemanticVersion(t *testing.T) {
 	for _, mutation := range []string{"positive", "retired identity", "retired v2 identity", "wrong wire version", "retired output identity", "output wire version", "future output identity", "retired output schema", "retired output root"} {
-		// Independent input-v3/output-v2/wire1 bindings exercise admission without depending on
+		// Independent input-v3/output-v3/wire1 bindings exercise admission without depending on
 		// the separate published-projection freshness test above.
 		command := map[string]any{"command": "scaffold-project-structure"}
 		definitions := map[string]definitionRecord{}
 		for _, direction := range []string{"input", "output"} {
-			contractID := "proofkit.scaffold-project-structure." + direction + ".v2"
-			if direction == "input" {
-				contractID = "proofkit.scaffold-project-structure.input.v3"
-			}
+			contractID := "proofkit.scaffold-project-structure." + direction + ".v3"
 			id := contractID + ".json-schema"
 			owner, ok := nativeStructureOwner(id)
 			if !ok {
@@ -197,13 +197,13 @@ func TestScaffoldStructureConsumerIdentityRejectsRetiredSemanticVersion(t *testi
 		case "wrong wire version":
 			command["inputContract"].(map[string]any)["schemaVersion"] = json.Number("2")
 		case "retired output identity":
-			command["outputContract"].(map[string]any)["contractId"] = "proofkit.scaffold-project-structure.output.v1"
+			command["outputContract"].(map[string]any)["contractId"] = "proofkit.scaffold-project-structure.output.v2"
 			want = "scaffold-project-structure output contract violates native semantic contract identity"
 		case "output wire version":
 			command["outputContract"].(map[string]any)["schemaVersion"] = json.Number("2")
 			want = "scaffold-project-structure output contract violates native semantic contract identity"
 		case "future output identity":
-			command["outputContract"].(map[string]any)["contractId"] = "proofkit.scaffold-project-structure.output.v3"
+			command["outputContract"].(map[string]any)["contractId"] = "proofkit.scaffold-project-structure.output.v4"
 			want = "scaffold-project-structure output contract violates native semantic contract identity"
 		case "retired output schema", "retired output root":
 			id := "proofkit.scaffold-project-structure.output.v1.json-schema"
@@ -225,9 +225,9 @@ func TestScaffoldStructureConsumerIdentityRejectsRetiredSemanticVersion(t *testi
 }
 
 func TestScaffoldStructureOutputRejectsRehashedBlockerDrift(t *testing.T) {
-	owner, ok := nativeStructureOwner("proofkit.scaffold-project-structure.output.v2.json-schema")
-	if !ok || owner.semanticVersion != 2 || owner.aggregateVersion != "1" {
-		t.Fatal("scaffold output must have semantic v2 and aggregate wire1")
+	owner, ok := nativeStructureOwner("proofkit.scaffold-project-structure.output.v3.json-schema")
+	if !ok || owner.semanticVersion != 3 || owner.aggregateVersion != "1" {
+		t.Fatal("scaffold output must have semantic v3 and aggregate wire1")
 	}
 	for _, mutation := range []string{"positive", "retired blocker field", "input repair for scalar blocker"} {
 		changed := owner

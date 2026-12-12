@@ -4,6 +4,7 @@ import {icon} from "./workspace-icons.js";
 
 /** @typedef {{nodeId: string, label: string, nodeKind: string, childCount: number}} NavigationNode */
 /** @typedef {{parentNodeId?: string, offset: number, maxRecords: number}} NavigationQuery */
+/** @typedef {{nodeId: string, label: string, query: NavigationQuery, history: number[]}} Ancestor */
 /** @typedef {{query: NavigationQuery, history: number[], rows: NavigationNode[], available: number, reduced: boolean, ready: boolean, controller: AbortController, requestId: string, error?: unknown}} Branch */
 /** @typedef {{searchText?: string, nodeId?: string, ownerId?: string, lifecycleState?: string}} LookupFilters */
 
@@ -21,10 +22,14 @@ export function initializeNavigation(actions) {
   const controls = {form, search, owner, lifecycle, tree, scope};
   /** @type {Branch[]} */
   let branches = [];
-  /** @type {NavigationNode[]} */
+  // Keep the address of each earlier page, never its response or controls.
+  /** @type {Ancestor[]} */
+  const ancestors = [];
+  /** @type {{nodeId: string, label: string}[]} */
   let selectedPath = [];
   let snapshotId = "";
   const maxVisibleRows = 256;
+  const pageSize = 64;
 
   function submit() {
     if (actions.locked() || !snapshotId) return;
@@ -59,43 +64,56 @@ export function initializeNavigation(actions) {
     branches = branches.slice(0, depth);
   }
 
-  /** @param {number} depth @param {NavigationNode} node */
-  function pathTo(depth, node) {
-    const path = branches.slice(0, depth).map((branch, index) => branch.rows.find(row => row.nodeId === branches[index + 1]?.query.parentNodeId));
-    if (path.some(row => !row)) throw new Error("Navigation path is incomplete");
-    return [.../** @type {NavigationNode[]} */ (path), node];
+  /** @param {number} depth @returns {Ancestor[]} */
+  function pathBefore(depth) {
+    return branches.slice(0, depth).map((branch, index) => {
+      const node = branch.rows.find(row => row.nodeId === branches[index + 1].query.parentNodeId);
+      if (!node) throw new Error("Navigation path is incomplete");
+      return {nodeId: node.nodeId, label: node.label, query: branch.query, history: branch.history};
+    });
   }
 
-  function capacity() {
-    if (controls.tree.querySelector("[data-navigation-capacity]")) return;
-    const status = document.createElement("p");
-    status.dataset.navigationCapacity = "";
-    status.setAttribute("role", "status");
-    status.textContent = "The navigation path reached its display limit. Collapse a branch to continue.";
-    controls.tree.append(status);
-  }
-
-  /** @param {number} depth @param {string | undefined} parentNodeId @param {number} offset @param {number[]} history @param {NavigationQuery} [retryQuery] */
-  async function load(depth, parentNodeId, offset, history, retryQuery) {
+  /** @param {number} index */
+  function returnTo(index) {
     if (actions.locked()) return;
-    if (depth >= maxVisibleRows) { capacity(); return; }
+    const target = ancestors[index];
+    ancestors.length = index;
+    controls.tree.tabIndex = -1;
+    controls.tree.focus();
+    void load(0, target.query.parentNodeId, target.query.offset, target.history, target.query, target.nodeId);
+  }
+
+  /** @param {number} depth @param {string | undefined} parentNodeId @param {number} offset @param {number[]} history @param {NavigationQuery} [savedQuery] @param {string} [targetId] */
+  async function load(depth, parentNodeId, offset, history, savedQuery, targetId) {
+    if (actions.locked()) return;
     const focusInTree = controls.tree.contains(document.activeElement);
     discardFrom(depth);
+    // Limit DOM nesting to one page of levels. Keep the expanding node in
+    // place as the new root, including its disclosure and sibling paging.
+    const shifted = depth === pageSize;
+    if (shifted) {
+      ancestors.push(...pathBefore(depth - 1));
+      for (const previous of branches.splice(0, depth - 1)) previous.controller.abort();
+      depth = 1;
+    }
     // Old sibling pages can be recovered explicitly; keep the expanded path.
+    let remaining = maxVisibleRows - branches.reduce((count, branch) => count + branch.rows.length, 0);
     for (let index = 0; index < branches.length; index += 1) {
-      if (branches.reduce((count, branch) => count + branch.rows.length, 0) + 64 <= maxVisibleRows) break;
+      if (remaining >= pageSize) break;
       const branch = branches[index];
       const expandedId = branches[index + 1]?.query.parentNodeId ?? parentNodeId;
       const expanded = branch.rows.find(row => row.nodeId === expandedId);
-      if (expanded && branch.rows.length > 1) { branch.rows = [expanded]; branch.reduced = true; }
+      if (expanded && branch.rows.length > 1) {
+        remaining += branch.rows.length - 1;
+        branch.rows = [expanded];
+        branch.reduced = true;
+      }
     }
-    const remaining = maxVisibleRows - branches.reduce((count, branch) => count + branch.rows.length, 0);
-    if (remaining < 1) { render(); capacity(); return; }
-    const query = retryQuery ?? Object.freeze({...parentNodeId ? {parentNodeId} : {}, offset, maxRecords: Math.min(64, remaining)});
+    const query = savedQuery ?? Object.freeze({...parentNodeId ? {parentNodeId} : {}, offset, maxRecords: pageSize});
     const branch = {query, history, rows: /** @type {NavigationNode[]} */ ([]), available: 0, reduced: false, ready: false, controller: new AbortController(), requestId: actions.nextRequestId("browser.navigation")};
     branches.push(branch);
     render();
-    if (focusInTree && parentNodeId) restoreNodeFocus(parentNodeId, "disclosure");
+    if (focusInTree && parentNodeId && depth > 0) restoreNodeFocus(parentNodeId, "disclosure", shifted);
     try {
       const response = await actions.post("/api/v1/navigation", {requestId: branch.requestId, snapshotId, query}, branch.controller.signal);
       if (branch.controller.signal.aborted || branches[depth] !== branch) return;
@@ -105,6 +123,7 @@ export function initializeNavigation(actions) {
       branch.available = response.projection.availableNodeCount;
       branch.ready = true;
       render();
+      if (targetId && document.activeElement === controls.tree) restoreNodeFocus(targetId, "disclosure", true);
     } catch (error) {
       if (branch.controller.signal.aborted || branches[depth] !== branch) return;
       /** @type {Branch} */ (branch).error = error;
@@ -157,7 +176,7 @@ export function initializeNavigation(actions) {
         if (expanded) disclosure.setAttribute("aria-controls", `navigation-branch-${depth + 1}`);
         row.append(disclosure);
       }
-      const choose = button(node.label, "file-text", () => { selectedPath = pathTo(depth, node); render(); submit(); });
+      const choose = button(node.label, "file-text", () => { selectedPath = [...ancestors, ...pathBefore(depth), node]; render(); submit(); });
       choose.className = "navigation-label";
       choose.dataset.navigationAction = "select";
       choose.append(document.createTextNode(node.label));
@@ -187,11 +206,14 @@ export function initializeNavigation(actions) {
     return section;
   }
 
-  /** @param {string} nodeId @param {string} action */
-  function restoreNodeFocus(nodeId, action) {
+  /** @param {string} nodeId @param {string} action @param {boolean} [reveal] */
+  function restoreNodeFocus(nodeId, action, reveal = false) {
     if (action !== "disclosure" && action !== "select") return;
     const control = controls.tree.querySelector(`[data-navigation-node="${CSS.escape(nodeId)}"] > .navigation-row > [data-navigation-action="${action}"]`);
-    if (control instanceof HTMLButtonElement && !control.disabled) control.focus({preventScroll: true});
+    if (control instanceof HTMLButtonElement && !control.disabled) {
+      control.focus({preventScroll: true});
+      if (reveal) control.scrollIntoView({block: "nearest"});
+    }
   }
 
   function render() {
@@ -208,12 +230,29 @@ export function initializeNavigation(actions) {
     controls.tree.replaceChildren();
     if (branches.length > 0) {
       const view = branchView(0);
+      const parent = ancestors.at(-1);
+      if (parent) {
+        const back = button(`Return to parent: ${parent.label}`, "arrow-left", () => returnTo(ancestors.length - 1));
+        back.append(document.createTextNode("Return to parent"));
+        back.dataset.navigationAction = "parent";
+        controls.tree.append(back);
+        if (ancestors.length > 1) {
+          const root = button("Return to root", "arrow-left", () => returnTo(0));
+          root.append(document.createTextNode("Return to root"));
+          root.dataset.navigationAction = "root";
+          controls.tree.append(root);
+        }
+      }
       for (const control of view.querySelectorAll("[data-protected-request]")) {
         if (control instanceof HTMLButtonElement) control.disabled = actions.locked();
       }
       controls.tree.append(view);
     }
     if (nodeId && action) restoreNodeFocus(nodeId, action);
+    else if (action === "parent" || action === "root") {
+      const restored = controls.tree.querySelector(`button[data-navigation-action="${action}"]`);
+      if (restored instanceof HTMLButtonElement) restored.focus();
+    }
   }
 
   return {

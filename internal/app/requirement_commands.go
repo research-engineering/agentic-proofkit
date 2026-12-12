@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/command/requirementcoverageview"
@@ -101,7 +102,16 @@ func runRequirementView(command string, args []string, stdin io.Reader, stdout i
 func parseRequirementViewArgs(command string, args []string) (requirementViewArgs, error) {
 	options := requirementViewArgs{format: "json"}
 	inputPointerSeen := false
+	allowed := commandDescriptorByName[command].allowedFlags
 	for index := 0; index < len(args); index++ {
+		// The shared parser knows the union of view options, but only the
+		// selected route admits switches. Value operands are consumed below.
+		if !slices.Contains(allowed, args[index]) {
+			if args[index] == "--agent-envelope" {
+				return requirementViewArgs{}, fmt.Errorf("--agent-envelope is valid only for %s", agentEnvelopeCommandList())
+			}
+			return requirementViewArgs{}, fmt.Errorf("unsupported argument for %s: %s", command, args[index])
+		}
 		switch args[index] {
 		case "--input":
 			if options.inputPath != "" || index+1 >= len(args) || args[index+1] == "" {
@@ -125,9 +135,6 @@ func parseRequirementViewArgs(command string, args []string) (requirementViewArg
 		case "--mirror-output":
 			options.mirrorOutput = true
 		case "--output":
-			if command != "requirement-spec-tree-view" {
-				return requirementViewArgs{}, fmt.Errorf("--output is valid only for requirement-spec-tree-view")
-			}
 			if options.outputPath != "" || index+1 >= len(args) || args[index+1] == "" {
 				return requirementViewArgs{}, fmt.Errorf("--output requires a repository-relative POSIX path")
 			}
@@ -141,18 +148,12 @@ func parseRequirementViewArgs(command string, args []string) (requirementViewArg
 			options.outputPath = outputPath
 			index++
 		case "--scope":
-			if command != "requirement-proof-view" {
-				return requirementViewArgs{}, fmt.Errorf("--scope is valid only for requirement-proof-view or proof requirement-browser-server")
-			}
 			if index+1 >= len(args) || (args[index+1] != "graph" && args[index+1] != "slice") {
 				return requirementViewArgs{}, fmt.Errorf("--scope must be graph or slice")
 			}
 			options.scope = args[index+1]
 			index++
 		case "--local-environment-class":
-			if command != "requirement-proof-view" {
-				return requirementViewArgs{}, fmt.Errorf("--local-environment-class and --empty-local-environment-policy are valid only for requirement-proof-resolver, compact requirement-proof-view, or proof requirement-browser-server")
-			}
 			if index+1 >= len(args) || args[index+1] == "" {
 				return requirementViewArgs{}, fmt.Errorf("--local-environment-class requires an id")
 			}
@@ -163,14 +164,8 @@ func parseRequirementViewArgs(command string, args []string) (requirementViewArg
 			options.localEnvironmentClasses = append(options.localEnvironmentClasses, class)
 			index++
 		case "--empty-local-environment-policy":
-			if command != "requirement-proof-view" {
-				return requirementViewArgs{}, fmt.Errorf("--local-environment-class and --empty-local-environment-policy are valid only for requirement-proof-resolver, compact requirement-proof-view, or proof requirement-browser-server")
-			}
 			options.emptyLocalEnvironmentPolicy = true
 		case "--agent-envelope":
-			if command != "requirement-coverage-view" {
-				return requirementViewArgs{}, fmt.Errorf("--agent-envelope is valid only for %s", agentEnvelopeCommandList())
-			}
 			options.agentEnvelope = true
 		default:
 			return requirementViewArgs{}, fmt.Errorf("unsupported argument for %s: %s", command, args[index])

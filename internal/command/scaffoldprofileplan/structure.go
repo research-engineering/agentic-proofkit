@@ -55,7 +55,7 @@ func InputStructure() map[string]any {
 			},
 		}
 	}
-	schema["description"] = "All root members are required except presetId, environmentClasses and commandMatcherHints; those and the optional paths lists admit absence or null, which native admission replaces with preset-derived or empty defaults. A preset supplies specGlobs only from its docs/specs/ starter paths; with a preset that has none (the root not clause), specGlobs must be present and non-null. Explicit specGlobs, proofLikePaths, environmentClasses, sourceOfTruth and matcher lists must be nonempty; native admission or draft construction refuses empty lists. Each command matcher kind owns exactly one list member: exact_argv uses allowedArgv, python_pytest_contract uses allowedTestPathGlobs and the bun kinds use allowedScripts. Text trims to nonempty secret-safe text; paths are untrimmed nonempty strings whose safe repository-relative POSIX grammar and privacy remain native. Native admission also owns IDs without secret/timestamp components, sorted unique normalized lists, unique artifact paths and matcher IDs, literal argv tokens, preset-derived lists that must be nonempty when caller lists are absent, and caller nonClaims that must not repeat builtin nonClaims. schemaVersion requires the literal integer token 1. The plan neither reads repository state nor writes files."
+	schema["description"] = "All root members are required except presetId, environmentClasses and commandMatcherHints; those and the optional paths lists admit absence or null, which native admission replaces with preset-derived or empty defaults except for paths.specGlobs. Without a preset, absent or null paths.specGlobs uses the built-in " + defaultSpecGlob + " suggestion. Supply explicit specGlobs for other layouts such as grouped JSON requirements. A preset supplies specGlobs only from its docs/specs/ starter paths; with a preset that has none (the root not clause), specGlobs must be present and non-null. Explicit specGlobs, proofLikePaths, environmentClasses, sourceOfTruth and matcher lists must be nonempty; native admission or draft construction refuses empty lists. Each command matcher kind owns exactly one list member: exact_argv uses allowedArgv, python_pytest_contract uses allowedTestPathGlobs and the bun kinds use allowedScripts. Text trims to nonempty secret-safe text; paths are untrimmed nonempty strings whose safe repository-relative POSIX grammar and privacy remain native. Native admission also owns IDs without secret/timestamp components, sorted unique normalized lists, unique artifact paths and matcher IDs, literal argv tokens, preset-derived lists that must be nonempty when caller lists are absent, and caller nonClaims that must not repeat builtin nonClaims. schemaVersion requires the literal integer token 1. The plan neither reads repository state nor writes files."
 	return schema
 }
 
@@ -73,7 +73,7 @@ func OutputShape() jsonshape.Shape {
 			"proofs.bindingPath", "proofs.environmentClasses", "proofs.proofLikePaths", "repository.name", "repository.primaryLanguages",
 			"repository.rootPackageName", "requirements.idPattern", "requirements.specGlobs")),
 		jsonshape.Required("nonClaim", text),
-		jsonshape.Required("source", valuesShape("caller_input", "stack_preset")),
+		jsonshape.Required("source", valuesShape("caller_input", "default", "stack_preset")),
 	)
 	draft := jsonshape.Object(
 		jsonshape.Required("commandMatchers", jsonshape.Array(commandMatcherShape(text), 0)),
@@ -108,7 +108,7 @@ func OutputShape() jsonshape.Shape {
 
 func OutputStructure() map[string]any {
 	schema := OutputShape().JSONSchema()
-	schema["description"] = "Complete emitted plan; native refusals emit no JSON. Gaps are sorted by gapId and always include tracked facts; matcher and generated-artifact gaps appear only for empty caller lists. Provenance has ten fixed rows plus optional generated-artifact and command-matcher rows, sorted by fieldPath; preset-derived rows name the preset in evidenceRef. Plan nonClaims merge builtin and caller claims without duplicates. The draft retains normalized sorted caller values, preset-derived starter lists and one list member per matcher kind. Structural validity does not prove repository facts, profile correctness, proof freshness or rollout readiness."
+	schema["description"] = "Complete emitted plan; native refusals emit no JSON. Gaps are sorted by gapId and always include tracked facts; matcher and generated-artifact gaps appear only for empty caller lists. Provenance has ten fixed rows plus optional generated-artifact and command-matcher rows, sorted by fieldPath; preset-derived rows name the preset in evidenceRef. Without a preset or explicit specGlobs the source is default and evidenceRef names the built-in glob. Supplying the same glob explicitly retains caller_input provenance. Plan nonClaims merge builtin and caller claims without duplicates. The draft retains normalized sorted caller values, preset-derived starter lists and one list member per matcher kind. Structural validity does not prove repository facts, profile correctness, proof freshness or rollout readiness."
 	return schema
 }
 

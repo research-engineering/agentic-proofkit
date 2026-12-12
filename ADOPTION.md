@@ -130,9 +130,13 @@ Adoption modes:
 | `enforce-touched` | stabilized touched boundary | fail closed for changed admitted owners | touched-scope completeness and receipts |
 | `enforce-all` | fully admitted scope | fail closed for all admitted blocking owners | full coverage claim and rollout |
 
-Candidate boundaries in `observe` and `warn` are advisory. Enforcement modes
-fail closed while candidate boundaries remain unresolved because enforcement
-requires owner-admitted requirements and proof bindings.
+Candidate boundaries in `observe` and `warn` are advisory. Gradual guidance
+requires every supplied candidate boundary to be resolved before enforcement.
+In `enforce-touched`, the adoption doctor can exclude a gap only when explicit
+rule references establish that it falls outside the touched scope. An empty
+reference list leaves the scope unknown. A passing summary cannot clear a
+blocked rule in the enforced scope. A skipped source report needs explicit
+attribution outside the touched scope before it can be excluded.
 
 Pre-spec trust modes:
 
@@ -264,7 +268,15 @@ evidence; inspect current files separately. New journals use schema v3 for
 presence and absence and require this or a later supporting binary; new
 identity-bound terminal receipts use schema v2. Finishing recovery alone does
 not establish downgrade compatibility; no automatic downgrade or control-state
-deletion is supported.
+deletion is supported. In a recovery-required result use the pending
+transaction ID. The expected ID belongs to the reviewed request and may
+identify another transaction.
+
+The 8 MiB v3 transaction budget counts unchanged file bytes once.
+Changed files still count both the original and desired content.
+An older reader may reject a large v3 journal that uses this allowance.
+Finish pending work with the matching binary before a downgrade. If the
+text plan omits operations, inspect the complete JSON plan before applying.
 
 Add `.agentic-proofkit/` to the consuming repository's ignore rules before
 the first materialization. It is private local control state, and a Git

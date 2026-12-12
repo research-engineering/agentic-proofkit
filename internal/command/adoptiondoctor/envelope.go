@@ -299,15 +299,22 @@ func clarificationQuestions(result Result) []map[string]any {
 	if len(result.Gaps) == 0 {
 		return []map[string]any{}
 	}
+	question := "Which candidate boundaries are stable semantic owners and which proof bindings must be created before enforcement?"
+	for _, item := range result.Gaps {
+		if result.Input.Mode == adoptionmode.EnforceTouched && item.needsRuleAttribution() {
+			question = "Which rule IDs apply to the gaps with no rule references? Supply those IDs before excluding gaps from touched scope."
+			break
+		}
+	}
 	return []map[string]any{
 		{
-			"askWhen":            "The consuming repository has candidate boundaries or missing proof routes.",
-			"blocking":           adoptionmode.IsEnforcing(result.Input.Mode),
+			"askWhen":            "The consuming repository has adoption gaps or unresolved scope.",
+			"blocking":           result.ExitCode != 0 && adoptionmode.IsEnforcing(result.Input.Mode),
 			"evidenceRefs":       []any{result.Input.DoctorID},
 			"expectedAnswerKind": ownerDecisionAnswerKind,
 			"nonClaim":           "This question does not admit the owner decision.",
 			"owner":              consumerRepositoryOwner,
-			"question":           "Which candidate boundaries are stable semantic owners and which proof bindings must be created before enforcement?",
+			"question":           question,
 			"questionId":         "proofkit.adoption-doctor.clarify-owner-boundary",
 		},
 	}

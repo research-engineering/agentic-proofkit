@@ -19,10 +19,10 @@ const identities = {
   'adoption-doctor/output': ['proofkit.adoption-doctor.output.v2.json-schema', 'proofkit.adoption-doctor.output.v2',
     [['01-agent-envelope', '--agent-envelope with admitted input'], ['02-report', 'without --agent-envelope'], ['03-invalid-input-envelope', invalidWhen]]],
   'scaffold-project-structure/input': ['proofkit.scaffold-project-structure.input.v3.json-schema', 'proofkit.scaffold-project-structure.input.v3', [['01-root', 'default JSON mode']]],
-  'scaffold-project-structure/output': ['proofkit.scaffold-project-structure.output.v2.json-schema', 'proofkit.scaffold-project-structure.output.v2',
+  'scaffold-project-structure/output': ['proofkit.scaffold-project-structure.output.v3.json-schema', 'proofkit.scaffold-project-structure.output.v3',
     [['01-agent-envelope', '--agent-envelope with admitted input'], ['02-scaffold', 'without --agent-envelope'], ['03-invalid-input-envelope', invalidWhen]]],
   'scaffold-profile-plan/input': ['proofkit.scaffold-profile-plan.input.v1.json-schema', 'proofkit.scaffold-profile-plan.input.v1', [['01-root', 'default JSON mode']]],
-  'scaffold-profile-plan/output': ['proofkit.scaffold-profile-plan.output.v1.json-schema', 'proofkit.scaffold-profile-plan.output.v1', [['01-plan', 'default JSON mode']]],
+  'scaffold-profile-plan/output': ['proofkit.scaffold-profile-plan.output.v2.json-schema', 'proofkit.scaffold-profile-plan.output.v2', [['01-plan', 'default JSON mode']]],
 };
 const reportKeys = ['diagnostics', 'nonClaims', 'reportId', 'reportKind', 'ruleResults', 'schemaVersion', 'state', 'summary'];
 const envelopeKeys = ['actionPlan', 'blockedPreconditions', 'bounds', 'clarificationQuestions', 'commands', 'contextRefs', 'costContract',
@@ -642,6 +642,12 @@ test('output carriers refuse structural drift in every reachable variant', () =>
     outputPredicates('scaffold-profile-plan', 0, invoke('scaffold-profile-plan', input), label);
   }
   const blocked = scaffold(); delete blocked.repoProfileScaffold.presetId;
+  delete blocked.repoProfileScaffold.paths.specGlobs;
+  const fallback = invoke('scaffold-profile-plan', blocked.repoProfileScaffold);
+  const origin = fallback.provenance.find(row => row.fieldPath === 'requirements.specGlobs');
+  assert.equal(origin.source, 'default');
+  assert.equal(origin.evidenceRef, 'docs/specs/**/*.md');
+  assert.deepEqual(fallback.repoProfileDraft.requirements.specGlobs, [origin.evidenceRef]);
   for (const [label, input, phase] of [['scaffold', scaffold(), 'passed'], ['blocked-workflow', blocked, 'failed']]) {
     outputPredicates('scaffold-project-structure', 1, invoke('scaffold-project-structure', input, phase), label, reused);
     outputPredicates('scaffold-project-structure', 0, invoke('scaffold-project-structure', input, phase, ['--agent-envelope']), label + '-envelope');
@@ -835,7 +841,7 @@ test('described finite enums retain the independently authored owner vocabulary'
     fanout: ['bounded', 'full-gate', 'wide', 'wide_or_full_gate_required'], stopReason: ['blocked_precondition', 'caller_review_required', 'wide_or_full_gate_required'],
     phase: ['bind', 'modernize-boundary', 'retire-stale-authority', 'route', 'verify'],
     missingWitness: ['', 'candidate_witness_not_admitted', 'missing_native_witness', 'missing_owner_route', 'missing_proof_binding'],
-    source: ['bootstrap_manifest', 'project_scaffold', 'repo_profile_scaffold', 'caller_input', 'stack_preset'],
+    source: ['bootstrap_manifest', 'project_scaffold', 'repo_profile_scaffold', 'caller_input', 'default', 'stack_preset'],
     role: ['command_registry', 'owner_surface', 'proof_binding', 'router', 'spec_source', 'supporting'],
     kind: ['candidate_boundary', 'owner_route', 'stale_authority_surface', 'blocked_precondition', 'candidate_boundary_not_admitted', 'child_report_blocked',
       'child_report_failed', 'child_report_skipped', 'child_report_warning', 'missing_command_route', 'missing_native_witness', 'missing_owner_route',

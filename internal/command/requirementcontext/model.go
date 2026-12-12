@@ -421,11 +421,7 @@ func admitSourceInventory(raw any, fromProject bool) ([]Source, error) {
 		if err := admit.KnownKeys(record, []string{"currentDigest", "expectedDigest", "kind", "nodeId", "path", "sourceRef", "sourceRole"}, "requirement context source"); err != nil {
 			return nil, err
 		}
-		pathText, err := admit.NonEmptyText(record["path"], "requirement context source path")
-		if err != nil {
-			return nil, err
-		}
-		path, err := admit.SafeRepoRelativePath(pathText, "requirement context source path")
+		path, err := admit.RepoRelativePath(record["path"], "requirement context source path")
 		if err != nil {
 			return nil, err
 		}
@@ -493,5 +489,12 @@ func sortSourceInventory(values []Source, fromProject bool) {
 }
 
 func admitDigestRef(raw any, context string) (string, error) {
-	return admit.SHA256Ref(raw, context)
+	value, err := admit.SHA256Ref(raw, context)
+	if err != nil {
+		return "", err
+	}
+	if raw != value {
+		return "", fmt.Errorf("%s must be a canonical sha256 digest reference", context)
+	}
+	return value, nil
 }

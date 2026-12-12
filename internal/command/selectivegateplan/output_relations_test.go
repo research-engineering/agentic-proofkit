@@ -28,6 +28,101 @@ func TestOutputRelationsPreserveNativeSuccessfulAndFailedPlans(t *testing.T) {
 	}
 }
 
+func TestGeneratedArtifactRequiresAnIndependentSource(t *testing.T) {
+	const output = "docs/generated.md "
+	for _, tc := range []struct {
+		name, pattern string
+		changed       []any
+		wantExit      int
+	}{
+		{"exact-output", "src/**", []any{output}, 1},
+		{"self", "docs/**", []any{output}, 1},
+		{"independent", "docs/**", []any{output, "docs/source.md"}, 0},
+		{"different-path", "docs/**", []any{output, "docs/generated.md"}, 0},
+		{"source-only", "docs/**", []any{"docs/source.md"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := validPlanInput()
+			input["changedPaths"] = tc.changed
+			input["generatedArtifactRules"] = []any{map[string]any{
+				"command": "npm run generate", "generator": "builder", "path": output, "sourceOfTruthPatterns": []any{tc.pattern},
+			}}
+			plan, code, err := Build(input)
+			if err != nil || code != tc.wantExit || !commandIDExists(plan["requiredCommands"], "generated-artifact") {
+				t.Fatalf("generated output lost: exit=%d err=%v plan=%v", code, err, plan)
+			}
+			wire := jsonRoundTrip(t, plan)
+			projection, err := AdmitEvidencePlan(wire)
+			if err != nil || len(projection.Generated) != 1 || projection.Generated[0].(map[string]any)["path"] != output {
+				t.Fatalf("native generated obligation did not round trip: %v %v", projection.Generated, err)
+			}
+			if code == 0 {
+				return
+			}
+			if !stringArrayContains(plan["failures"], "changed generated artifact without source change: "+output) {
+				t.Fatalf("wrong failure: %v", plan["failures"])
+			}
+			wire["planState"], wire["failures"] = "ok", []any{}
+			if _, err := AdmitEvidencePlan(wire); err == nil {
+				t.Fatal("clearing failures admitted the output as its own source")
+			}
+			wire["generatedArtifacts"].([]any)[0].(map[string]any)["reason"] = "source_changed"
+			for _, raw := range wire["requiredCommands"].([]any) {
+				if cmd := raw.(map[string]any); cmd["id"] == "generated-artifact" {
+					cmd["reason"] = "generated_artifact_source_changed"
+				}
+			}
+			if _, err := AdmitEvidencePlan(wire); err == nil {
+				t.Fatal("relabeling both reasons replaced the missing source")
+			}
+		})
+	}
+}
+
+func TestProofLikePathRequiresAnExactBindingOnReadmission(t *testing.T) {
+	input := validPlanInput()
+	input["changedPaths"] = []any{"tests/a.go ", "tests/b.go"}
+	input["proofLikePathPatterns"] = []any{"tests/**"}
+	input["touchedRequirementWitnesses"] = []any{
+		map[string]any{"commands": []any{"go test ./a"}, "path": "tests/a.go ", "requirementIds": []any{"REQ-A"}},
+		map[string]any{"commands": []any{"go test ./b"}, "path": "tests/b.go", "requirementIds": []any{"REQ-B"}},
+	}
+	plan, code, err := Build(input)
+	if err != nil || code != 0 {
+		t.Fatalf("valid exact bindings failed: %v %v", plan, err)
+	}
+	valid := jsonRoundTrip(t, plan)
+	if _, err := AdmitEvidencePlan(valid); err != nil {
+		t.Fatal(err)
+	}
+	valid["touchedRequirementWitnesses"].([]any)[0].(map[string]any)["requirementIds"] = []any{}
+	if _, err := AdmitEvidencePlan(valid); err == nil {
+		t.Fatal("empty requirement list counted as a proof binding")
+	}
+	input["touchedRequirementWitnesses"] = input["touchedRequirementWitnesses"].([]any)[1:]
+	plan, code, err = Build(input)
+	if err != nil || code != 1 || plan["planState"] != "fail_closed" {
+		t.Fatalf("missing witness accepted: %v %v", plan, err)
+	}
+	wire := jsonRoundTrip(t, plan)
+	if _, err := AdmitEvidencePlan(wire); err != nil {
+		t.Fatalf("failed plan must remain reportable: %v", err)
+	}
+	wire["planState"], wire["failures"] = "ok", []any{}
+	if _, err := AdmitEvidencePlan(wire); err == nil {
+		t.Fatal("successful plan admitted an unbound proof-like path")
+	}
+	wire["touchedRequirementWitnesses"] = append(wire["touchedRequirementWitnesses"].([]any),
+		map[string]any{"path": "tests/a.go ", "requirementIds": []any{"REQ-A"}, "commands": []any{}})
+	if _, err := AdmitEvidencePlan(wire); err == nil {
+		t.Fatal("empty command list counted as a proof binding")
+	}
+	wire["proofLikePaths"] = []any{"tests/b.go"}
+	if _, err := AdmitEvidencePlan(wire); err != nil {
+		t.Fatalf("unrelated caller-authored witness lists must remain admissible: %v", err)
+	}
+}
+
 func TestOutputRelationsRejectIndependentContradictions(t *testing.T) {
 	tests := []struct {
 		name   string

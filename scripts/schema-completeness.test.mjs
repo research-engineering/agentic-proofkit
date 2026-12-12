@@ -1144,6 +1144,48 @@ test("argv observations replay natively: inputs are admitted and outputs are rep
   assert.deepEqual(failures.filter(Boolean), []);
 });
 
+test("conversion selects exactly one published variant for plain and mirrored stdout and none for file-only output", async () => {
+  const route = "requirement-source-conversion";
+  const {definition} = publishedDirections(contract).rows.get(directionKey(route, "output"));
+  const command = contract.commands.find((item) => item.command === route);
+  assert.deepEqual(command.flagPresenceRequirements.find((item) => item.flag === "--mirror-output")?.requiredFlags, ["--output"]);
+  const outputs = observations.observations.filter((row) => row.route === route && row.direction === "output");
+  for (const target of ["flat", "grouped"]) {
+    const row = outputs.find((item) => item.argv[item.argv.indexOf("--to") + 1] === target);
+    const argv = observationArgv(row);
+    const input = observationValue(observations.observations[row.inputObservation]);
+    const expected = observationValue(row);
+    const file = `${target}.json`, mirror = `${target}-mirror.json`;
+    for (const [flags, output, stdout] of [
+      [[], null, true],
+      [["--output", file], file, false],
+      [["--output", mirror, "--mirror-output"], mirror, true],
+    ]) {
+      const invocation = [...argv, ...flags];
+      const native = await runNative(invocation, input);
+      assert.equal(native.code, 0, native.stderr);
+      assert.equal(native.stderr, "");
+      const selected = definition.fieldTree.variants.filter((variant) => variant.when.some((condition) => argvSatisfies(invocation, condition)));
+      assert.deepEqual(selected.map((variant) => variant.variantId), stdout ? row.variantIds : [], invocation.join(" "));
+      if (stdout) {
+        assert.deepEqual(native.json, expected);
+        assert.equal(newAjv().compile(selected[0].schema)(native.json), true);
+      } else {
+        assert.equal(native.stdout, "");
+      }
+      if (output) {
+        const published = readFileSync(join(directory, output), "utf8");
+        assert.deepEqual(JSON.parse(published), expected);
+        if (stdout) assert.equal(native.stdout, published);
+      }
+    }
+    const invalid = await runNative([...argv, "--mirror-output"], input);
+    assert.equal(invalid.code, 1);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, /--mirror-output requires --output/);
+  }
+});
+
 test("every published uniqueItems that refuses an observed duplicate agrees with native refusal", async () => {
   // Enumerate every duplicate the published argv variants refuse with
   // uniqueItems at the probed array; each must be a committed agreement row.

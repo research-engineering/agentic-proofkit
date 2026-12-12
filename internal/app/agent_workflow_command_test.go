@@ -344,6 +344,45 @@ func testAgentWorkflowHelpClasses(t *testing.T) {
 	})
 }
 
+func TestWorkflowColorRequiresExplicitText(t *testing.T) {
+	for _, route := range [][]string{{"change", "plan"}, {"native-evidence-guidance"}} {
+		help := runCLI(t, append(route, "--help"), "")
+		if !bytes.Contains(help, []byte("  --color requires: --format text\n")) {
+			t.Fatalf("%v help omits the color constraint", route)
+		}
+		for _, format := range []string{"", "json", "text"} {
+			for _, color := range []string{"auto", "never"} {
+				for _, repeated := range []bool{false, true} {
+					args := append(route, "--color", color)
+					if format != "" {
+						args = append(args, "--format", format)
+					}
+					if repeated {
+						args = append(args, "--color", color)
+					}
+					if route[0] == "change" {
+						args = append(args, "--input", "-")
+					}
+					if format == "text" && !repeated {
+						if output := runCLI(t, args, validChangeWorkflowInput); len(output) == 0 {
+							t.Fatalf("no text for %v", args)
+						}
+						continue
+					}
+					want := "--color requires --format text"
+					if repeated {
+						want = "--color may be specified only once"
+					}
+					code, output, diagnostic := executeAgentWorkflowCLI(t, args, panicReader{}, PresentationCapabilities{})
+					if code != 1 || output != "" || !strings.Contains(diagnostic, want) {
+						t.Fatalf("args=%v exit=%d bytes=%d stderr=%q, want %q", args, code, len(output), diagnostic, want)
+					}
+				}
+			}
+		}
+	}
+}
+
 func testAgentWorkflowTerminalCapabilityProduct(t *testing.T) {
 	workflowValue, err := admission.DecodeJSON(strings.NewReader(validChangeWorkflowInput), 1<<20)
 	if err != nil {

@@ -215,6 +215,26 @@ export function oracleControls({open, container, blockedLoad}) {
       document.body.append(wide);
     });
     await expect(reflowOracle(page)).rejects.toThrow("reflow: the document scrolls horizontally");
+    // Isolate the browser's own rounding and scroll direction from the fixture.
+    await page.setViewportSize({width: 720, height: 450});
+    for (const dir of ["ltr", "rtl"]) {
+      await page.evaluate(dir => {
+        document.documentElement.dir = dir;
+        const wide = document.createElement("div");
+        Object.assign(wide.style, {width: "721px", height: "900px"});
+        Object.assign(document.body.style, {display: "block", margin: "0", padding: "0"});
+        document.body.replaceChildren(wide);
+        window.scrollTo({left: dir === "ltr" ? 1 : -1, top: 10, behavior: "instant"});
+      }, dir);
+      const position = () => page.evaluate(() => [window.scrollX, window.scrollY]);
+      const before = await position();
+      expect(before).toEqual([dir === "ltr" ? 1 : -1, 10]);
+      await expect(reflowOracle(page)).rejects.toThrow("reflow: the document scrolls horizontally");
+      expect(await position()).toEqual(before);
+      await page.evaluate(() => {document.body.firstElementChild.style.width = "720.25px";});
+      expect(await position()).toEqual([0, 10]);
+      await reflowOracle(page);
+    }
   });
 
   test("reflow refuses an unlabelled scrolling region", async ({page, matrixServers}) => {
@@ -277,6 +297,23 @@ export function oracleControls({open, container, blockedLoad}) {
     await expect(reflowOracle(page)).rejects.toThrow("reflow: content overflows an element that is not a labelled focusable graph or table region");
     await page.locator("#proofkit-scroll-label").evaluate(element => element.textContent = "Scrollable data");
     await reflowOracle(page);
+    for (const kind of ["table", "svg"]) {
+      await region.evaluate((element, kind) => {
+        const child = kind === "svg" ? document.createElementNS("http://www.w3.org/2000/svg", "svg") : document.createElement("table");
+        Object.assign(child.style, {display: "block", minWidth: "0", width: "101px", height: "20px"});
+        element.replaceChildren(child);
+        Object.assign(element.style, {width: "100px", direction: "rtl", scrollBehavior: "smooth"});
+        element.scrollTo({left: -1, behavior: "instant"});
+      }, kind);
+      const scroll = () => region.evaluate(element => [element.scrollWidth - element.clientWidth, element.scrollLeft]);
+      expect(await scroll()).toEqual([1, -1]);
+      await reflowOracle(page);
+      expect(await scroll()).toEqual([1, -1]);
+      await region.evaluate(element => element.tabIndex = -1);
+      await expect(reflowOracle(page)).rejects.toThrow("reflow: content overflows an element that is not a labelled focusable graph or table region");
+      expect(await scroll()).toEqual([1, -1]);
+      await region.evaluate(element => element.tabIndex = 0);
+    }
   });
 
   test("lost content refuses clipped record text", async ({page, matrixServers}) => {
@@ -363,6 +400,41 @@ export function oracleControls({open, container, blockedLoad}) {
       await page.locator(`#${controlId}`).evaluate(element => element.remove());
       await contentOracle(page, records, expectedRecords);
     }
+    // Keep the text, geometry and DOM owner constant across the generated
+    // paint controls. Only the layer in front of actual glyphs should fail.
+    const selector = "#" + controlId;
+    await page.evaluate(({container, id}) => {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Generated paint control";
+      const article = document.createElement("article");
+      article.id = id;
+      article.textContent = "Required text with a generated layer";
+      Object.assign(article.style, {position: "relative", isolation: "isolate", width: "fit-content"});
+      details.append(summary, article);
+      document.querySelector(container).prepend(details);
+      const sheet = [...document.styleSheets].at(-1);
+      for (const pseudo of ["before", "after"]) {
+        sheet.insertRule(`#${id}.${pseudo}::${pseudo}{content:"";position:absolute;inset:0;right:var(--end);background:var(--paint);z-index:var(--layer);pointer-events:var(--events)}`, sheet.cssRules.length);
+      }
+    }, {container, id: controlId});
+    const layer = (pseudo, paint, zIndex, events, end) => page.locator(selector).evaluate((element, values) => {
+      element.className = values.pseudo;
+      for (const [key, value] of Object.entries(values.styles)) element.style.setProperty("--" + key, value);
+    }, {pseudo, styles: {paint, layer: zIndex, events, end}});
+    await layer("after", "black", "1", "auto", "0");
+    expect(await contentOracle(page, "details:has(" + selector + ")", 1)).toEqual({records: 1, texts: 1});
+    await page.locator(selector).evaluate(element => {element.parentElement.open = true;});
+    for (const [pseudo, events, end] of [["after", "auto", "0"], ["before", "none", "40%"]]) {
+      await layer(pseudo, "black", "1", events, end);
+      await expect(contentOracle(page, selector, 1)).rejects.toThrow(/content: record text is lost[\s\S]*generated paint covers text/);
+      await layer(pseudo, "transparent", "1", events, end);
+      await contentOracle(page, selector, 1);
+      await layer(pseudo, "white", "-1", events, end);
+      await contentOracle(page, selector, 1);
+    }
+    await page.locator(selector).evaluate(element => element.parentElement.remove());
+    await contentOracle(page, records, expectedRecords);
   });
 
   test("contrast refuses undecidable group opacity", async ({page, matrixServers}) => {

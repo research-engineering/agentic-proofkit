@@ -187,6 +187,7 @@ type deadZoneMetrics struct {
 	RequirementWithoutBindingIDs  []string `json:"requirementWithoutBindingIds"`
 	ScenarioWithoutCommandIDs     []string `json:"scenarioWithoutCommandIds"`
 	ScenarioWithoutRequirementIDs []string `json:"scenarioWithoutRequirementIds"`
+	emptyCommandLists             []string // Diagnostic subset of ScenarioWithoutCommandIDs.
 }
 
 func main() {
@@ -804,10 +805,16 @@ func buildMetricsWithExecution(requirements []requirementRecord, bindings bindin
 		commandIDs[command.ID] = struct{}{}
 	}
 	scenarioWithoutCommand := []string{}
+	var emptyCommandLists []string
 	scenarioWithoutRequirement := []string{}
 	for _, scenario := range bindings.Bindings {
 		if _, ok := requirementIDs[scenario.RequirementID]; !ok {
 			scenarioWithoutRequirement = append(scenarioWithoutRequirement, scenario.ScenarioID)
+		}
+		if len(scenario.CommandIDs) == 0 {
+			emptyCommandLists = append(emptyCommandLists, scenario.ScenarioID)
+			scenarioWithoutCommand = append(scenarioWithoutCommand, scenario.ScenarioID)
+			continue
 		}
 		for _, commandID := range scenario.CommandIDs {
 			if _, ok := commandIDs[commandID]; !ok {
@@ -819,6 +826,7 @@ func buildMetricsWithExecution(requirements []requirementRecord, bindings bindin
 	sort.Strings(bindingWithoutRequirement)
 	sort.Strings(requirementWithoutBinding)
 	sort.Strings(scenarioWithoutCommand)
+	sort.Strings(emptyCommandLists)
 	sort.Strings(scenarioWithoutRequirement)
 	contractCommands := cliContractCommandNames(contract)
 	commandRoutes := buildCommandRouteMetricsWithExecution(contract, app.CommandCoverageSummaries(), commandInventory, execution)
@@ -844,6 +852,7 @@ func buildMetricsWithExecution(requirements []requirementRecord, bindings bindin
 			RequirementWithoutBindingIDs:  requirementWithoutBinding,
 			ScenarioWithoutCommandIDs:     scenarioWithoutCommand,
 			ScenarioWithoutRequirementIDs: scenarioWithoutRequirement,
+			emptyCommandLists:             emptyCommandLists,
 		},
 		NonClaims: []string{
 			"Coverage metrics report explicit requirement, binding, witness, and CLI inventory linkage only.",
@@ -889,11 +898,12 @@ func requireNoLinkageDeadZones(metrics deadZoneMetrics) error {
 		len(metrics.ScenarioWithoutRequirementIDs) == 0 {
 		return nil
 	}
-	return fmt.Errorf("coverage metrics contain requirement/proof linkage dead zones: bindingWithoutRequirement=%v requirementWithoutBinding=%v scenarioWithoutCommand=%v scenarioWithoutRequirement=%v",
+	return fmt.Errorf("coverage metrics contain requirement/proof linkage dead zones: bindingWithoutRequirement=%v requirementWithoutBinding=%v scenarioWithoutCommand=%v scenarioWithoutRequirement=%v emptyCommandLists=%v",
 		metrics.BindingWithoutRequirementIDs,
 		metrics.RequirementWithoutBindingIDs,
 		metrics.ScenarioWithoutCommandIDs,
 		metrics.ScenarioWithoutRequirementIDs,
+		metrics.emptyCommandLists,
 	)
 }
 

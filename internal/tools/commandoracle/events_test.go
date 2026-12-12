@@ -9,6 +9,10 @@ func TestAdmitEventRejectsUnknownActionAndInvalidAuxiliaryTypes(t *testing.T) {
 		want string
 	}{
 		{name: "unknown action", line: `{"Action":"counterfeit","Package":"example.test/p"}`, want: "event.action_unknown"},
+		{name: "failed build on pass", line: `{"Action":"pass","Package":"p","FailedBuild":"p"}`, want: "event.failed_build_wrong_context"},
+		{name: "failed build on test", line: `{"Action":"fail","Package":"p","Test":"TestOne","FailedBuild":"p"}`, want: "event.failed_build_wrong_context"},
+		{name: "key on run", line: `{"Action":"run","Test":"TestOne","Key":"k"}`, want: "event.attribute_field_wrong_context"},
+		{name: "output on pass", line: `{"Action":"pass","Output":"PASS"}`, want: "event.output_field_wrong_context"},
 		{name: "elapsed string", line: `{"Action":"start","Elapsed":"0","Package":"example.test/p"}`, want: "event.field_type_invalid"},
 		{name: "output object", line: `{"Action":"output","Output":{},"Package":"example.test/p"}`, want: "event.field_type_invalid"},
 		{name: "output type object", line: `{"Action":"output","Output":"x","OutputType":{},"Package":"example.test/p"}`, want: "event.field_type_invalid"},

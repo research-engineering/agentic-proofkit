@@ -19,7 +19,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/research-engineering/agentic-proofkit/internal/tools/artifactfile"
 )
@@ -290,12 +289,13 @@ func writeWheelTo(file io.WriteCloser, entries []wheelEntry) (err error) {
 			Name:               entry.Path,
 			Method:             zip.Deflate,
 			ReaderVersion:      zipDeflateReaderVersion,
-			Modified:           time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC),
 			CRC32:              crc32.ChecksumIEEE(entry.Content),
 			CompressedSize64:   uint64(len(compressed)),
 			UncompressedSize64: uint64(len(entry.Content)),
 		}
 		header.SetMode(entry.Mode)
+		//lint:ignore SA1019 CreateRaw copies the DOS fields verbatim and never converts Modified. Midnight is the zero time field.
+		header.ModifiedDate = wheelDOSDate
 		entryWriter, err := writer.CreateRaw(header)
 		if err != nil {
 			return err

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/command/impact"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
@@ -1115,8 +1116,15 @@ func nonNegativeNumber(raw any, context string, failures *[]string) any {
 		*failures = append(*failures, context+" must be a finite number >= 0")
 		return 0
 	}
-	value, err := strconv.ParseFloat(number.String(), 64)
-	if err != nil || value < 0 {
+	// Keep the finite-range check, but read the sign from the admitted
+	// decimal. A negative nonzero value can round to -0 in float64.
+	token := number.String()
+	_, err := strconv.ParseFloat(token, 64)
+	mantissa := token
+	if exponent := strings.IndexAny(token, "eE"); exponent >= 0 {
+		mantissa = token[:exponent]
+	}
+	if err != nil || strings.HasPrefix(mantissa, "-") && strings.ContainsAny(mantissa, "123456789") {
 		*failures = append(*failures, context+" must be a finite number >= 0")
 		return 0
 	}

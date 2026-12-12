@@ -207,7 +207,9 @@ func TestSnapshotSource(t *testing.T) {
 			t.Fatal("configured Go cache and proxy did not survive")
 		}
 	}
-	t.Attr(%q, %q)
+	t.Cleanup(func() { t.Attr(%q, %q) })
+	t.Parallel()
+	t.Run("parallel child", func(t *testing.T) { t.Parallel() })
 }
 `, commandcoverage.ExecutionAttributeKey, candidate.SourceMarker)
 	replacement, overlay, goenv := filepath.Join(outside, "replacement_test.go"), filepath.Join(outside, "overlay.json"), filepath.Join(outside, "goenv")

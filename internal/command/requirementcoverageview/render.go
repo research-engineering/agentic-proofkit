@@ -193,7 +193,7 @@ func html(view map[string]any) string {
 		Cards: cards,
 		Table: &browserdoc.Table{
 			Columns: []browserdoc.Column{
-				{Key: "requirement", Label: "Requirement"},
+				{Key: "requirement", Label: "Requirement", RecordID: true},
 				{Key: "owner", Label: "Owner"},
 				{Key: "coverage", Label: "Coverage"},
 				{Key: "evidenceClass", Label: "Evidence"},

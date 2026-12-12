@@ -84,6 +84,54 @@ func TestSelectivePathAdmissionKeepsNormalizedListPolicy(t *testing.T) {
 	}
 }
 
+func TestCommandSourcePathBindsTheExactReceiptAndDecision(t *testing.T) {
+	for _, path := range []string{"docs/a.md ", " docs/a.md", "docs/risk-assessment.md", "inputs/task-requirements.json"} {
+		t.Run(path, func(t *testing.T) {
+			input := fullyBoundProjectionInput()
+			evidence := input["evidence"].(map[string]any)
+			plan := evidencePlan(evidence)
+			plan["changedPaths"] = []any{path}
+			plan["requiredCommands"] = append(plan["requiredCommands"].([]any), map[string]any{
+				"id": "docs", "command": "npm run docs", "reason": "docs", "sourcePath": path,
+			})
+			receipt := selectiveReceiptRecord()
+			receipt["id"], receipt["command"], receipt["sourcePath"], receipt["producerReceiptId"] = "docs", "npm run docs", path, "receipt.docs"
+			evidence["receipts"] = append(evidence["receipts"].([]any), receipt)
+			producer := evidence["producerAdmission"].(map[string]any)
+			row := cloneMap(t, producerReceipt(evidence))
+			row["subjectRef"], row["receiptId"] = "docs", "receipt.docs"
+			producer["receipts"] = append(producer["receipts"].([]any), row)
+			route := cloneMap(t, input["commandRoutes"].([]any)[0].(map[string]any))
+			route["commandId"], route["command"], route["sourcePath"] = "docs", "npm run docs", path
+			route["obligationId"], route["proofRouteRef"] = "proofkit.obligation.docs", "proofkit.route.docs"
+			input["commandRoutes"] = append(input["commandRoutes"].([]any), route)
+			for _, child := range []string{"receiptCurrentnessScopeAdmission", "receiptTrustClassAdmission"} {
+				admission := input[child].(map[string]any)
+				rows := admission["obligationReceipts"].([]any)
+				row := cloneMap(t, rows[0].(map[string]any))
+				row["receiptId"], row["obligationId"], row["proofRouteRef"] = "receipt.docs", route["obligationId"], route["proofRouteRef"]
+				admission["obligationReceipts"] = append(rows, row)
+			}
+			assertProjectedDecision(t, input, "passed")
+
+			other := strings.TrimSpace(path)
+			if other == path {
+				other += " "
+			}
+			receipt["sourcePath"], route["sourcePath"] = other, other
+			result, err := Build(evidence)
+			if err != nil || result.ExitCode != 1 || len(result.MissingReceipts) != 1 || len(result.UnexpectedReceipts) != 1 ||
+				result.MissingReceipts[0].SourcePath == nil || result.UnexpectedReceipts[0].SourcePath == nil ||
+				*result.MissingReceipts[0].SourcePath != path || *result.UnexpectedReceipts[0].SourcePath != other {
+				t.Fatalf("paths %q and %q must remain distinct: %#v %v", path, other, result, err)
+			}
+			if _, err := ProjectObligationDecision(input); err == nil || !strings.Contains(err.Error(), "unexpected receipt") {
+				t.Fatalf("projection accepted a receipt and route for a different file: %v", err)
+			}
+		})
+	}
+}
+
 func TestSelectivePathAdmissionRetainsProtectedRefusalsAndProse(t *testing.T) {
 	fixtures := admit.ReportVisibleRedactionFixtures()
 	if len(fixtures) == 0 {

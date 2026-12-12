@@ -161,7 +161,7 @@ func bindingsContainRoute(bindings []requirementbinding.Binding, requirementRefs
 		if len(commandRefs) > 0 && !bindingContainsCommand(binding, commandRefs) {
 			continue
 		}
-		if len(witnessRefs) > 0 && sourcePath != "" && binding.WitnessPath != sourcePath {
+		if sourcePath != "" && binding.WitnessPath != sourcePath {
 			continue
 		}
 		return true

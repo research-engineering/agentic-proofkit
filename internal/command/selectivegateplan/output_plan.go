@@ -168,7 +168,7 @@ func outputCommandRecord(raw any, context string) (map[string]any, error) {
 		item["commandOwnership"] = ownership
 	}
 	if rawSource, ok := record["sourcePath"]; ok {
-		source, err := safePath(rawSource, context+" sourcePath")
+		source, err := admit.RepoRelativePath(rawSource, context+" sourcePath")
 		if err != nil {
 			return nil, err
 		}
@@ -228,7 +228,7 @@ func outputGeneratedArtifactRecords(raw any) ([]any, error) {
 		if err := admit.KnownKeys(record, []string{"generator", "path", "reason", "sourceOfTruth"}, "selective gate plan output generated artifact"); err != nil {
 			return nil, err
 		}
-		path, err := safePath(record["path"], "selective gate plan output generated artifact path")
+		path, err := admit.RepoRelativePath(record["path"], "selective gate plan output generated artifact path")
 		if err != nil {
 			return nil, err
 		}
@@ -302,7 +302,7 @@ func outputUnknownEdgeRecords(raw any) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		path, err := safePath(record["path"], "selective gate plan output unknownEdge path")
+		path, err := admit.RepoRelativePath(record["path"], "selective gate plan output unknownEdge path")
 		if err != nil {
 			return nil, err
 		}
@@ -336,7 +336,7 @@ func outputTouchedWitnessRecords(raw any) ([]any, error) {
 		if err := admit.KnownKeys(record, []string{"commands", "path", "requirementIds"}, "selective gate plan output touchedRequirementWitness"); err != nil {
 			return nil, err
 		}
-		path, err := safePath(record["path"], "selective gate plan output touchedRequirementWitness path")
+		path, err := admit.RepoRelativePath(record["path"], "selective gate plan output touchedRequirementWitness path")
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +370,7 @@ func outputArtifactIntegrityRecords(raw any) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		path, err := safePath(record["path"], "selective gate plan output artifactIntegrity path")
+		path, err := admit.RepoRelativePath(record["path"], "selective gate plan output artifactIntegrity path")
 		if err != nil {
 			return nil, err
 		}

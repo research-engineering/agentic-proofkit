@@ -48,6 +48,29 @@ test("static filters preserve every node role, source kind and overlay in cards 
     await kind.selectOption("");
     await expect(page.locator("#proofkit-visible-count")).toHaveText("3");
   }
+  const toggle = page.getByLabel("Show IDs", {exact: true});
+  const rows = page.locator("[data-proofkit-table-row]:visible");
+  const nodeHeader = page.getByRole("columnheader", {name: "Node", exact: true});
+  await expect(nodeHeader).toBeVisible();
+  await toggle.uncheck();
+  await expect(nodeHeader).toHaveCount(0);
+  await expect(rows.locator("td:first-child:visible")).toHaveCount(0);
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByRole("columnheader")).toHaveText(["Label", "Kind", "Depth", "Source refs", "Overlays"]);
+  await expect(rows.getByRole("cell")).toHaveCount(15);
+  await page.getByRole("searchbox").fill("spec.module.second");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByRole("cell").first()).toHaveText("Second module");
+  await page.getByLabel("View", {exact: true}).selectOption("cards");
+  await expect(page.locator("[data-proofkit-card]:visible .proofkit-id")).toBeHidden();
+  await expect(page.locator("[data-proofkit-card]:visible .proofkit-title")).toHaveText("Second module");
+  await toggle.check();
+  await expect(page.locator("[data-proofkit-card]:visible .proofkit-id:visible")).toHaveText("spec.module.second");
+  await page.getByLabel("View", {exact: true}).selectOption("table");
+  await expect(nodeHeader).toBeVisible();
+  await expect(rows.getByRole("cell").first()).toHaveText("spec.module.second");
+  await page.getByRole("searchbox").clear();
+  await expect(rows.locator("td:first-child:visible")).toHaveText(all);
 });
 
 test("static hierarchy reveals the named sibling and preserves kind-group navigation", async ({staticFilterTreeURL, page}) => {

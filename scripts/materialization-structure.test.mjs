@@ -78,7 +78,14 @@ function closedObjectsAndDigests(command, direction, record) {
       const dotted = path.join('.'), nested = path[0] === 'sourcePlan' ? path.slice(1).join('.') : dotted;
       const rawArtifactPath = direction === 'input' && path.length === 2 && path[1] === 'path'
         && ['requirementProofBinding', 'testEvidenceInventory'].includes(path[0]);
-      if (typeof value === 'string' && path[0] !== 'manifest' && !rawArtifactPath) {
+      if (/^transaction\.(?:operations\.\d+\.path|createdDirectories\.\d+)$/.test(dotted)) {
+        for (const admitted of [' ' + value, value + ' ', '\u0085' + value, value + '\u3000', 'x'.repeat(1024)]) {
+          validates(command, direction, replaced(record, path, admitted), true, path + '/literal-path');
+        }
+        for (const invalid of ['', '\t' + value, value + '\n', '/a', 'a/', 'a//b', 'a\\b', 'x'.repeat(1025)]) {
+          validates(command, direction, replaced(record, path, invalid), false, path + '/invalid-path');
+        }
+      } else if (typeof value === 'string' && path[0] !== 'manifest' && !rawArtifactPath) {
         for (const invalid of ['', ' ' + value, value + ' ', '\u0085' + value, value + '\u3000']) {
           validates(command, direction, replaced(record, path, invalid), false, path + '/strict-text');
         }
@@ -212,8 +219,11 @@ function chain(executable, repo, request) {
       }
     }
   }
-  for (const path of ['canonical/path', '', ' canonical/path', 'canonical/path ', '\u0085canonical/path']) {
-    validates('adopt-materialize-plan', 'output', replaced(plan, ['transaction', 'createdDirectories'], [path]), path === 'canonical/path', 'createdDirectories/strict-text');
+  for (const path of ['canonical/path', ' canonical/path', 'canonical/path ', '\u0085canonical/path']) {
+    validates('adopt-materialize-plan', 'output', replaced(plan, ['transaction', 'createdDirectories'], [path]), true, 'createdDirectories/literal');
+  }
+  for (const path of ['', '/canonical/path', 'canonical//path', 'canonical/path\n']) {
+    validates('adopt-materialize-plan', 'output', replaced(plan, ['transaction', 'createdDirectories'], [path]), false, 'createdDirectories/invalid');
   }
   const paths = filesystem(repo).filter(row => !row.path.startsWith('.agentic-proofkit/')).map(row => row.path);
   assert.deepEqual(paths, ['README.md', 'docs/specs/pilot/requirements.v2.json', 'proofkit/project.v1.json', 'proofkit/requirement-bindings.json', 'proofkit/test-evidence-inventory.json']);
@@ -338,21 +348,50 @@ test('catalog omissions and public transaction snapshots preserve inclusive reso
   }
 });
 
-test('raw artifact paths normalize without changing CLI plans or blocked apply outcomes', () => {
+test('raw artifact paths bind literal targets and require approval of the changed plan', () => {
   const repo = repository(), request = structuredClone(requestSeed);
   const plan = report('adopt-materialize-plan', native('adopt-materialize-plan', repo, request));
   const flags = ['--expect-transaction', plan.transaction.transactionId, '--expect-desired-state', 'sha256:' + '0'.repeat(64)];
   const blocked = native('adopt-materialize-apply', repo, request, flags);
-  report('adopt-materialize-apply', blocked, 1);
+  assert.equal(report('adopt-materialize-apply', blocked, 1).failureClass, 'desired_state_identity_mismatch');
+  const prior = ['--expect-transaction', plan.transaction.transactionId, '--expect-desired-state', plan.transaction.desiredStateId];
+  const transactionIds = new Set([plan.transaction.transactionId]), desiredIds = new Set([plan.transaction.desiredStateId]);
   const before = filesystem(repo);
   for (const field of ['requirementProofBinding', 'testEvidenceInventory']) {
+    const binding = field === 'requirementProofBinding';
+    const kind = binding ? 'requirement_proof_binding' : 'test_evidence_inventory';
     for (const padding of [' ', '\t', '\u0085', '\u00a0', '\u2003', '\u2028', '\u3000']) {
       for (const raw of [padding + request[field].path, request[field].path + padding, padding + request[field].path + padding]) {
         const candidate = replaced(request, [field, 'path'], raw);
-        validates('adopt-materialize-plan', 'input', candidate, true, field + '/native-normalization');
-        validates('adopt-materialize-apply', 'input', candidate, true, field + '/native-normalization');
+        // A nonblank wrapper alone cannot establish reference closure or native path syntax.
+        for (const command of ['adopt-materialize-plan', 'adopt-materialize-apply']) {
+          validates(command, 'input', candidate, true, field + '/nonblank');
+          if (binding || padding === '\t') {
+            const rejected = native(command, repo, candidate, command === 'adopt-materialize-apply' ? prior : []);
+            assert.equal(rejected.status, 1);
+            assert.equal(rejected.stdout, '');
+            assert.match(rejected.stderr, padding === '\t' ? /repository-relative POSIX path/ : /proofBindingRefs must resolve/);
+          }
+        }
+        if (padding === '\t') continue;
+        if (binding) {
+          candidate.requirementSources[0].groups[0].members[0].fields.proofBindingRefs = [raw];
+          validates('adopt-materialize-plan', 'input', candidate, true, field + '/aligned');
+          validates('adopt-materialize-apply', 'input', candidate, true, field + '/aligned');
+        }
         const currentPlan = report('adopt-materialize-plan', native('adopt-materialize-plan', repo, candidate));
-        assert.deepEqual(currentPlan, plan, 'raw padding changed canonical plan');
+        const {transaction, manifest} = currentPlan;
+        assert.deepEqual(manifest.routes.filter(route => route.artifactKind === kind).map(route => route.path), [raw]);
+        const expectedPaths = plan.transaction.operations.map(op => op.path === request[field].path ? raw : op.path);
+        assert.deepEqual(transaction.operations.map(op => op.path).sort(), expectedPaths.sort());
+        assert.equal(transactionIds.has(transaction.transactionId), false);
+        assert.equal(desiredIds.has(transaction.desiredStateId), false);
+        transactionIds.add(transaction.transactionId);
+        desiredIds.add(transaction.desiredStateId);
+        const stale = report('adopt-materialize-apply', native('adopt-materialize-apply', repo, candidate, prior), 1);
+        assert.equal(stale.state, 'blocked');
+        assert.equal(stale.failureClass, 'desired_state_identity_mismatch');
+        assert.equal(stale.transactionResult, null);
         const currentBlocked = native('adopt-materialize-apply', repo, candidate, flags);
         report('adopt-materialize-apply', currentBlocked, 1);
         assert.deepEqual([currentBlocked.status, currentBlocked.stdout, currentBlocked.stderr], [blocked.status, blocked.stdout, blocked.stderr]);
@@ -364,5 +403,5 @@ test('raw artifact paths normalize without changing CLI plans or blocked apply o
       }
     }
   }
-  assert.deepEqual(filesystem(repo), before, 'normalization or blocked apply gained write authority');
+  assert.deepEqual(filesystem(repo), before, 'a changed plan or blocked apply gained write authority');
 });

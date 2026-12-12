@@ -43,6 +43,30 @@ func TestBuildRejectsUnknownReceiptStatus(t *testing.T) {
 	}
 }
 
+func TestProofReceiptPreservesDistinctPathReferences(t *testing.T) {
+	input := validProofReceiptInput()
+	row := input["receipts"].([]any)[0].(map[string]any)
+	row["provenanceRef"] = " artifacts/task-requirements.json "
+	row["evidenceRefs"] = []any{"artifacts/run.json", "artifacts/run.json "}
+	row["artifactRefs"] = []any{
+		map[string]any{"kind": "report", "path": "artifacts/run.json", "sha256": testDigest("first")},
+		map[string]any{"kind": "report", "path": "artifacts/run.json ", "sha256": testDigest("second")},
+	}
+	admitted, err := admitInput(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := admitted.Receipts[0]
+	if got.ProvenanceRef == nil || *got.ProvenanceRef != row["provenanceRef"] ||
+		got.EvidenceRefs[1] != "artifacts/run.json " || got.ArtifactRefs[1].Path != "artifacts/run.json " {
+		t.Fatalf("receipt reference changed: %#v", got)
+	}
+	row["provenanceRef"] = "artifacts/run.json\n"
+	if _, _, err := Build(input); err == nil {
+		t.Fatal("invalid trailing path control accepted")
+	}
+}
+
 // A version 1 receipt never recorded which plan node it ran under, so it
 // cannot be admitted as node-bound evidence, and a v2 receipt needs the digest.
 func TestBuildRequiresPlanNodeDigestFromVersionTwo(t *testing.T) {

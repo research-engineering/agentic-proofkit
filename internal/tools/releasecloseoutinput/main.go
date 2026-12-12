@@ -30,6 +30,7 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/digest"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/processgroup"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/releasechannel"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/releaseplatform"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/releasepublisher"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/rootpath"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/trustedpublisher"
@@ -110,17 +111,24 @@ type packRecord struct {
 }
 
 type pythonPackageSet struct {
+	ArtifactKind   string        `json:"artifactKind"`
+	SchemaVersion  int           `json:"schemaVersion"`
 	PackageName    string        `json:"packageName"`
 	PackageVersion string        `json:"packageVersion"`
 	Packages       []pythonWheel `json:"packages"`
 }
 
 type pythonWheel struct {
-	BinarySha256 string `json:"binarySha256"`
-	Filename     string `json:"filename"`
-	Name         string `json:"name"`
-	Sha256       string `json:"sha256"`
-	Version      string `json:"version"`
+	AbiTag         string `json:"abiTag"`
+	BinarySha256   string `json:"binarySha256"`
+	Filename       string `json:"filename"`
+	Name           string `json:"name"`
+	PlatformSuffix string `json:"platformSuffix"`
+	PlatformTag    string `json:"platformTag"`
+	PythonTag      string `json:"pythonTag"`
+	Sha256         string `json:"sha256"`
+	Version        string `json:"version"`
+	WheelTag       string `json:"wheelTag"`
 }
 
 type releaseManifest struct {
@@ -131,11 +139,17 @@ type releaseManifest struct {
 }
 
 type releaseChannel struct {
-	AuthorityChannel string                     `json:"authorityChannel"`
-	NonClaims        []string                   `json:"nonClaims"`
-	PublicationMode  string                     `json:"publicationMode"`
-	Status           string                     `json:"status"`
-	TrustedPublisher *trustedpublisher.Identity `json:"trustedPublisher"`
+	AuthorityChannel   releasechannel.ID `json:"authorityChannel"`
+	AuthorityValidator string            `json:"authorityValidator"`
+	Kind               string            `json:"kind"`
+	NonClaims          []string          `json:"nonClaims"`
+	Role               string            `json:"role"`
+	Status             string            `json:"status"`
+	// Optional metadata distinguishes omission from an explicit null.
+	PublicationMode      json.RawMessage `json:"publicationMode"`
+	PublisherEnvironment json.RawMessage `json:"publisherEnvironment"`
+	Registry             json.RawMessage `json:"registry"`
+	TrustedPublisher     json.RawMessage `json:"trustedPublisher"`
 }
 
 type coverageMetricsEvidence struct {
@@ -144,11 +158,11 @@ type coverageMetricsEvidence struct {
 	CommandRoutes coverageCommandRouteMetrics `json:"commandRoutes"`
 	DeadZones     coverageDeadZoneMetrics     `json:"deadZones"`
 	NonClaims     []string                    `json:"nonClaims"`
-	ProofBindings map[string]any              `json:"proofBindings"`
+	ProofBindings map[string]json.RawMessage  `json:"proofBindings"`
 	Provenance    coverageMetricsProvenance   `json:"provenance"`
-	Requirements  map[string]any              `json:"requirements"`
+	Requirements  map[string]json.RawMessage  `json:"requirements"`
 	SchemaVersion int                         `json:"schemaVersion"`
-	WitnessPlan   map[string]any              `json:"witnessPlan"`
+	WitnessPlan   map[string]json.RawMessage  `json:"witnessPlan"`
 }
 
 type coverageCLIContractMetrics struct {
@@ -234,32 +248,32 @@ type proofReceiptSetEvidence struct {
 }
 
 type proofReceiptEvidence struct {
-	ArtifactRefs           []any    `json:"artifactRefs"`
-	CommandDigest          string   `json:"commandDigest"`
-	DependencyDigest       string   `json:"dependencyDigest"`
-	EnvironmentClass       string   `json:"environmentClass"`
-	EnvironmentDigest      string   `json:"environmentDigest"`
-	EvidenceRefs           []string `json:"evidenceRefs"`
-	ExitCode               int      `json:"exitCode"`
-	FinishedAt             string   `json:"finishedAt"`
-	LockfileDigest         *string  `json:"lockfileDigest"`
-	NonClaims              []string `json:"nonClaims"`
-	ProducerAdmissionClass string   `json:"producerAdmissionClass"`
-	ProducerID             string   `json:"producerId"`
-	PreconditionDigest     string   `json:"preconditionDigest"`
-	ProofBindingDigest     string   `json:"proofBindingDigest"`
-	ProofPlanID            string   `json:"proofPlanId"`
-	ProvenanceRef          string   `json:"provenanceRef"`
-	ReceiptID              string   `json:"receiptId"`
-	ReceiptKind            string   `json:"receiptKind"`
-	RunnerClass            string   `json:"runnerClass"`
-	RunnerIdentity         string   `json:"runnerIdentity"`
-	SourceRevision         string   `json:"sourceRevision"`
-	StartedAt              string   `json:"startedAt"`
-	Status                 string   `json:"status"`
-	ToolchainDigest        string   `json:"toolchainDigest"`
-	WitnessSelectorDigest  string   `json:"witnessSelectorDigest"`
-	WitnessSelectors       []string `json:"witnessSelectors"`
+	ArtifactRefs           []packageartifactrecord.ReceiptArtifact `json:"artifactRefs"`
+	CommandDigest          string                                  `json:"commandDigest"`
+	DependencyDigest       string                                  `json:"dependencyDigest"`
+	EnvironmentClass       string                                  `json:"environmentClass"`
+	EnvironmentDigest      string                                  `json:"environmentDigest"`
+	EvidenceRefs           []string                                `json:"evidenceRefs"`
+	ExitCode               int                                     `json:"exitCode"`
+	FinishedAt             string                                  `json:"finishedAt"`
+	LockfileDigest         *string                                 `json:"lockfileDigest"`
+	NonClaims              []string                                `json:"nonClaims"`
+	ProducerAdmissionClass string                                  `json:"producerAdmissionClass"`
+	ProducerID             string                                  `json:"producerId"`
+	PreconditionDigest     string                                  `json:"preconditionDigest"`
+	ProofBindingDigest     string                                  `json:"proofBindingDigest"`
+	ProofPlanID            string                                  `json:"proofPlanId"`
+	ProvenanceRef          string                                  `json:"provenanceRef"`
+	ReceiptID              string                                  `json:"receiptId"`
+	ReceiptKind            string                                  `json:"receiptKind"`
+	RunnerClass            string                                  `json:"runnerClass"`
+	RunnerIdentity         string                                  `json:"runnerIdentity"`
+	SourceRevision         string                                  `json:"sourceRevision"`
+	StartedAt              string                                  `json:"startedAt"`
+	Status                 string                                  `json:"status"`
+	ToolchainDigest        string                                  `json:"toolchainDigest"`
+	WitnessSelectorDigest  string                                  `json:"witnessSelectorDigest"`
+	WitnessSelectors       []string                                `json:"witnessSelectors"`
 }
 
 type selfEvidenceDocument[T any] struct {
@@ -275,6 +289,7 @@ type SelfEvidenceSnapshot struct {
 	coverageMetrics       selfEvidenceDocument[coverageMetricsEvidence]
 	commandOracle         commandoracle.Evidence
 	execution             packageartifactrecord.Record
+	receiptArtifacts      []packageartifactrecord.ReceiptArtifact
 	proofReceiptReport    selfEvidenceDocument[selfEvidenceReport]
 	proofReceipts         selfEvidenceDocument[proofReceiptSetEvidence]
 	producerReport        selfEvidenceDocument[selfEvidenceReport]
@@ -439,7 +454,7 @@ func buildInput(root string) (completionInput, error) {
 		return completionInput{}, err
 	}
 	npmCriterion, npmSubjects := packageArtifactCriterion(root, manifest)
-	wheelCriterion, wheels := pythonArtifactCriterion(root, manifest)
+	wheelCriterion, wheels := pythonArtifactCriterion(root, manifest, npmSubjects)
 	release := readReleaseManifest(root)
 	criteria := []criterion{
 		npmCriterion,
@@ -482,24 +497,23 @@ func packageArtifactCriterion(root string, manifest packageJSON) (criterion, map
 	), subjects
 }
 
-func pythonArtifactCriterion(root string, manifest packageJSON) (criterion, []pythonWheel) {
+func pythonArtifactCriterion(root string, manifest packageJSON, npmSubjects map[string]string) (criterion, []pythonWheel) {
 	path := "artifacts/pypi/python-packages.json"
-	packages, ok := readPythonPackageSet(root, path, manifest)
-	evidence := []string{path}
-	for _, item := range packages {
-		evidence = append(evidence, filepath.ToSlash(filepath.Join("artifacts", "pypi", item.Filename)))
+	packages, ok := readPythonPackageSet(root, path, manifest, npmSubjects)
+	evidence := []string{path, "artifacts/package/npm-pack.json"}
+	if filename, valid := npmTarballName(manifest.Name, manifest.Version); valid {
+		evidence = append(evidence, "artifacts/package/"+filename)
 	}
-	sort.Strings(evidence)
-	if !ok {
-		packages = nil
+	for _, item := range packages {
+		evidence = append(evidence, "artifacts/pypi/"+item.Filename)
 	}
 	return blockingCriterion(
 		"proofkit.release_closeout.python_wrappers",
-		"Python wheel candidate artifacts and package metadata must exist for the current package version.",
+		"Exactly one Python wheel per release platform must match the package version, platform tags and embedded npm binary.",
 		ok,
 		evidence,
 		[]string{"npm:python:package", "npm:python:verify"},
-		[]string{"Python package metadata is missing or invalid.", "One or more declared Python wheel artifacts are missing or empty."},
+		[]string{"Python wheel metadata or platform coverage is invalid.", "Wheel bytes or their binary digests do not match the wheel records and corresponding npm binaries."},
 		[]string{"This criterion does not claim PyPI publication, Python SDK stability, or consumer adoption."},
 	), packages
 }
@@ -540,20 +554,14 @@ func releaseManifestCriterion(root string, manifest packageJSON, release release
 
 func releaseChannelClassificationCriterion(release releaseManifestEvidence, packageManifest packageJSON) criterion {
 	path := "artifacts/release/release-manifest.json"
-	manifest := release.record
-	ok := release.sha256 != "" &&
-		hasNPMRegistryChannelScope(manifest) &&
-		hasCandidateChannel(manifest, releasechannel.GitHubReleaseArchive) &&
-		hasCandidateChannel(manifest, releasechannel.PythonWheelCandidate) &&
-		hasPlannedPyPIWithNonClaim(manifest) &&
-		publishedWorkflowIdentitiesValid(manifest, packageManifest)
+	ok := release.sha256 != "" && releaseChannelsValid(release.record.Channels, packageManifest)
 	return blockingCriterion(
 		"proofkit.release_closeout.channel_scope",
-		"Release manifest must classify GitHub archive and Python wheel candidate channels only as candidate, npm as candidate or published, and PyPI as planned or published. Workflow-published registry channels must retain Trusted Publisher identity.",
+		"The manifest must list each of the four release channels exactly once. GitHub archive and Python wheels must be candidate, npm candidate or published, and PyPI planned or published. Workflow-published registry channels must retain Trusted Publisher identity.",
 		ok,
 		[]string{path},
 		[]string{"internal/tools/releasemanifest"},
-		[]string{"Release manifest omits a required channel, uses a status outside its channel scope, lacks a required non-claim for npm candidate or planned PyPI evidence, or claims workflow publication without an admitted Trusted Publisher identity tuple."},
+		[]string{"Release manifest has missing, repeated or unknown channels, a status outside its channel scope, a missing non-claim for npm candidate or planned PyPI evidence, or incompatible publication metadata."},
 		[]string{"This criterion does not claim post-publish registry identity, provider attestation, or archive publication."},
 	)
 }
@@ -640,7 +648,8 @@ func readSelfEvidenceSnapshot(root string) (SelfEvidenceSnapshot, error) {
 	if err != nil {
 		return SelfEvidenceSnapshot{}, err
 	}
-	if err := packageartifactrecord.ValidateCurrentContext(ctx, root, execution); err != nil {
+	receiptArtifacts, err := packageartifactrecord.CurrentReceiptArtifacts(ctx, root, execution)
+	if err != nil {
 		return SelfEvidenceSnapshot{}, err
 	}
 	return SelfEvidenceSnapshot{
@@ -650,6 +659,7 @@ func readSelfEvidenceSnapshot(root string) (SelfEvidenceSnapshot, error) {
 		coverageMetrics:       coverageMetrics,
 		commandOracle:         commandOracle,
 		execution:             execution,
+		receiptArtifacts:      receiptArtifacts,
 		proofReceiptReport:    proofReceiptReport,
 		proofReceipts:         proofReceipts,
 		producerReport:        producerReport,
@@ -660,11 +670,13 @@ func readSelfEvidenceSnapshot(root string) (SelfEvidenceSnapshot, error) {
 }
 
 func readSelfEvidenceDocument[T any](root string, path string) (selfEvidenceDocument[T], error) {
-	raw, err := readAdmittedJSON(root, path)
+	// The typed and full owner projections must refer to the same captured
+	// bytes. DecodeTypedJSON also rejects aliases of known field names.
+	value, content, err := readReleaseJSON[T](root, path)
 	if err != nil {
 		return selfEvidenceDocument[T]{}, err
 	}
-	value, err := projectAdmittedJSON[T](raw)
+	raw, err := admission.DecodeJSON(bytes.NewReader(content), maxRetainedRecordBytes)
 	if err != nil {
 		return selfEvidenceDocument[T]{}, err
 	}
@@ -682,7 +694,8 @@ func (snapshot SelfEvidenceSnapshot) valid() bool {
 		specProofBundleReportMatchesDocument(snapshot.specProofBundleReport, snapshot.specProofBundle) &&
 		specProofBundleDocumentMatches(snapshot.specProofBundle) &&
 		snapshot.identityConsistent(snapshot.execution) &&
-		snapshot.receiptDigestsConsistent(snapshot.execution)
+		snapshot.receiptDigestsConsistent(snapshot.execution) &&
+		snapshot.coverageMatchesOwners()
 }
 
 func coverageMetricsMatchCommandOracle(metrics coverageMetricsEvidence, evidence commandoracle.Evidence, cliContractCommands []string) bool {
@@ -773,6 +786,15 @@ func (snapshot SelfEvidenceSnapshot) identityConsistent(execution packageartifac
 	producerIdentity, ok := producerReceiptIdentity(producerPolicy.Receipts[0])
 	if !ok || producerIdentity != proofIdentity {
 		return false
+	}
+	if !slices.Equal(receiptSet.Receipts[0].ArtifactRefs, snapshot.receiptArtifacts) ||
+		len(producerPolicy.Receipts[0].ArtifactRefs) != len(snapshot.receiptArtifacts) {
+		return false
+	}
+	for index, ref := range snapshot.receiptArtifacts {
+		if producerPolicy.Receipts[0].ArtifactRefs[index] != ref.Path {
+			return false
+		}
 	}
 	bundle := snapshot.specProofBundle.value
 	if len(bundle.ReceiptAdmission.Receipts) != 1 ||
@@ -868,7 +890,7 @@ func (snapshot SelfEvidenceSnapshot) receiptDigestsConsistent(execution packagea
 		return false
 	}
 	receipt := snapshot.proofReceipts.value.Receipts[0]
-	proofBindingDigest, err := fileDigestRef(snapshot.root, "proofkit/requirement-bindings.json")
+	proofBindingDigest, err := snapshot.bundleSourceDigest("proofkit/requirement-bindings.json", "requirementBindings")
 	if err != nil {
 		return false
 	}
@@ -884,7 +906,7 @@ func (snapshot SelfEvidenceSnapshot) receiptDigestsConsistent(execution packagea
 	if err != nil {
 		return false
 	}
-	witnessPlanDigest, err := fileDigestRef(snapshot.root, "proofkit/witness-plan.json")
+	witnessPlanDigest, err := snapshot.bundleSourceDigest("proofkit/witness-plan.json", "witnessPlan")
 	if err != nil {
 		return false
 	}
@@ -927,11 +949,39 @@ func (snapshot SelfEvidenceSnapshot) receiptDigestsConsistent(execution packagea
 		receipt.PreconditionDigest == preconditionDigest &&
 		receipt.ProofBindingDigest == proofBindingDigest &&
 		receipt.WitnessSelectorDigest == witnessSelectorDigest &&
-		provenanceMatchesExecution(snapshot.ciProvenance.value, execution)
+		provenanceMatchesExecution(snapshot.ciProvenance.value, execution, receipt)
 }
 
-func provenanceMatchesExecution(record map[string]any, execution packageartifactrecord.Record) bool {
-	if record["sourceRevision"] != execution.SourceRevision {
+func provenanceMatchesExecution(record map[string]any, execution packageartifactrecord.Record, receipt proofReceiptEvidence) bool {
+	if record["sourceRevision"] != execution.SourceRevision ||
+		record["producerId"] != receipt.ProducerID || record["producerAdmissionClass"] != receipt.ProducerAdmissionClass ||
+		receipt.RunnerIdentity != receipt.ProducerID {
+		return false
+	}
+	inputs, ok := record["ciTrustInputs"].(map[string]any)
+	if !ok || (inputs["GITHUB_ACTIONS"] == "true") != (receipt.ProducerID == "github.actions.package") {
+		return false
+	}
+	for _, field := range []string{"GITHUB_ACTIONS", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SERVER_URL", "GITHUB_REPOSITORY"} {
+		value, present := inputs[field]
+		if !present {
+			return false
+		}
+		if text, ok := value.(string); value != nil && (!ok || text == "") {
+			return false
+		}
+	}
+	runID, hasID := record["runId"]
+	attempt, hasAttempt := record["runAttempt"]
+	url, hasURL := record["runUrl"]
+	if !hasID || !hasAttempt || !hasURL || runID != inputs["GITHUB_RUN_ID"] || attempt != inputs["GITHUB_RUN_ATTEMPT"] {
+		return false
+	}
+	var expectedURL any
+	if inputs["GITHUB_ACTIONS"] == "true" && inputs["GITHUB_SERVER_URL"] != nil && inputs["GITHUB_REPOSITORY"] != nil && runID != nil {
+		expectedURL = fmt.Sprintf("%s/%s/actions/runs/%s", inputs["GITHUB_SERVER_URL"], inputs["GITHUB_REPOSITORY"], runID)
+	}
+	if url != expectedURL {
 		return false
 	}
 	generatedAt, ok := record["generatedAt"].(string)
@@ -1402,18 +1452,6 @@ func readAdmittedJSON(root string, path string) (any, error) {
 	return admission.DecodeJSON(bytes.NewReader(content), maxRetainedRecordBytes)
 }
 
-func projectAdmittedJSON[T any](raw any) (T, error) {
-	var output T
-	encoded, err := json.Marshal(raw)
-	if err != nil {
-		return output, err
-	}
-	if err := json.Unmarshal(encoded, &output); err != nil {
-		return output, err
-	}
-	return output, nil
-}
-
 func specBundleReceiptAdmissionMatches(record specBundleReceiptAdmission) bool {
 	return record.ExitCode == 0 &&
 		len(record.Failures) == 0 &&
@@ -1593,17 +1631,32 @@ func npmTarballName(name string, version string) (string, bool) {
 	return filename, true
 }
 
-func readPythonPackageSet(root string, path string, manifest packageJSON) ([]pythonWheel, bool) {
+func readPythonPackageSet(root string, path string, manifest packageJSON, npmSubjects map[string]string) ([]pythonWheel, bool) {
 	packages, _, err := readReleaseJSON[pythonPackageSet](root, path)
-	if err != nil || packages.PackageName != pythonPackageName || packages.PackageVersion != manifest.Version || len(packages.Packages) == 0 {
+	remaining := make(map[string]releaseplatform.Target)
+	for _, target := range releaseplatform.Targets() {
+		remaining[target.PlatformSuffix] = target
+	}
+	if err != nil || packages.ArtifactKind != "proofkit.python-package-set.v1" || packages.SchemaVersion != 1 ||
+		packages.PackageName != pythonPackageName || packages.PackageVersion != manifest.Version || len(packages.Packages) != len(remaining) {
 		return nil, false
 	}
+	// The package tool's single-platform smoke is separate from release
+	// closeout. Each record must consume a distinct target from the full set.
+	prefix := strings.ReplaceAll(pythonPackageName, "-", "_") + "-" + manifest.Version + "-"
 	for _, item := range packages.Packages {
-		if item.Name != pythonPackageName || item.Version != manifest.Version || item.Filename == "" || !isSHA256(item.Sha256) || !isSHA256(item.BinarySha256) {
-			return packages.Packages, false
+		target, ok := remaining[item.PlatformSuffix]
+		if !ok {
+			return nil, false
 		}
-		if !pythonWheelBytesMatch(root, item) {
-			return packages.Packages, false
+		delete(remaining, item.PlatformSuffix)
+		if item.Name != pythonPackageName || item.Version != manifest.Version ||
+			item.PlatformTag != target.PlatformTag || item.WheelTag != target.WheelTag ||
+			item.PythonTag+"-"+item.AbiTag+"-"+item.PlatformTag != target.WheelTag ||
+			item.Filename != prefix+target.WheelTag+".whl" ||
+			!isSHA256(item.Sha256) || !isSHA256(item.BinarySha256) ||
+			item.BinarySha256 != npmSubjects[target.BinaryPath] || !pythonWheelBytesMatch(root, item) {
+			return nil, false
 		}
 	}
 	return packages.Packages, true
@@ -1742,113 +1795,83 @@ func checksumFileMatches(root string, checksumPath string, expected []string) bo
 	return err == nil && bytes.Equal(content, wanted)
 }
 
-func hasCandidateChannel(manifest releaseManifest, authority releasechannel.ID) bool {
-	found := false
-	for _, channel := range manifest.Channels {
-		if channel.AuthorityChannel != string(authority) {
-			continue
-		}
-		if channel.Status != "candidate" {
-			return false
-		}
-		found = true
-	}
-	return found
-}
-
-func hasNPMRegistryChannelScope(manifest releaseManifest) bool {
-	for _, channel := range manifest.Channels {
-		if channel.AuthorityChannel != string(releasechannel.RegistryRelease) {
-			continue
-		}
-		switch channel.Status {
-		case "candidate":
-			return hasNPMCandidateNonClaim(channel.NonClaims)
-		case "published":
-			return true
-		default:
-			return false
-		}
-	}
-	return false
-}
-
-func hasNPMCandidateNonClaim(nonClaims []string) bool {
-	for _, nonClaim := range nonClaims {
-		if nonClaim == npmCandidateNonClaim {
-			return true
-		}
-	}
-	return false
-}
-
-func hasPlannedPyPIWithNonClaim(manifest releaseManifest) bool {
-	for _, channel := range manifest.Channels {
-		if channel.AuthorityChannel != string(releasechannel.PyPIRegistryRelease) {
-			continue
-		}
-		if channel.Status == "published" {
-			return true
-		}
-		return channel.Status == "planned" && containsExact(channel.NonClaims, pypiPlannedNonClaim)
-	}
-	return false
-}
-
-func containsExact(values []string, expected string) bool {
-	for _, value := range values {
-		if value == expected {
-			return true
-		}
-	}
-	return false
-}
-
-func publishedWorkflowIdentitiesValid(manifest releaseManifest, packageManifest packageJSON) bool {
-	repository, err := trustedpublisher.RepositorySlugFromGitHubURL(packageManifest.Repository.URL)
+func releaseChannelsValid(channels []releaseChannel, manifest packageJSON) bool {
+	repository, err := trustedpublisher.RepositorySlugFromGitHubURL(manifest.Repository.URL)
 	if err != nil {
 		return false
 	}
-	for _, channel := range manifest.Channels {
-		if !isTrustedPublisherChannel(channel.AuthorityChannel) {
-			if channel.PublicationMode != "" || channel.TrustedPublisher != nil {
-				return false
-			}
-			continue
-		}
-		if channel.Status != "published" {
-			if channel.PublicationMode != "" || channel.TrustedPublisher != nil {
-				return false
-			}
-			continue
-		}
-		requiresIdentity, err := trustedpublisher.PublicationModeRequiresIdentity(channel.PublicationMode, channel.AuthorityChannel+" publicationMode")
-		if err != nil {
+	// The manifest is a closed projection. Tarball pilots are adoption
+	// evidence and are not an additional release channel.
+	remaining := map[releasechannel.ID]struct{ status, nonClaim, environment string }{
+		releasechannel.GitHubReleaseArchive: {status: "candidate", environment: "github-actions:contents-write"},
+		releasechannel.PythonWheelCandidate: {status: "candidate"},
+		releasechannel.RegistryRelease:      {status: "candidate", nonClaim: npmCandidateNonClaim},
+		releasechannel.PyPIRegistryRelease:  {status: "planned", nonClaim: pypiPlannedNonClaim},
+	}
+	for _, channel := range channels {
+		expected, ok := remaining[channel.AuthorityChannel]
+		definition, known := releasechannel.Lookup(channel.AuthorityChannel)
+		if !ok || !known || channel.AuthorityValidator != definition.AuthorityValidator ||
+			channel.Kind != definition.Kind || channel.Role != definition.Role ||
+			!matchesChannelString(channel.Registry, definition.RegistryURL) {
 			return false
 		}
-		if !requiresIdentity {
-			if channel.TrustedPublisher != nil {
+		delete(remaining, channel.AuthorityChannel)
+		if channel.Status == "published" {
+			if !publishedRegistryChannelValid(channel, manifest, repository) {
 				return false
 			}
 			continue
 		}
-		if channel.TrustedPublisher == nil {
+		if channel.Status != expected.status || channel.PublicationMode != nil || channel.TrustedPublisher != nil {
 			return false
 		}
-		projectName := packageManifest.Name
-		if channel.AuthorityChannel == string(releasechannel.PyPIRegistryRelease) {
-			projectName = pythonPackageName
+		if expected.nonClaim != "" && !slices.Contains(channel.NonClaims, expected.nonClaim) {
+			return false
 		}
-		if _, err := releasepublisher.AdmitForAuthorityChannel(*channel.TrustedPublisher, channel.AuthorityChannel, projectName, packageManifest.Version, repository); err != nil {
+		if !matchesChannelString(channel.PublisherEnvironment, expected.environment) {
 			return false
 		}
 	}
-	return true
+	return len(remaining) == 0
 }
 
-func isTrustedPublisherChannel(authorityChannel string) bool {
-	return authorityChannel == string(releasechannel.RegistryRelease) ||
-		authorityChannel == string(releasechannel.PyPIRegistryRelease)
+// The manifest producer omits empty optional strings.
+func matchesChannelString(raw json.RawMessage, expected string) bool {
+	if expected == "" {
+		return raw == nil
+	}
+	var value string
+	return json.Unmarshal(raw, &value) == nil && value == expected
+}
+
+func publishedRegistryChannelValid(channel releaseChannel, manifest packageJSON, repository string) bool {
+	var projectName string
+	switch channel.AuthorityChannel {
+	case releasechannel.RegistryRelease:
+		projectName = manifest.Name
+	case releasechannel.PyPIRegistryRelease:
+		projectName = pythonPackageName
+	default:
+		return false
+	}
+	var mode string
+	if json.Unmarshal(channel.PublicationMode, &mode) != nil || strings.TrimSpace(mode) != mode {
+		return false
+	}
+	requiresIdentity, err := trustedpublisher.PublicationModeRequiresIdentity(mode, "release channel publicationMode")
+	if err != nil {
+		return false
+	}
+	if !requiresIdentity {
+		return channel.TrustedPublisher == nil && channel.PublisherEnvironment == nil
+	}
+	identity, err := admission.DecodeTypedJSON[trustedpublisher.Identity](bytes.NewReader(channel.TrustedPublisher), int64(len(channel.TrustedPublisher)))
+	if err != nil || !matchesChannelString(channel.PublisherEnvironment, "github-actions:environment:"+identity.Environment) {
+		return false
+	}
+	admitted, err := releasepublisher.AdmitForAuthorityChannel(identity, string(channel.AuthorityChannel), projectName, manifest.Version, repository)
+	return err == nil && admitted == identity
 }
 
 func allFilesExist(root string, paths []string) bool {

@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ (github.event_name == 'push' || inputs.mode == 'publish') && 'agentic-proofkit' || github.ref }}
   cancel-in-progress: false
 
 defaults:
@@ -305,6 +305,12 @@ jobs:
           name: release-candidate-evidence-${{ github.sha }}
           path: artifacts
 
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
       - name: Verify tag source and channel readiness
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
@@ -348,6 +354,35 @@ jobs:
           test -s artifacts/pypi/python-packages.json
           test "$(find artifacts/pypi -type f -name '*.whl' | wc -l | tr -d ' ')" -gt 0
 
+      - name: Resolve release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/original
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name' > artifacts/release-tags.txt
+          if grep -Fx "$GITHUB_REF_NAME" artifacts/release-tags.txt >/dev/null; then
+            gh release download "$GITHUB_REF_NAME" --dir artifacts/original \
+              --pattern release-manifest.json --pattern metadata-checksums.sha256
+            echo '--existing-archive' > artifacts/original/archive-mode
+          else
+            test "$?" -eq 1
+            echo '--new-archive' > artifacts/original/archive-mode
+          fi
+
+      - name: Verify original release channels
+        env:
+          PYPI_ENABLED: ${{ vars.PROOFKIT_ENABLE_PYPI_PUBLISH == 'true' }}
+        run: go run ./internal/tools/releasemanifest --check-archive "$PYPI_ENABLED"
+
+      - name: Retain archive selection
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-archive-selection-${{ github.sha }}
+          path: artifacts/original
+          if-no-files-found: error
+          retention-days: 14
+
   publish:
     name: publish / npm trusted publisher
     needs: publish-readiness
@@ -390,6 +425,12 @@ jobs:
           name: release-candidate-evidence-${{ github.sha }}
           path: artifacts
 
+      - name: Download archive selection
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-archive-selection-${{ github.sha }}
+          path: artifacts/original
+
       - name: Verify release tag
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
@@ -419,12 +460,25 @@ jobs:
               go run ./internal/tools/releasepreflight npm-existing \
                 --expected-json "$metadata" \
                 --actual-file /tmp/proofkit-npm-view.json
+              lineage_state="existing_byte_match"
+            else
+              go run ./internal/tools/releasepreflight npm-absent \
+                --error-file /tmp/proofkit-npm-view.json
+              test "$(<artifacts/original/archive-mode)" = "--new-archive"
+              lineage_state="unpublished"
+            fi
+            npm view "${package_name}@latest" name version --json --prefer-online --registry="${REGISTRY_URL}" > artifacts/registry/npm-latest.json
+            go run ./internal/tools/releasepreflight npm-lineage \
+              --change-record-file release/change-record.v2.json \
+              --latest-file artifacts/registry/npm-latest.json \
+              --expected-name "$package_name" \
+              --candidate-version "$package_version" \
+              --candidate-state "$lineage_state"
+            if [ "$lineage_state" = existing_byte_match ]; then
               echo "${package_name}@${package_version} already exists and matches the candidate artifact; skipping publish" >&2
               echo "$filename" >> artifacts/registry/npm-existing-byte-match-filenames.txt
               continue
             fi
-            go run ./internal/tools/releasepreflight npm-absent \
-              --error-file /tmp/proofkit-npm-view.json
             npm publish "artifacts/package/${filename}" \
               --access public \
               --registry="${REGISTRY_URL}"
@@ -483,7 +537,8 @@ jobs:
           consumer="$(mktemp -d)"
           trap 'rm -rf "$consumer"' EXIT
           pushd "$consumer" >/dev/null
-          npm init -y >/dev/null
+          # A randomly named mktemp directory must not change the archived lock digest.
+          printf '%s\n' '{"name":"proofkit-release-consumer","version":"1.0.0","private":true}' > package.json
           install_cache="$consumer/.npm-install-cache"
           for attempt in $(seq 1 30); do
             if npm install "${package_name}@${package_version}" \
@@ -606,7 +661,7 @@ jobs:
 
   publish-pypi:
     name: publish / pypi trusted publisher
-    needs: publish-readiness
+    needs: [publish-readiness, publish]
     if: ${{ (github.event_name == 'push' || inputs.mode == 'publish') && vars.PROOFKIT_ENABLE_PYPI_PUBLISH == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -639,6 +694,12 @@ jobs:
           name: release-candidate-evidence-${{ github.sha }}
           path: artifacts
 
+      - name: Download archive selection
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-archive-selection-${{ github.sha }}
+          path: artifacts/original
+
       - name: Verify release tag
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
@@ -650,6 +711,28 @@ jobs:
           fi
           test "$GITHUB_REF_TYPE" = "tag"
           test "$GITHUB_REF_NAME" = "v$version"
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      - name: Install verified npm
+        uses: ./.github/actions/setup-verified-npm
+
+      - name: Recheck npm release before PyPI
+        run: |
+          set -euo pipefail
+          package_name="$(node -p "require('./package.json').name")"
+          package_version="$(node -p "require('./package.json').version")"
+          npm view "${package_name}@latest" name version --json --prefer-online --registry="${REGISTRY_URL}" > artifacts/npm-latest.json
+          go run ./internal/tools/releasepreflight npm-lineage \
+            --change-record-file release/change-record.v2.json \
+            --latest-file artifacts/npm-latest.json \
+            --expected-name "$package_name" \
+            --candidate-version "$package_version" \
+            --candidate-state existing_byte_match
 
       - name: Prepare PyPI distributions
         id: pypi-preflight
@@ -674,6 +757,7 @@ jobs:
             echo "existing_byte_match" > artifacts/pypi-registry/pypi-publication-mode.txt
             echo "${package_name}@${version} already exists on PyPI and matches the candidate wheels; skipping publish" >&2
           elif [ "$status" = "404" ]; then
+            test "$(<artifacts/original/archive-mode)" = "--new-archive"
             echo "skip_publish=false" >> "$GITHUB_OUTPUT"
             echo "published_by_workflow" > artifacts/pypi-registry/pypi-publication-mode.txt
           else
@@ -683,7 +767,7 @@ jobs:
           fi
 
       - name: Publish to PyPI
-        if: steps.pypi-preflight.outputs.skip_publish != 'true'
+        if: steps.pypi-preflight.outputs.skip_publish == 'false'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: artifacts/pypi-dist
@@ -765,6 +849,12 @@ jobs:
           name: pypi-registry-evidence-${{ github.sha }}
           path: artifacts/pypi-registry
 
+      - name: Download archive selection
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-archive-selection-${{ github.sha }}
+          path: artifacts/original
+
       - name: Build final release metadata
         env:
           PROOFKIT_NPM_TRUSTED_PUBLISHER_ENVIRONMENT: npm-production
@@ -781,13 +871,14 @@ jobs:
           PROOFKIT_PYPI_TRUSTED_PUBLISHER_REGISTRY: https://pypi.org
           PROOFKIT_PYPI_TRUSTED_PUBLISHER_REPOSITORY: ${{ github.repository }}
           PROOFKIT_PYPI_TRUSTED_PUBLISHER_WORKFLOW_REF: ${{ github.workflow_ref }}
-        run: go run ./internal/tools/releasemanifest
+        run: go run ./internal/tools/releasemanifest "$(<artifacts/original/archive-mode)"
 
       - name: Upload final release metadata
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-metadata-${{ github.sha }}
           path: |
+            artifacts/release/attempt-manifest.json
             artifacts/release/checksums.sha256
             artifacts/release/metadata-checksums.sha256
             artifacts/release/release-manifest.json
@@ -1057,6 +1148,7 @@ jobs:
             echo "release $GITHUB_REF_NAME already exists and matches the candidate artifacts" >&2
             exit 0
           fi
+          test "$(jq -er .archiveMode artifacts/release/attempt-manifest.json)" = new
           gh release create "$GITHUB_REF_NAME" \
             "${expected_assets[@]}" \
             --title "$GITHUB_REF_NAME" \
@@ -1103,6 +1195,7 @@ jobs:
             artifacts/registry/audit-signatures.txt
             artifacts/attestations/*.json
             artifacts/release/checksums.sha256
+            artifacts/release/attempt-manifest.json
             artifacts/release/github-release.json
             artifacts/release/metadata-checksums.sha256
             artifacts/retained-evidence-checksums.sha256

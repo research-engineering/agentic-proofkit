@@ -52,6 +52,31 @@ func TestTransactionStructuresPreservePublicVersionsAndNoPayload(t *testing.T) {
 	}
 }
 
+func TestTransactionPlanShapePreservesLiteralPaths(t *testing.T) {
+	const target = " data /report.json "
+	plan, err := BuildPlan(t.Context(), t.TempDir(), []Target{{Path: target, Content: []byte("row"), Mode: 0o644}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := plan.JSONValue()
+	if err := PlanShape().CheckGenerated(wire, "plan"); err != nil {
+		t.Fatal(err)
+	}
+	roundTrip, err := AdmitPlanOutput(wire)
+	if err != nil || len(roundTrip.CreatedDirectories) != 1 || roundTrip.CreatedDirectories[0] != " data " ||
+		len(roundTrip.Operations) != 1 || roundTrip.Operations[0].Path != target {
+		t.Fatalf("plan lost a literal directory or filename: %v", err)
+	}
+	operations, _ := PlanShape().Property("operations")
+	operation, _ := operations.Element()
+	path, _ := operation.Property("path")
+	for _, invalid := range []string{"", "/abs", "a//b", "a/", "a\\b", "a\nb", "a\x7f", strings.Repeat("x", 1025)} {
+		if _, err := path.Admit(invalid, "path"); err == nil {
+			t.Fatalf("plan shape accepted %q", invalid)
+		}
+	}
+}
+
 func TestSnapshotStructurePreservesBothPartitionsAndExactBounds(t *testing.T) {
 	sha := "sha256:" + strings.Repeat("a", 64)
 	shape := snapshotShape()

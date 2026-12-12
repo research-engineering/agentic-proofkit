@@ -23,6 +23,7 @@
     "scripts/stable-json.test.mjs",
     "tests/matrix/harness/oracles.mjs",
     "tests/matrix/harness/oracles.test.mjs",
+    "tests/visual/exact-png.mjs",
     "tsconfig.browser.json"
   ]
 }

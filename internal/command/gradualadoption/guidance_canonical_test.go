@@ -124,6 +124,82 @@ func TestGuidanceUnattributedFailureIsNotARule(t *testing.T) {
 	}
 }
 
+func TestGuidanceRetainsBlockedRulesDespitePassingSource(t *testing.T) {
+	for _, row := range []struct {
+		mode, scope, state, ruleStatus string
+		touched                        []any
+		want                           []string
+	}{
+		{"observe", "none", "passed", "skipped", []any{}, []string{"rule.a", "rule.b"}},
+		{"warn", "none", "passed", "warning", []any{}, []string{"rule.a", "rule.b"}},
+		{"enforce-all", "all", "blocked", "blocked", []any{}, []string{"rule.a", "rule.b"}},
+		{"enforce-touched", "all", "blocked", "blocked", []any{}, []string{"rule.a", "rule.b"}},
+		{"enforce-touched", "touched", "blocked", "blocked", []any{"rule.a"}, []string{"rule.a"}},
+		{"enforce-touched", "touched", "passed", "", []any{"rule.other"}, []string{}},
+	} {
+		t.Run(row.mode+"/"+row.scope+"/"+row.state, func(t *testing.T) {
+			input := guidanceInput(row.mode)
+			scope := input["scopeEvidence"].(map[string]any)
+			scope["checkedScope"], scope["touchedRuleIds"] = row.scope, row.touched
+			input["sourceReport"].(map[string]any)["ruleResults"] = []any{
+				map[string]any{"ruleId": "rule.b", "status": "blocked"},
+				map[string]any{"ruleId": "rule.a", "status": "blocked"},
+				map[string]any{"ruleId": "rule.c", "status": "skipped"},
+			}
+			output, code, err := BuildGuidance(input, GuidanceOptions{})
+			if err != nil || output["state"] != row.state || (code == 1) != (row.state == "blocked") {
+				t.Fatalf("exit=%d err=%v state=%v", code, err, output["state"])
+			}
+			if row.ruleStatus != "" {
+				assertRuleStatus(t, output, "proofkit.gradual-adoption-guidance.blocked-preconditions", row.ruleStatus)
+			}
+			guidance := diagnosticValue(t, output, "guidance").(map[string]any)
+			if !reflect.DeepEqual(guidance["blockedPreconditions"], admit.StringSliceToAny(row.want)) || len(guidance["sourceFailedRuleIds"].([]any)) != 0 {
+				t.Fatalf("source identities changed: %v", guidance)
+			}
+			envelope, envelopeCode, err := BuildGuidanceEnvelope(input, GuidanceOptions{})
+			if err != nil || code != envelopeCode || len(envelope["blockedPreconditions"].([]any)) != len(row.want) ||
+				!slices.Equal(g1EnvelopeRuleRefs(envelope, "blocked-precondition"), row.want) {
+				t.Fatalf("envelope dropped blocked source rules: exit=%d err=%v envelope=%v", envelopeCode, err, envelope)
+			}
+		})
+	}
+}
+
+func TestGuidanceSkippedReportRequiresExplicitExclusion(t *testing.T) {
+	for _, row := range []struct {
+		name, source, scope string
+		skipped             []string
+		exit                int
+	}{
+		{"unattributed", "skipped", "touched", nil, 1},
+		{"inside", "skipped", "touched", []string{"rule.a"}, 1},
+		{"mixed", "skipped", "touched", []string{"rule.a", "rule.b"}, 1},
+		{"outside", "skipped", "touched", []string{"rule.b"}, 0},
+		{"all", "skipped", "all", []string{"rule.b"}, 1},
+		{"individual skip", "passed", "touched", []string{"rule.a"}, 0},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			input := guidanceInput("enforce-touched")
+			scope := input["scopeEvidence"].(map[string]any)
+			scope["checkedScope"], scope["touchedRuleIds"] = row.scope, []any{"rule.a"}
+			source := input["sourceReport"].(map[string]any)
+			source["state"] = row.source
+			for _, id := range row.skipped {
+				source["ruleResults"] = append(source["ruleResults"].([]any), map[string]any{"ruleId": id, "status": "skipped"})
+			}
+			input["agentGuidance"].(map[string]any)["requiredNextActions"] = []any{"Inspect skipped source."}
+			output, exit, err := BuildGuidance(input, GuidanceOptions{})
+			if err != nil || exit != row.exit {
+				t.Fatalf("exit=%d err=%v want exit=%d", exit, err, row.exit)
+			}
+			if exit != 0 {
+				assertFailureContains(t, output, "skipped source reports")
+			}
+		})
+	}
+}
+
 func TestGuidanceOptionsAndJSONShareRuleIDAdmission(t *testing.T) {
 	for _, ids := range [][]string{{"not a rule id"}, {"rule.valid"}, {"rule.z", "rule.a"}, {"rule.same", "rule.same"}} {
 		t.Run(strings.Join(ids, ","), func(t *testing.T) {

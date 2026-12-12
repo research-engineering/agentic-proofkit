@@ -56,9 +56,15 @@ func agentEnvelope(value projection) (map[string]any, error) {
 	if value.Decision.OutputKind == "next_action" {
 		if len(blocked) == 0 {
 			prompt := value.Prompt
+			// A finding retained for context is not necessarily a repair target.
+			// Keep the full closure in contextRefs and the exact targets on the action.
+			evidence := contextRefIDs(value.Closure.Retained)
+			if len(value.Input.Checkpoint.FindingRefs) > 0 {
+				evidence = value.Input.Checkpoint.FindingRefs
+			}
 			action := map[string]any{
 				"commandIds":   []any{},
-				"evidenceRefs": stringsValue(contextRefIDs(value.Closure.Retained)),
+				"evidenceRefs": stringsValue(evidence),
 				"instruction":  prompt["candidateAction"],
 				"nonClaims":    []any{promptNonClaim},
 				"owner":        prompt["ownerOrEscalationTarget"],

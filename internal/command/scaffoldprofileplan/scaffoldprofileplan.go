@@ -85,8 +85,14 @@ type pathsInput struct {
 	ProofLikePathsFromPreset bool
 	RetiredProofLikePaths    []string
 	SpecGlobs                []string
-	SpecGlobsFromPreset      bool
+	SpecGlobsOrigin          fieldOrigin
 }
+
+type fieldOrigin struct {
+	source, evidenceRef string
+}
+
+const defaultSpecGlob = "docs/specs/**/*.md"
 
 type requirementsInput struct {
 	IDPattern string
@@ -286,7 +292,8 @@ func admitPaths(raw any, presetID *string, preset *stackpreset.Profile) (pathsIn
 	if err != nil {
 		return pathsInput{}, err
 	}
-	specGlobsRaw, specGlobsFromPreset := record["specGlobs"], false
+	specGlobsRaw := record["specGlobs"]
+	specGlobsOrigin := fieldOrigin{"caller_input", "paths.specGlobs"}
 	if specGlobsRaw == nil {
 		if preset != nil && presetID != nil {
 			values := presetSpecGlobs(*preset)
@@ -294,9 +301,10 @@ func admitPaths(raw any, presetID *string, preset *stackpreset.Profile) (pathsIn
 				return pathsInput{}, fmt.Errorf("repo-profile scaffold paths.specGlobs must be caller-provided: preset %s suggests no docs/specs/ spec source", *presetID)
 			}
 			specGlobsRaw = admit.StringSliceToAny(values)
-			specGlobsFromPreset = true
+			specGlobsOrigin = fieldOrigin{"stack_preset", "stack-preset:" + *presetID + ".starterProofLikePaths"}
 		} else {
-			specGlobsRaw = []any{"docs/specs/**/*.md"}
+			specGlobsRaw = []any{defaultSpecGlob}
+			specGlobsOrigin = fieldOrigin{"default", defaultSpecGlob}
 		}
 	}
 	specGlobs, err := sortedUniquePathsRaw(specGlobsRaw, "repo-profile scaffold paths.specGlobs", false)
@@ -337,7 +345,7 @@ func admitPaths(raw any, presetID *string, preset *stackpreset.Profile) (pathsIn
 		ProofLikePathsFromPreset: proofLikePathsFromPreset,
 		RetiredProofLikePaths:    retiredProofLikePaths,
 		SpecGlobs:                specGlobs,
-		SpecGlobsFromPreset:      specGlobsFromPreset,
+		SpecGlobsOrigin:          specGlobsOrigin,
 	}, nil
 }
 
@@ -685,11 +693,7 @@ func scaffoldProvenance(input input) []any {
 		provenanceRow("documents.routerPath", "caller_input", "paths.routerPath"),
 		provenanceRow("proofs.bindingPath", "caller_input", "paths.bindingPath"),
 		provenanceRow("requirements.idPattern", "caller_input", "requirements.idPattern"),
-	}
-	if input.Paths.SpecGlobsFromPreset && input.PresetID != nil {
-		rows = append(rows, provenanceRow("requirements.specGlobs", "stack_preset", "stack-preset:"+*input.PresetID+".starterProofLikePaths"))
-	} else {
-		rows = append(rows, provenanceRow("requirements.specGlobs", "caller_input", "paths.specGlobs"))
+		provenanceRow("requirements.specGlobs", input.Paths.SpecGlobsOrigin.source, input.Paths.SpecGlobsOrigin.evidenceRef),
 	}
 	if input.Paths.ProofLikePathsFromPreset && input.PresetID != nil {
 		rows = append(rows, provenanceRow("proofs.proofLikePaths", "stack_preset", "stack-preset:"+*input.PresetID+".starterProofLikePaths"))

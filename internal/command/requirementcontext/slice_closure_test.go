@@ -135,6 +135,35 @@ func TestSliceReportsDepthAndNodeOmissionsAsDisjointSets(t *testing.T) {
 	}
 }
 
+func TestSliceOmissionsExcludeMandatoryAncestorsAndPartitionTheRemainder(t *testing.T) {
+	context := threeLevelSliceTopologyFixture(t, [3]int{1, 2, 3})
+	for _, tc := range []struct {
+		roots                []any
+		depth, nodes         json.Number
+		wantDepth, wantNodes int
+	}{
+		{[]any{"spec.grandchild", "spec.root"}, "0", "3", 0, 0},
+		{[]any{"spec.root"}, "1", "1", 1, 1},
+	} {
+		result, err := Slice(map[string]any{
+			"context": context, "schemaVersion": json.Number("2"), "sliceId": "consumer.omissions",
+			"query": map[string]any{"profile": "specification", "nodeIds": tc.roots, "maxDepth": tc.depth, "maxNodes": tc.nodes},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := map[string]int{}
+		for _, raw := range result["omissions"].([]any) {
+			row := raw.(map[string]any)
+			counts[row["reason"].(string)] += row["count"].(int)
+		}
+		selected := result["projections"].(map[string]any)["specTree"].(map[string]any)["nodes"].([]any)
+		if counts["max_depth"] != tc.wantDepth || counts["max_nodes"] != tc.wantNodes || len(selected)+tc.wantDepth+tc.wantNodes != 3 {
+			t.Fatalf("roots=%v selected=%d omissions=%v", tc.roots, len(selected), counts)
+		}
+	}
+}
+
 func threeLevelSliceTopologyFixture(t *testing.T, displayOrders [3]int) map[string]any {
 	t.Helper()
 	contextValue := sliceTopologyFixture(t)

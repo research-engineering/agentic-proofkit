@@ -1,13 +1,18 @@
 package repositorytransaction
 
-import "github.com/research-engineering/agentic-proofkit/internal/kernel/jsonshape"
+import (
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/jsonshape"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/pathidentity"
+)
 
 func PlanShape() jsonshape.Shape {
 	digest := jsonshape.StringGrammar(`sha256:[0-9a-f]{64}`)
-	text := transactionTextShape()
+	// A path may have significant edge spaces. Native admission additionally
+	// checks canonical components, exact UTF-8 byte length and path identity.
+	path := jsonshape.BoundedStringGrammar(`[^/\\\x00-\x1f\x7f]+(?:/[^/\\\x00-\x1f\x7f]+)*`, pathidentity.MaximumBytes)
 	snapshot := snapshotShape()
 	return jsonshape.Object(
-		jsonshape.Required("createdDirectories", jsonshape.Array(text, 0)),
+		jsonshape.Required("createdDirectories", jsonshape.Array(path, 0)),
 		jsonshape.Required("desiredStateId", digest),
 		jsonshape.Required("nonClaims", transactionNonClaimsShape()),
 		jsonshape.Required("operations", jsonshape.BoundedArray(jsonshape.Object(
@@ -16,7 +21,7 @@ func PlanShape() jsonshape.Shape {
 			})),
 			jsonshape.Required("after", snapshot),
 			jsonshape.Required("before", snapshot),
-			jsonshape.Required("path", text),
+			jsonshape.Required("path", path),
 		), 1, MaximumOperations)),
 		jsonshape.Required("rootId", digest),
 		jsonshape.Required("schemaVersion", jsonshape.OneOf(

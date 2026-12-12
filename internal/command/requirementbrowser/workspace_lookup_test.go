@@ -106,7 +106,13 @@ func TestWorkspaceDefinitionBudgetUsesActualRetainedRows(t *testing.T) {
 }
 
 func TestWorkspaceLookupFiltersTheWholeCohortBeforePaging(t *testing.T) {
-	handle, capability := startWorkspaceTestServer(t, workspaceLookupFixture(t), false)
+	fixture := workspaceLookupFixture(t)
+	context := fixture["context"].(map[string]any)
+	source := context["projections"].(map[string]any)["requirementSources"].([]any)[0].(map[string]any)
+	group := source["groups"].([]any)[0].(map[string]any)
+	group["sharedPremises"] = []any{"Alpha\nBeta", "Gamma"}
+	resignWorkspaceSnapshot(t, context)
+	handle, capability := startWorkspaceTestServer(t, fixture, false)
 	for _, item := range []struct {
 		name     string
 		query    map[string]any
@@ -120,6 +126,9 @@ func TestWorkspaceLookupFiltersTheWholeCohortBeforePaging(t *testing.T) {
 		{"no implicit unicode normalization", map[string]any{"searchText": "\u00e9"}, []string{}, 0},
 		{"id simple case", map[string]any{"searchText": "req-b-128"}, []string{"REQ-B-128"}, 1},
 		{"no cross field concatenation", map[string]any{"searchText": "REQ-B-129 owner.b"}, []string{}, 0},
+		{"multiline premise", map[string]any{"searchText": " ALPHA\nBeta "}, []string{"REQ-A"}, 1},
+		{"second premise", map[string]any{"searchText": "gamma"}, []string{"REQ-A"}, 1},
+		{"no cross premise concatenation", map[string]any{"searchText": "Beta\nGamma"}, []string{}, 0},
 		{"lifecycle without replacement expansion", map[string]any{"lifecycleState": "superseded", "ownerId": "owner.b"}, []string{"REQ-B-000"}, 1},
 		{"intersection before offset", map[string]any{"nodeId": "spec.child", "ownerId": "owner.b", "lifecycleState": "active", "offset": json.Number("127"), "maxRecords": json.Number("64")}, []string{"REQ-B-129"}, 128},
 		{"descendants but not ancestors", map[string]any{"nodeId": "spec.child", "offset": json.Number("130")}, []string{"REQ-C"}, 131},

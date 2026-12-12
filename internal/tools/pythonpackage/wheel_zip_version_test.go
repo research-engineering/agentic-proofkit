@@ -64,6 +64,36 @@ func TestWheelDeflateReaderVersions(t *testing.T) {
 			}
 		})
 	}
+	for _, field := range []struct {
+		name        string
+		offset      int
+		want, drift uint16
+	}{
+		{"local DOS date", local + 12, 0x21, 0},
+		{"local DOS time", local + 10, 0, 1},
+		{"central DOS date", second + 14, 0x21, 0},
+		{"central DOS time", second + 12, 0, 1},
+	} {
+		t.Run(field.name, func(t *testing.T) {
+			if got := binary.LittleEndian.Uint16(wheel[field.offset:]); got != field.want {
+				t.Fatalf("%s = %#x, want %#x", field.name, got, field.want)
+			}
+			mutant := bytes.Clone(wheel)
+			binary.LittleEndian.PutUint16(mutant[field.offset:], field.drift)
+			if err := verify(mutant); err == nil || !strings.Contains(err.Error(), "ZIP timestamp") {
+				t.Fatalf("verify modified %s: %v", field.name, err)
+			}
+		})
+	}
+	t.Run("matching noncanonical dates", func(t *testing.T) {
+		mutant := bytes.Clone(wheel)
+		for _, offset := range []int{local + 12, second + 14} {
+			binary.LittleEndian.PutUint16(mutant[offset:], 0x22)
+		}
+		if err := verify(mutant); err == nil || !strings.Contains(err.Error(), "ZIP timestamp") {
+			t.Fatalf("verify matching dates outside the canonical epoch: %v", err)
+		}
+	})
 	t.Run("inconsistent directory footer", func(t *testing.T) {
 		mutant := bytes.Clone(wheel)
 		binary.LittleEndian.PutUint16(mutant[end+8:], 0)

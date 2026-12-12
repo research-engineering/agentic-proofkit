@@ -564,6 +564,33 @@ func TestBuildDerivesWitnessCoverageAndProofLikeFailures(t *testing.T) {
 	}
 }
 
+func TestComposedCoverageMustRetainEachPathEvenWhenTheBindingIsMappedElsewhere(t *testing.T) {
+	const negative = "internal/command/requirementimpactinput/negative_test.go"
+	const shared = "internal/command/requirementimpactinput/shared_test.go"
+	input := validComposeInput(t)
+	input["changedPathSources"] = []any{map[string]any{"sourceId": "git_diff", "paths": []any{negative, shared}}}
+	output, code, err := Build(input)
+	if err != nil || code != 0 {
+		t.Fatalf("compose: exit=%d, error=%v", code, err)
+	}
+	report, code, err := impact.Build(output)
+	if err != nil || code != 0 || len(report["obligations"].([]any)) != 2 {
+		t.Fatalf("complete impact: exit=%d error=%v report=%v", code, err, report)
+	}
+	coverage := output["changedWitnessPathCoverage"].([]any)
+	if len(coverage) != 2 || coverage[0].(map[string]any)["path"] != negative || coverage[1].(map[string]any)["path"] != shared {
+		t.Fatalf("unexpected composed paths: %v", coverage)
+	}
+	output["changedWitnessPathCoverage"] = coverage[1:]
+	output["unboundProofChangeRationale"] = "Unbound paths were reviewed separately."
+	report, code, err = impact.Build(output)
+	if err != nil || code != 1 || len(report["obligations"].([]any)) != 2 {
+		t.Fatalf("partial impact: exit=%d error=%v report=%v", code, err, report)
+	}
+	id := bindingRecordID(t, "REQ-PROOFKIT-IMPACT-001", "proofkit.impact.surface::scenario_one")
+	assertContainsFailure(t, report, "changed witness coverage missing binding "+id+" for "+negative)
+}
+
 func TestBuildRetainsUnicodeProofLikePaths(t *testing.T) {
 	input := validComposeInput(t)
 	input["changedPathSources"] = []any{map[string]any{"sourceId": "git_diff", "paths": []any{"tests/\u00e9preuve.go"}}}

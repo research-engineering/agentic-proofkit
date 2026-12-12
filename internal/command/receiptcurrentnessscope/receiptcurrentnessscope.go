@@ -254,6 +254,16 @@ func admitObligationReceipt(record map[string]any) (obligationReceipt, error) {
 	if err != nil {
 		return obligationReceipt{}, err
 	}
+	checkIDs := make(map[string]struct{}, len(currentnessChecks)+len(scopeChecks))
+	for _, check := range currentnessChecks {
+		checkIDs[check.CheckID] = struct{}{}
+	}
+	for _, check := range scopeChecks {
+		checkIDs[check.CheckID] = struct{}{}
+	}
+	if len(checkIDs) != len(currentnessChecks)+len(scopeChecks) {
+		return obligationReceipt{}, fmt.Errorf("receipt currentness-scope per-obligation check ids must be unique")
+	}
 	evidenceRefs, err := admit.NormalizeSortedPathArray(record["evidenceRefs"], "receipt currentness-scope evidenceRefs", false)
 	if err != nil {
 		return obligationReceipt{}, err
@@ -300,13 +310,6 @@ func currentnessChecks(raw any) ([]currentnessCheck, error) {
 	sort.Slice(result, func(left int, right int) bool {
 		return result[left].CheckID < result[right].CheckID
 	})
-	ids := make([]string, 0, len(result))
-	for _, check := range result {
-		ids = append(ids, check.CheckID)
-	}
-	if err := preserveSortedUnique(ids, "receipt currentness-scope currentness check ids", false); err != nil {
-		return nil, err
-	}
 	return result, nil
 }
 
@@ -364,13 +367,6 @@ func scopeChecks(raw any) ([]scopeCheck, error) {
 	sort.Slice(result, func(left int, right int) bool {
 		return result[left].CheckID < result[right].CheckID
 	})
-	ids := make([]string, 0, len(result))
-	for _, check := range result {
-		ids = append(ids, check.CheckID)
-	}
-	if err := preserveSortedUnique(ids, "receipt currentness-scope scope check ids", false); err != nil {
-		return nil, err
-	}
 	return result, nil
 }
 

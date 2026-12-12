@@ -2,9 +2,11 @@ package deploymentevidenceadmission
 
 import (
 	"encoding/json"
-	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
 
 func TestBuildAdmitsCandidateEvidenceAndRejectsUnpinnedImages(t *testing.T) {
@@ -27,6 +29,50 @@ func TestBuildAdmitsCandidateEvidenceAndRejectsUnpinnedImages(t *testing.T) {
 	encoded, _ := json.Marshal(record)
 	if exitCode == 0 || record.State != "failed" || !strings.Contains(string(encoded), "must be pinned by digest with @sha256") {
 		t.Fatalf("Build() accepted unpinned image ref: exit=%d record=%s", exitCode, string(encoded))
+	}
+}
+
+func TestBuildKeepsOriginalPositionsInNestedEvidenceDiagnostics(t *testing.T) {
+	input := validDeploymentEvidenceInput()
+	evidence := input["evidence"].(map[string]any)
+	firstFact := evidence["facts"].([]any)[0]
+	secondFact := map[string]any{
+		"factId": "deployment.next",
+		"urls": []any{
+			nil, map[string]any{"endpointId": "ok", "endpointKind": "stable", "url": "https://example.test"},
+			nil, map[string]any{"endpointKind": "stable", "url": "https://example.test"},
+		},
+	}
+	evidence["facts"] = []any{nil, firstFact, nil, secondFact}
+	record, code, err := Build(input)
+	if err != nil || code != 1 || record.State != "blocked" || record.Summary["factCount"] != 2 || record.Summary["endpointCount"] != 2 {
+		t.Fatalf("wrong shape or counts: exit=%d err=%v record=%v", code, err, record)
+	}
+	want := []any{
+		"evidence.facts[0] must be an object",
+		"evidence.facts[2] must be an object",
+		"evidence.facts[3].kind must be non-empty text",
+		"evidence.facts[3].urls[0] must be an object",
+		"evidence.facts[3].urls[2] must be an object",
+		"evidence.facts[3].urls[3].endpointId must be non-empty text",
+	}
+	if got := record.Diagnostics[0].Value.([]any); !slices.Equal(got, want) {
+		t.Fatalf("original positions lost: got %v, want %v", got, want)
+	}
+}
+
+func TestBuildKeepsOriginalPositionsInUnsortedEvidenceLists(t *testing.T) {
+	input := validDeploymentEvidenceInput()
+	fact := input["evidence"].(map[string]any)["facts"].([]any)[0].(map[string]any)
+	commit := strings.Repeat("f", 40)
+	fact["sourceCommits"] = []any{commit, commit, "bad"}
+	record, code, err := Build(input)
+	if err != nil || code != 1 || record.State != "failed" {
+		t.Fatalf("expected a commit failure: exit=%d err=%v record=%v", code, err, record)
+	}
+	want := []any{"evidence.facts[0].sourceCommits[2] must be a 40-character lowercase git commit SHA"}
+	if got := record.Diagnostics[1].Value.([]any); !slices.Equal(got, want) {
+		t.Fatalf("wrong source commit position: got %v, want %v", got, want)
 	}
 }
 

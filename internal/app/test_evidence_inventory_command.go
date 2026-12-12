@@ -28,10 +28,6 @@ func runTestEvidenceInventory(args []string, stdin io.Reader, stdout io.Writer, 
 		}
 	}
 	if options.normalizedInventory {
-		if options.projection == "discovery-draft" {
-			writeDiagnostic(stderr, fmt.Errorf("test-evidence-inventory --projection discovery-draft does not support --normalized-inventory"))
-			return 1
-		}
 		if options.projection == "proof-binding-derived" {
 			output, exitCode, err := proofbindingtestinventory.BuildNormalized(input)
 			if err != nil {
@@ -111,6 +107,9 @@ func parseTestEvidenceInventoryArgs(args []string) (testEvidenceInventoryArgs, e
 	}
 	if options.inputPath == "" {
 		return testEvidenceInventoryArgs{}, fmt.Errorf("test-evidence-inventory requires --input <path|->")
+	}
+	if options.normalizedInventory && options.projection == "discovery-draft" {
+		return testEvidenceInventoryArgs{}, fmt.Errorf("test-evidence-inventory --projection discovery-draft does not support --normalized-inventory")
 	}
 	return options, nil
 }

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -156,7 +158,8 @@ func rejectCaseFoldedKeys(value any, target reflect.Type, targetFields map[refle
 			}
 			targetFields[target] = fields
 		}
-		for key, child := range record {
+		// Select the first error in stable key order, including nested errors.
+		for _, key := range slices.Sorted(maps.Keys(record)) {
 			fieldType, exact := fields[key]
 			if !exact {
 				canonicalName := ""
@@ -171,7 +174,7 @@ func rejectCaseFoldedKeys(value any, target reflect.Type, targetFields map[refle
 				}
 				continue
 			}
-			if err := rejectCaseFoldedKeys(child, fieldType, targetFields); err != nil {
+			if err := rejectCaseFoldedKeys(record[key], fieldType, targetFields); err != nil {
 				return err
 			}
 		}
@@ -190,8 +193,8 @@ func rejectCaseFoldedKeys(value any, target reflect.Type, targetFields map[refle
 		if !ok {
 			return nil
 		}
-		for _, child := range record {
-			if err := rejectCaseFoldedKeys(child, target.Elem(), targetFields); err != nil {
+		for _, key := range slices.Sorted(maps.Keys(record)) {
+			if err := rejectCaseFoldedKeys(record[key], target.Elem(), targetFields); err != nil {
 				return err
 			}
 		}

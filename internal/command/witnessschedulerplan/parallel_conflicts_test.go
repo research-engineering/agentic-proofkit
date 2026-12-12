@@ -200,3 +200,56 @@ func TestParallelSelectorConflictsMatchesDirectPairRelation(t *testing.T) {
 		}
 	}
 }
+
+func TestParallelSelectorsUseCanonicalRepositoryPaths(t *testing.T) {
+	const artifact = "artifacts/proofkit/report.json"
+	for _, field := range []string{"inputSelectors", "outputSelectors"} {
+		for _, path := range []string{
+			"./" + artifact, "artifacts//proofkit/report.json", "artifacts/./proofkit/report.json",
+			"./artifacts/**", "artifacts/../artifacts/**", "artifacts/**/", "artifacts/\x00report.json",
+		} {
+			input := nodeDigestPlan()
+			input["policies"].([]any)[1].(map[string]any)[field] = []any{path}
+			if _, _, err := Build(input); err == nil {
+				t.Fatalf("%s admitted noncanonical selector %q", field, path)
+			}
+		}
+		for _, tc := range []struct {
+			path     string
+			separate bool
+			wantExit int
+		}{
+			{artifact, false, 1}, {"artifacts/**", false, 1}, {".", false, 1},
+			{artifact + " ", false, 0}, {" " + artifact, false, 0}, {"other/**", false, 0},
+			{artifact, true, 0}, {".", true, 0},
+		} {
+			input := nodeDigestPlan()
+			input["policies"].([]any)[1].(map[string]any)[field] = []any{tc.path}
+			if tc.separate {
+				input["commands"].([]any)[1].(map[string]any)["parallelGroup"] = "other"
+			}
+			record, code, err := Build(input)
+			if err != nil || code != tc.wantExit || code != 0 && !recordContains(record.Diagnostics, "overlapping") {
+				t.Fatalf("%s %q separate=%v: exit=%d err=%v diagnostics=%v", field, tc.path, tc.separate, code, err, record.Diagnostics)
+			}
+		}
+	}
+}
+
+func TestSchedulerPathIdentityChangesNodeDigest(t *testing.T) {
+	for _, field := range []string{"inputSelectors", "outputSelectors", "cacheAdmissionRefs"} {
+		var previous string
+		for _, path := range []string{"docs/risk-assessment.md", "docs/risk-assessment.md "} {
+			digests := nodeDigests(t, func(input map[string]any) {
+				digestedPolicy(input)[field] = []any{path}
+				if field == "cacheAdmissionRefs" {
+					digestedCommand(input)["cachePolicy"] = "read-only"
+				}
+			})
+			if digests[digestedCommandID] == previous {
+				t.Fatalf("%s digest lost a significant space", field)
+			}
+			previous = digests[digestedCommandID]
+		}
+	}
+}

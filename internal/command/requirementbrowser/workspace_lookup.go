@@ -2,6 +2,7 @@ package requirementbrowser
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -21,7 +22,7 @@ const (
 type workspaceRequirement struct {
 	Anchor          workspaceAnchor
 	Requirement     requirementsourceadmission.Requirement
-	SearchFields    [4]string
+	SearchFields    []string
 	SourceID        string
 	SourceNonClaims []string
 }
@@ -73,7 +74,7 @@ func buildWorkspaceLookupIndex(snapshot requirementcontext.Snapshot) (workspaceL
 			anchors[anchor.AnchorID] = anchor
 			index.Rows = append(index.Rows, workspaceRequirement{
 				Anchor: anchor, Requirement: requirement, SourceID: source.SourceID(), SourceNonClaims: sourceNonClaims,
-				SearchFields: [4]string{strings.ToLower(requirement.RequirementID), strings.ToLower(requirement.OwnerID), strings.ToLower(requirement.Invariant), strings.ToLower(strings.Join(requirement.SharedPremises, "\n"))},
+				SearchFields: requirementSearchFields(requirement),
 			})
 			index.Owners[requirement.OwnerID] = struct{}{}
 			index.LifecycleStates[requirement.Lifecycle.State] = struct{}{}
@@ -103,6 +104,17 @@ func buildWorkspaceLookupIndex(snapshot requirementcontext.Snapshot) (workspaceL
 		})
 	}
 	return index, anchors
+}
+
+// A newline may be part of a premise. Keep each premise independently searchable.
+func requirementSearchFields(requirement requirementsourceadmission.Requirement) []string {
+	fields := make([]string, 0, 3+len(requirement.SharedPremises))
+	fields = append(fields, requirement.RequirementID, requirement.OwnerID, requirement.Invariant)
+	fields = append(fields, requirement.SharedPremises...)
+	for i, field := range fields {
+		fields[i] = strings.ToLower(field)
+	}
+	return fields
 }
 
 func admitWorkspaceLookupQuery(raw any, index workspaceLookupIndex) (workspaceLookupQuery, error) {
@@ -195,7 +207,9 @@ func (index workspaceLookupIndex) matchingRequirements(query workspaceLookupQuer
 		if query.OwnerID != "" && row.Requirement.OwnerID != query.OwnerID || query.LifecycleState != "" && row.Requirement.Lifecycle.State != query.LifecycleState {
 			continue
 		}
-		if query.SearchText != "" && !strings.Contains(row.SearchFields[0], query.SearchText) && !strings.Contains(row.SearchFields[1], query.SearchText) && !strings.Contains(row.SearchFields[2], query.SearchText) && !strings.Contains(row.SearchFields[3], query.SearchText) {
+		if query.SearchText != "" && !slices.ContainsFunc(row.SearchFields, func(field string) bool {
+			return strings.Contains(field, query.SearchText)
+		}) {
 			continue
 		}
 		matches = append(matches, position)

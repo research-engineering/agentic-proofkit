@@ -69,6 +69,50 @@ func TestBuildKeepsTraceabilityEvidencePlanesDistinct(t *testing.T) {
 	}
 }
 
+func TestDeclarationBudgetAndEdgesUseDistinctEndpointPairs(t *testing.T) {
+	ref := func(id string) map[string]any {
+		return map[string]any{"sourceRefId": id, "sourceRefKind": "source_id", "sourceRole": "requirements", "sourceId": "consumer.requirements"}
+	}
+	tree := graphContextFixture(t)["projections"].(map[string]any)["specTree"].(map[string]any)
+	nodes := tree["nodes"].([]any)
+	nodes[0].(map[string]any)["sourceRefs"] = []any{ref("root.alias"), ref("root.requirements")}
+	tree["nodes"] = append(nodes, map[string]any{
+		"nodeId": "spec.child", "nodeKind": "module_spec", "label": "Child", "displayOrder": json.Number("2"),
+		"callerAnnotations": []any{}, "sourceRefs": []any{ref("child.requirements")},
+	})
+	tree["edges"] = []any{map[string]any{"parentNodeId": "spec.root", "childNodeId": "spec.child"}}
+	context := graphContextWithTree(t, tree)
+	output, err := Build(map[string]any{"schemaVersion": json.Number("3"), "graphId": "consumer.traceability", "context": context})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AdmitOutput(decodedGraphOutput(t, output), context["snapshotId"].(string)); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := requirementcontext.AdmitSnapshot(context)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, remaining := range []int{1, 2} {
+		budget := graphBudget{edges: maxGraphEdges - remaining}
+		var edges []map[string]any
+		err := appendSpecificationRequirementEdges(snapshot, snapshot.Tree, &budget, &edges)
+		if remaining == 1 {
+			if err == nil || len(edges) != 0 {
+				t.Fatalf("insufficient budget: error=%v edges=%v", err, edges)
+			}
+			continue
+		}
+		if err != nil || budget.edges != maxGraphEdges || len(edges) != 2 {
+			t.Fatalf("expected two declarations: error=%v budget=%v edges=%v", err, budget, edges)
+		}
+		if edges[0]["edgeId"] == edges[1]["edgeId"] || edges[0]["fromNodeId"] == edges[1]["fromNodeId"] ||
+			edges[0]["toNodeId"] != "requirement:REQ-CONSUMER-001" || edges[1]["toNodeId"] != edges[0]["toNodeId"] {
+			t.Fatalf("declarations lost endpoint identity: %v", edges)
+		}
+	}
+}
+
 func TestAdmitOutputRejectsDanglingAndIncoherentCodeParents(t *testing.T) {
 	commandcoverage.SemanticRoute(t, "proofkit.command_coverage.source_oracle.v1.002184183541549890800355191013261195744179206833558045852123912699485122962134")
 	output, err := Build(graphPermutationInput(t))
@@ -466,6 +510,11 @@ func appendCodeParentEdge(t *testing.T, record map[string]any, parentID, childID
 
 func graphContextFixture(t *testing.T) map[string]any {
 	t.Helper()
+	return graphContextWithTree(t, nil)
+}
+
+func graphContextWithTree(t *testing.T, tree map[string]any) map[string]any {
+	t.Helper()
 	projections := map[string]any{
 		"specTree": map[string]any{"schemaVersion": json.Number("2"), "treeId": "consumer.spec-tree", "rootNodeId": "spec.root", "callerAnnotations": []any{}, "edges": []any{}, "overlays": []any{}, "nodes": []any{map[string]any{"nodeId": "spec.root", "nodeKind": "meta_spec", "label": "Root", "displayOrder": json.Number("1"), "callerAnnotations": []any{}, "sourceRefs": []any{map[string]any{"sourceRefId": "spec.root.requirements", "sourceRefKind": "source_id", "sourceRole": "requirements", "sourceId": "consumer.requirements"}}}}},
 		"requirementSources": []any{map[string]any{
@@ -486,6 +535,9 @@ func graphContextFixture(t *testing.T) map[string]any {
 			"selection":       map[string]any{"changedPaths": []any{}, "ownerIds": []any{}, "requirementIds": []any{}},
 			"nonClaims":       []any{"Fixture proof bindings do not execute witnesses."},
 		},
+	}
+	if tree != nil {
+		projections["specTree"] = tree
 	}
 	proofResult, err := requirementbinding.Build(projections["proofBinding"])
 	if err != nil || proofResult.Record.State != "passed" {

@@ -246,6 +246,85 @@ test("deep navigation retains the selected path within 256 rows and preserves di
   expect(await page.locator("#spec-navigation [data-navigation-node]").count()).toBeLessThanOrEqual(256);
 });
 
+test("a 512-level path remains selectable and reversible across bounded navigation windows", async ({lookupURL, page}) => {
+  // Synthesize the deep navigation replies in the page, keeping the real
+  // manifest and the leaf's actual lookup scope. Do not spend one browser
+  // protocol round trip per ancestor.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    const requests = new Set();
+    window.fetch = async (input, init) => {
+      if (input !== "/api/v1/navigation") return fetch(input, init);
+      const {requestId, snapshotId, query} = JSON.parse(init.body);
+      if (requests.has(requestId) || query.offset !== 0 || query.maxRecords !== 64) throw new Error("Unexpected path request");
+      requests.add(requestId);
+      const depth = query.parentNodeId ? Number(query.parentNodeId.split(".")[1]) + 1 : 1;
+      const node = {nodeId: depth === 512 ? "spec.grandchild" : `level.${depth}`, label: `Level ${depth}`, childCount: depth === 512 ? 0 : 1};
+      const projection = {parent: query.parentNodeId ? {nodeId: query.parentNodeId} : null, nodes: [node], availableNodeCount: 1};
+      return new Response(JSON.stringify({requestId, snapshotId, projection}));
+    };
+  });
+  await openWorkspace(page, lookupURL);
+  const tree = page.locator("#spec-navigation");
+  await expect(tree.locator("[data-navigation-node]").first()).toHaveAttribute("data-navigation-node", "level.1");
+  const counts = await tree.evaluate(async root => {
+    const counts = [];
+    for (let depth = 1; depth < 512; depth++) {
+      const disclosure = root.querySelector(`[aria-label="Expand Level ${depth}"]`);
+      if (!disclosure) throw new Error(`Missing level ${depth}`);
+      const ready = new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+          if (!root.querySelector('[aria-expanded="false"], [data-navigation-node="spec.grandchild"], [role=alert]')) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(root, {childList: true});
+      });
+      if ([254, 255, 256, 511].includes(depth)) disclosure.focus();
+      disclosure.click();
+      await ready;
+      const count = root.querySelectorAll("[data-navigation-node]").length;
+      if (count > 256) throw new Error("Navigation retained too many rows");
+      if ([254, 255, 256, 511].includes(depth)) counts.push([depth + 1, document.activeElement.getAttribute("aria-label")]);
+    }
+    return counts;
+  });
+  expect(counts).toEqual([255, 256, 257, 512].map(depth => [depth, `Collapse Level ${depth - 1}`]));
+  const leaf = page.getByRole("button", {name: "Level 512", exact: true});
+  await leaf.press("Enter");
+  await expectRows(page, ["REQ-C"]);
+  const fullPath = Array.from({length: 512}, (_, index) => `Level ${index + 1}`).join(" / ");
+  await expect(page.locator("#selected-scope")).toHaveText(fullPath);
+  await expect(leaf).toBeFocused();
+  const back = tree.getByRole("button", {name: /^Return to parent: Level /});
+  const label = (await back.getAttribute("aria-label")).slice("Return to parent: ".length);
+  await back.press("Enter");
+  await expect(tree.getByRole("button", {name: `Expand ${label}`, exact: true})).toBeFocused();
+  // Hold a non-cooperative child while the reader returns to the root.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = (input, init) => {
+      if (input !== "/api/v1/navigation") return fetch(input, init);
+      window.fetch = fetch;
+      return new Promise(resolve => {
+        window.finishDiscardedChild = () => {
+          resolve(new Response(null, {status: 403}));
+          return init.signal.aborted;
+        };
+      });
+    };
+  });
+  await page.keyboard.press("Enter");
+  await expect(tree.getByText("Loading navigation...", {exact: true})).toBeVisible();
+  await tree.getByRole("button", {name: "Return to root", exact: true}).press("Enter");
+  await expect(tree.getByRole("button", {name: "Expand Level 1", exact: true})).toBeFocused();
+  expect(await page.evaluate(() => window.finishDiscardedChild())).toBe(true);
+  await expect(tree.getByRole("button", {name: "Expand Level 1", exact: true})).toBeFocused();
+  await expect(page.getByRole("searchbox")).toBeEnabled();
+  await expect(page.locator("#workspace-recovery")).toBeEmpty();
+  await expect(page.locator("#selected-scope")).toHaveText(fullPath);
+});
+
 test("deferred requirements show owner-declared review facts and the deferred count", async ({lookupURL, page}) => {
   await initializeAxe(page);
   await page.setViewportSize({width: 390, height: 900});

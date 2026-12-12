@@ -256,6 +256,67 @@ func TestWorkflowClosurePredicates(t *testing.T) {
 	})
 }
 
+func TestRepairActionNamesOnlyCurrentFindings(t *testing.T) {
+	input := reviewInput("review_findings")
+	input["contextRefs"] = []any{
+		contextValue("ctx.artifact", "artifact", testDigest, []string{"ctx.history"}),
+		contextValue("ctx.authority", "authority", testDigest, nil),
+		contextValue("ctx.first", "finding", testDigest, nil),
+		contextValue("ctx.history", "finding", testDigest, nil),
+		contextValue("ctx.second", "finding", testDigest, nil),
+	}
+	input["requiredContextRefIds"] = []any{"ctx.first", "ctx.second"}
+	for _, targets := range [][]any{{"ctx.first"}, {"ctx.second"}, {"ctx.first", "ctx.second"}} {
+		input["checkpoint"].(map[string]any)["findingRefs"] = targets
+		result, err := Project(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		coordinates := result.Plan["prompt"].(map[string]any)["coordinates"].(map[string]any)
+		requireEqual(t, coordinates["findingRefs"], targets)
+		action := result.AgentEnvelope["actionPlan"].([]any)[0].(map[string]any)
+		requireEqual(t, action["evidenceRefs"], targets)
+		requireEqual(t, action["subjectRefId"], "ctx.artifact")
+		requireEqual(t, action["owner"], "ctx.authority")
+		ids := []any{}
+		for _, raw := range result.AgentEnvelope["contextRefs"].([]any) {
+			ids = append(ids, raw.(map[string]any)["refId"])
+		}
+		requireEqual(t, ids, []any{"ctx.artifact", "ctx.authority", "ctx.first", "ctx.history", "ctx.second"})
+	}
+}
+
+func TestRepairActionNeverTruncatesTargets(t *testing.T) {
+	input := reviewInput("review_findings")
+	refs := input["contextRefs"].([]any)[:2]
+	targets := []any{}
+	for n := 0; n < maxFindings; n++ {
+		id := "ctx.finding." + twoDigits(n)
+		refs = append(refs, contextValue(id, "finding", testDigest, nil))
+		targets = append(targets, id)
+	}
+	input["checkpoint"].(map[string]any)["findingRefs"] = targets
+	history := []any{}
+	for len(refs) <= maxRetainedContextRefs {
+		id := "ctx.history." + twoDigits(len(history))
+		history = append(history, id)
+		refs = append(refs, contextValue(id, "finding", testDigest, nil))
+	}
+	input["contextRefs"] = refs
+	input["requiredContextRefIds"] = history[:len(history)-1]
+	envelope, err := BuildAgentEnvelope(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, envelope["actionPlan"].([]any)[0].(map[string]any)["evidenceRefs"], targets)
+
+	input["requiredContextRefIds"] = history
+	envelope, err = BuildAgentEnvelope(input)
+	if err == nil || RuleID(err) != "proofkit.workflow.retained_context_limit_exceeded" || envelope != nil {
+		t.Fatalf("overflow returned a partial action: err=%v envelope=%v", err, envelope)
+	}
+}
+
 func twoDigits(value int) string {
 	if value < 10 {
 		return "0" + string(rune('0'+value))

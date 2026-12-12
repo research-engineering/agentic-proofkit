@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -286,6 +287,40 @@ func TestProjectStatusTransportFailureUsesOneBoundedWriteWithoutAtomicSinkClaim(
 	code := projectStatusResult(context.Background(), "status", projectStatusArgs{color: "never", format: "json", repositoryRoot: "unused"}, status, stdout, &stderr, PresentationCapabilities{})
 	if code != 1 || stdout.calls != 1 || stdout.Len() != stdout.maximum || !strings.Contains(stderr.String(), "write output") {
 		t.Fatalf("transport failure exit=%d calls=%d stdout=%q stderr=%q", code, stdout.calls, stdout.String(), stderr.String())
+	}
+}
+
+// Only an actual process writing fd 1 observes the runtime's broken-pipe
+// signal policy. Close the reader before Start so this cannot race a write.
+func TestProjectStatusClosedStdoutReturnsFailure(t *testing.T) {
+	binary := buildTestBinary(t)
+	root := t.TempDir()
+	for _, command := range []string{"status", "next"} {
+		for _, format := range []string{"json", "text"} {
+			t.Run(command+"/"+format, func(t *testing.T) {
+				args := []string{command, "--repo-root", root, "--format", format}
+				var diagnostic bytes.Buffer
+				control := exec.CommandContext(t.Context(), binary, args...)
+				control.Stderr = &diagnostic
+				if output, err := control.Output(); err != nil || len(output) == 0 || diagnostic.Len() != 0 {
+					t.Fatalf("readable stdout: err=%v bytes=%d stderr=%q", err, len(output), diagnostic.String())
+				}
+				reader, writer, err := os.Pipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer writer.Close()
+				if err := reader.Close(); err != nil {
+					t.Fatal(err)
+				}
+				child := exec.CommandContext(t.Context(), binary, args...)
+				child.Stdout, child.Stderr = writer, &diagnostic
+				var exit *exec.ExitError
+				if err := child.Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(diagnostic.String(), "write output") {
+					t.Fatalf("closed stdout: err=%v stderr=%q, want exit 1 and a write diagnostic", err, diagnostic.String())
+				}
+			})
+		}
 	}
 }
 

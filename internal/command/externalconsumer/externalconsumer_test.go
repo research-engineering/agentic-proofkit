@@ -198,6 +198,27 @@ func TestBuildUsesAdmittedReleaseAuthorityProjection(t *testing.T) {
 	}
 }
 
+func TestBuildRejectsConsistentlyMisnamedPackManifest(t *testing.T) {
+	const manifest = "artifacts/other-npm-pack.json"
+	input := validExternalConsumerInput(t)
+	root := input["input"].(map[string]any)
+	authority := root["releaseAuthorityInput"].(map[string]any)
+	evidence := input["evidence"].(map[string]any)
+	root["packMetadataPath"] = manifest
+	authority["package"].(map[string]any)["packManifestPath"] = manifest
+	evidence["packMetadata"].(map[string]any)["path"] = manifest
+	projection := releaseauthority.AdmitConsumerProjection(authority)
+	if projection.Err != nil {
+		t.Fatal(projection.Err)
+	}
+	evidence["consumerProof"].(map[string]any)["releaseAuthorityOutputSha256"] = projection.OutputSHA256
+	record, code, err := Build(input)
+	if err != nil || code != 1 || record.State != "failed" || len(record.RuleResults) != 1 ||
+		record.RuleResults[0].Message != "releaseAuthorityInput: tarball_pilot packManifestPath must point to npm-pack.json" {
+		t.Fatalf("expected only the release authority manifest failure, got exit=%d err=%v rules=%v", code, err, record.RuleResults)
+	}
+}
+
 func TestAdmittedReleaseAuthorityIgnoresMutableJSON(t *testing.T) {
 	for _, carrier := range []string{"caller", "projection"} {
 		for _, change := range []struct {

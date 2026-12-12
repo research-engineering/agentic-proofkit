@@ -71,6 +71,7 @@ func TestRequirementProjectionRequiresClaimLevelParity(t *testing.T) {
 }
 
 func TestInventoryReferencesMustResolveThroughBindingEdges(t *testing.T) {
+	t.Run("source path without witness refs", testInventorySourcePathWithoutWitnessRefs)
 	bindings := []requirementbinding.Binding{
 		{RequirementID: "REQ-A", WitnessID: "witness.a", WitnessPath: "a_test.go", CommandIDs: []string{"command.a"}},
 		{RequirementID: "REQ-B", WitnessID: "witness.b", WitnessPath: "b_test.go", CommandIDs: []string{"command.b"}},
@@ -105,6 +106,49 @@ func TestInventoryReferencesMustResolveThroughBindingEdges(t *testing.T) {
 	request.Inventory.Entries[0].SourcePath = "shared_test.go"
 	if err := validateInventoryReferences(request, requirements); err != nil {
 		t.Fatalf("validateInventoryReferences() rejected a connected shared witness source: %v", err)
+	}
+}
+
+func testInventorySourcePathWithoutWitnessRefs(t *testing.T) {
+	root := t.TempDir()
+	raw := validRequest(t, root)
+	inventory := raw["testEvidenceInventory"].(map[string]any)
+	entry := inventory["record"].(map[string]any)["entries"].([]any)[0].(map[string]any)
+	entry["witnessRefs"] = []any{}
+	request, err := admitRequest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, matched := range []bool{true, false} {
+		if !matched {
+			entry["sourcePath"] = "internal/other/something_test.go"
+			entry["selector"] = "go test ./internal/other -run TestSomething"
+		}
+		if _, err := BuildPlan(t.Context(), raw, root); (err == nil) != matched {
+			t.Fatalf("plan for matched=%t: %v", matched, err)
+		}
+		// Independently encode a digest-matched project, including one written
+		// by a predecessor whose inventory points outside the binding route.
+		_, request.Inventory, err = admitInventoryArtifact(inventory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		children, err := childArtifacts(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := buildManifest(request, children)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var records []RoutedProjectRecord
+		for _, child := range children {
+			records = append(records, RoutedProjectRecord{Path: child.Path, Content: child.Content})
+		}
+		result, err := AdmitMaterializedProject(manifest, records)
+		if err != nil || !result.ClosureEvaluated || result.ClosureAdmitted != matched || (result.Project != nil) != matched {
+			t.Fatalf("materialized project for matched=%t: %#v %v", matched, result, err)
+		}
 	}
 }
 

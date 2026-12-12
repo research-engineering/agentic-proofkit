@@ -143,6 +143,10 @@ func TestVerifyRejectsCarrierContractMutations(t *testing.T) {
 		{name: "envelope identity", match: "change plan --input - --agent-envelope", apply: replaceStdout(`{"envelopeId":"wrong"}\n`)},
 		{name: "planner text styling", match: "change plan --input - --format text --color never", apply: replaceStdout("\x1b[31mChange workflow plan\x1b[0m\n")},
 		{name: "planner text suffix", match: "change plan --input - --format text --color never", apply: appendStdout("surplus\n")},
+		{name: "planner color denial for wrong route", match: "change plan --input - --color never", apply: func(result workflowsmoke.Result) workflowsmoke.Result {
+			result.Stderr = []byte("native-evidence-guidance --color requires --format text\n")
+			return result
+		}},
 		{name: "failure stdout", match: "change plan", apply: func(result workflowsmoke.Result) workflowsmoke.Result {
 			result.Stdout = []byte("unexpected")
 			return result

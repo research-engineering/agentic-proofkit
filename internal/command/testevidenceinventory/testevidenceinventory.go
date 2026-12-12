@@ -760,6 +760,10 @@ func classify(inventory Inventory) ([]string, []string) {
 		if requiresDeclaredOracleMetadata(entry.EvidenceClass) && !hasDeclaredOracleMetadata(entry) {
 			failures = append(failures, fmt.Sprintf("incomplete_declared_oracle_metadata:%s", entry.TestID))
 		}
+		if entry.Falsifier != nil && len(entry.Falsifier.Supersedes) > 0 && entry.Oracle == nil {
+			// Equivalence includes oracle kind, even for an advisory candidate.
+			failures = append(failures, "invalid_falsifier_supersession:"+entry.TestID+":missing_oracle")
+		}
 		if entry.EvidenceClass == "routing_smoke_nonclaim" {
 			if len(entry.RequirementRefs) > 0 || len(entry.OwnerInvariantRefs) > 0 {
 				failures = append(failures, fmt.Sprintf("wrong_evidence_boundary:%s", entry.TestID))
@@ -823,15 +827,18 @@ func classifyFalsifierSupersession(entries []falsifierLedgerEntry) []string {
 		byKey[entry.Key] = append(byKey[entry.Key], entry)
 	}
 	invalidFalsifierIDs := map[string]struct{}{}
-	supersededByKey := map[string]map[string]struct{}{}
+	// Falsifier IDs are unique across the admitted inventory. Only edges
+	// within an equivalence class contribute to its incoming counts.
+	incoming := map[string]int{}
 	for _, entry := range entries {
+		owned := containsString(entry.DeclarationRefs, entry.DeclarationRef)
 		for _, supersededID := range entry.Supersedes {
 			if entry.DeclarationRef == "" {
 				failures = append(failures, fmt.Sprintf("invalid_falsifier_supersession:%s:missing_supersession_declaration:%s", entry.TestID, supersededID))
 				invalidFalsifierIDs[entry.FalsifierID] = struct{}{}
 				continue
 			}
-			if !containsString(entry.DeclarationRefs, entry.DeclarationRef) {
+			if !owned {
 				failures = append(failures, fmt.Sprintf("invalid_falsifier_supersession:%s:unowned_supersession_declaration:%s", entry.TestID, entry.DeclarationRef))
 				invalidFalsifierIDs[entry.FalsifierID] = struct{}{}
 				continue
@@ -847,19 +854,18 @@ func classifyFalsifierSupersession(entries []falsifierLedgerEntry) []string {
 				invalidFalsifierIDs[entry.FalsifierID] = struct{}{}
 				continue
 			}
-			if supersededByKey[entry.Key] == nil {
-				supersededByKey[entry.Key] = map[string]struct{}{}
-			}
-			supersededByKey[entry.Key][supersededID] = struct{}{}
+			incoming[supersededID]++
 		}
 	}
 	for _, group := range byKey {
 		active := []falsifierLedgerEntry{}
+		valid := true
 		for _, entry := range group {
 			if _, invalid := invalidFalsifierIDs[entry.FalsifierID]; invalid {
+				valid = false
 				continue
 			}
-			if _, superseded := supersededByKey[entry.Key][entry.FalsifierID]; !superseded {
+			if incoming[entry.FalsifierID] == 0 {
 				active = append(active, entry)
 			}
 		}
@@ -871,9 +877,34 @@ func classifyFalsifierSupersession(entries []falsifierLedgerEntry) []string {
 			for index := 1; index < len(active); index++ {
 				failures = append(failures, fmt.Sprintf("declared_duplicate_falsifier:%s:%s", active[0].TestID, active[index].TestID))
 			}
+		case valid:
+			if blocked := blockedBySupersessionCycle(group, active[0], byID, incoming); blocked != "" {
+				failures = append(failures, "invalid_falsifier_supersession:"+blocked+":blocked_by_cycle")
+			}
 		}
 	}
 	return failures
+}
+
+// A topological traversal from the sole active owner must exhaust the class.
+// Consume only this class's incoming counts. Shared targets become available
+// after their last incoming edge, so even a reachable cycle leaves a residue.
+func blockedBySupersessionCycle(group []falsifierLedgerEntry, owner falsifierLedgerEntry, byID map[string]falsifierLedgerEntry, incoming map[string]int) string {
+	queue := []string{owner.FalsifierID}
+	for i := 0; i < len(queue); i++ {
+		for _, id := range byID[queue[i]].Supersedes {
+			incoming[id]--
+			if incoming[id] == 0 {
+				queue = append(queue, id)
+			}
+		}
+	}
+	for _, entry := range group {
+		if incoming[entry.FalsifierID] > 0 {
+			return entry.TestID
+		}
+	}
+	return ""
 }
 
 func requiresDeclaredRouteAnchor(evidenceClass string) bool {

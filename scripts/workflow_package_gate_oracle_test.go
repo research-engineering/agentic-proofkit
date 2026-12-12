@@ -484,7 +484,7 @@ func validateReleaseWorkflowExpressions(workflow githubWorkflow) error {
 	}
 	stepExpressions := map[string]map[string]string{
 		"publish-pypi": {
-			"Publish to PyPI": "steps.pypi-preflight.outputs.skip_publish!='true'",
+			"Publish to PyPI": "steps.pypi-preflight.outputs.skip_publish=='false'",
 		},
 		"release-metadata": {
 			"Download PyPI registry evidence": "vars.proofkit_enable_pypi_publish=='true'",
@@ -2720,7 +2720,7 @@ jobs:
 		},
 		{
 			name:        "release concurrency group",
-			old:         "  group: release-${{ github.ref }}\n",
+			old:         "  group: release-${{ (github.event_name == 'push' || inputs.mode == 'publish') && 'agentic-proofkit' || github.ref }}\n",
 			replacement: "  group: shadow\n",
 			wantErr:     "concurrency=",
 		},

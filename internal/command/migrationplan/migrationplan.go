@@ -3,6 +3,7 @@ package migrationplan
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -348,7 +349,11 @@ func migrationBlockers(input input) []blockerItem {
 	sort.Slice(blockers, func(left int, right int) bool {
 		return blockers[left].BlockerID < blockers[right].BlockerID
 	})
-	return blockers
+	// Each owner and reason needs one review. The plan keeps every source
+	// evidence ID and target in parityEvidenceRefs, including unknown targets.
+	return slices.CompactFunc(blockers, func(a, b blockerItem) bool {
+		return a.OwnerID == b.OwnerID && a.Reason == b.Reason
+	})
 }
 
 func blocker(ownerID string, rule blockerRule) blockerItem {

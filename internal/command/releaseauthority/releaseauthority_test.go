@@ -36,11 +36,13 @@ func TestBuildRejectsNonSemVerPackageVersions(t *testing.T) {
 func TestBuildRequiresExplicitRegistryAuthorityAndExactTarballBasename(t *testing.T) {
 	for _, version := range []string{"1", "2", "3"} {
 		for _, test := range []struct {
-			name, pin string
-			omit      bool
-			want      string
+			name, pin, manifest string
+			omit                bool
+			want                string
 		}{
 			{name: "bare filename", pin: "file:agentic-proofkit-1.2.3.tgz"},
+			{name: "root manifest", pin: "file:agentic-proofkit-1.2.3.tgz", manifest: "npm-pack.json"},
+			{name: "prefixed manifest", pin: "file:agentic-proofkit-1.2.3.tgz", manifest: "artifacts/other-npm-pack.json", want: "packManifestPath must point to npm-pack.json"},
 			{name: "alternate directory", pin: "file:retained/agentic-proofkit-1.2.3.tgz"},
 			{name: "other package", pin: "file:other-agentic-proofkit-1.2.3.tgz", want: "same package tarball filename"},
 			{name: "other version", pin: "file:agentic-proofkit-1.2.4.tgz", want: "same package tarball filename"},
@@ -56,6 +58,9 @@ func TestBuildRequiresExplicitRegistryAuthorityAndExactTarballBasename(t *testin
 				input["registryAuthority"] = nil
 				input["package"].(map[string]any)["manifestPrivate"] = true
 				input["package"].(map[string]any)["publishConfigRegistry"] = nil
+				if test.manifest != "" {
+					input["package"].(map[string]any)["packManifestPath"] = test.manifest
+				}
 				input["consumerContract"].(map[string]any)["dependencyPinType"] = "file_tarball"
 				delete(input["artifactProof"].(map[string]any), "registryPublishDryRunProofId")
 				input["rollback"].(map[string]any)["versionPin"] = test.pin
@@ -73,7 +78,7 @@ func TestBuildRequiresExplicitRegistryAuthorityAndExactTarballBasename(t *testin
 					}
 				} else {
 					if err != nil || exitCode != 1 || record.State != "failed" {
-						t.Fatalf("invalid pin result: exit=%d error=%v", exitCode, err)
+						t.Fatalf("invalid tarball authority result: exit=%d error=%v", exitCode, err)
 					}
 					assertFailedRuleMessage(t, record.RuleResults, "proofkit.release-authority.failure.", test.want)
 				}

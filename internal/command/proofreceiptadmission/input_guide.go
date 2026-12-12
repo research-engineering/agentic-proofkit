@@ -64,7 +64,9 @@ const inputGuide = `Proof receipt input guide:
   exitCode 0; failed requires a nonzero exitCode; both require artifactRefs.
   blocked/not_run require exitCode null and an explanatory nonClaim. Record
   attempt times without implying the witness ran. Keep each negative status.
-  All paths are repository-relative POSIX paths. Do not include secrets in
+  Preserve repository-relative POSIX paths exactly, including any significant
+  spaces. A merge_satisfying receipt and its producer row must name the same
+  provenanceRef in spec-proof-bundle-admission. Do not include secrets in
   subjects, paths, reports or diagnostics. Store sanitized evidence only when
   the consumer's policy preserves the claim; otherwise stop and escalate.
 
