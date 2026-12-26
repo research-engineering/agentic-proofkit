@@ -278,6 +278,12 @@ func TestVerifyRootManifestBoundaryRejectsDevDependencyDrift(t *testing.T) {
 			},
 		},
 		{
+			name: "previous TypeScript version",
+			patch: func(manifest string) string {
+				return strings.Replace(manifest, `"typescript": "7.1.2"`, `"typescript": "7.0.2"`, 1)
+			},
+		},
+		{
 			name: "surplus wrapper dependency",
 			patch: func(manifest string) string {
 				return strings.Replace(
@@ -2172,7 +2178,7 @@ func packageManifestFixture(repositoryURL string) string {
     "@playwright/test": "1.63.0",
     "ajv": "8.20.0",
     "axe-core": "4.14.1",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "repository": {
     "type": "git",
