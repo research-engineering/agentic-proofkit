@@ -147,16 +147,16 @@ func TestCIBrowserVisualRejectsWeakenedReferenceGate(t *testing.T) {
 		mutate func(*githubWorkflow)
 	}{
 		{"unpinned image tag", withContainer(func(container map[string]any) {
-			container["image"] = "mcr.microsoft.com/playwright:v1.63.0-noble"
+			container["image"] = "mcr.microsoft.com/playwright:v1.66.1-noble"
 		})},
 		{"other image digest", withContainer(func(container map[string]any) {
-			container["image"] = "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:" + strings.Repeat("0", 64)
+			container["image"] = "mcr.microsoft.com/playwright:v1.66.1-noble@sha256:" + strings.Repeat("0", 64)
 		})},
 		{"platform manifest digest instead of the index", withContainer(func(container map[string]any) {
-			container["image"] = "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:a0f4498920a5dbac63196d9140ed738ef00470f27e2e74029abd8850b7bd5717"
+			container["image"] = "mcr.microsoft.com/playwright:v1.66.1-noble@sha256:741f0fb6d90c109928b4b38fa577acc2e2205993c6c4ed2a297ce0d14b2d1fc7"
 		})},
 		{"other image tag", withContainer(func(container map[string]any) {
-			container["image"] = strings.Replace(container["image"].(string), "v1.63.0-noble", "v1.64.0-noble", 1)
+			container["image"] = strings.Replace(container["image"].(string), "v1.66.1-noble", "v1.64.0-noble", 1)
 		})},
 		{"root container user", withContainer(func(container map[string]any) {
 			container["options"] = "--ipc=host --init"
@@ -291,10 +291,10 @@ func TestWorkflowContainerImagesArePinnedByDigest(t *testing.T) {
 		}
 	}
 	for _, reference := range []string{
-		"mcr.microsoft.com/playwright:v1.63.0-noble",
+		"mcr.microsoft.com/playwright:v1.66.1-noble",
 		"mcr.microsoft.com/playwright@sha256:" + strings.Repeat("a", 64),
-		"mcr.microsoft.com/playwright:v1.63.0-noble@sha256:" + strings.Repeat("A", 64),
-		"mcr.microsoft.com/playwright:v1.63.0-noble@sha256:" + strings.Repeat("a", 63),
+		"mcr.microsoft.com/playwright:v1.66.1-noble@sha256:" + strings.Repeat("A", 64),
+		"mcr.microsoft.com/playwright:v1.66.1-noble@sha256:" + strings.Repeat("a", 63),
 		"mcr.microsoft.com/playwright:latest@sha512:" + strings.Repeat("a", 64),
 		"",
 	} {
@@ -312,7 +312,7 @@ func TestWorkflowContainerImagesArePinnedByDigest(t *testing.T) {
 	for _, mutant := range []struct {
 		name, anchor, replacement string
 	}{
-		{"unpinned image", ownerImageLine, "      image: mcr.microsoft.com/playwright:v1.63.0-noble\n"},
+		{"unpinned image", ownerImageLine, "      image: mcr.microsoft.com/playwright:v1.66.1-noble\n"},
 		{"floating image tag", ownerImageLine, "      image: mcr.microsoft.com/playwright:latest\n"},
 		{"scalar container", "    container:\n" + ownerImageLine + ownerOptionsLine, "    container: " + ownedVisualContainerImage + "\n"},
 		{"changed options", ownerOptionsLine, "      options: --ipc=host --init\n"},
