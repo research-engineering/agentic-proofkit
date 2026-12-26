@@ -2,10 +2,90 @@ package capabilitymapadmission
 
 import (
 	"encoding/json"
-	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
+	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
+
+func TestCapabilityFailuresCountDistinctMessagesAcrossAnchors(t *testing.T) {
+	const prefix = "scenario anchor sample.backend.auth.missing_bearer_fails_closed commandRef "
+	const suffix = " must reference requiredVerification"
+	const shared = prefix + "sample.pytest.auth" + suffix
+	const other = prefix + "sample.other" + suffix
+	for _, mode := range []string{TrustModeCodeBaseline, TrustModeAuditFromCode} {
+		t.Run(mode, func(t *testing.T) {
+			input := validCapabilityMapInput(mode)
+			second := maps.Clone(firstScenarioAnchor(input))
+			second["selector"] = "service/tests/auth_test.py::test_other"
+			input["scenarioAnchors"] = append(input["scenarioAnchors"].([]any), second)
+			if record, code, err := Build(input); err != nil || code != 0 || record.Summary["candidateProofBindingSeedCount"] != 2 {
+				t.Fatalf("distinct anchors did not survive: exit=%d err=%v summary=%v", code, err, record.Summary)
+			}
+			input["requiredVerification"] = []any{}
+			for _, tc := range []struct {
+				refs []any
+				want []string
+			}{
+				{[]any{"sample.pytest.auth"}, []string{shared}},
+				{[]any{"sample.other", "sample.pytest.auth"}, []string{other, shared}},
+			} {
+				second["commandRefs"] = tc.refs
+				record, code, err := Build(input)
+				if err != nil || code != 1 || record.State != "failed" || record.Summary["failureCount"] != len(tc.want) {
+					t.Fatalf("wanted %d distinct failures: exit=%d err=%v summary=%v", len(tc.want), code, err, record.Summary)
+				}
+				got := admit.AnySliceToString(record.Diagnostics[1].Value.([]any))
+				if !slices.Equal(got, tc.want) || record.RuleResults[0].Message != strings.Join(tc.want, "; ") {
+					t.Fatalf("failure projection: got %v and %q, want %v", got, record.RuleResults[0].Message, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestCapabilityAnchorPreservesExactSelectorPaths(t *testing.T) {
+	const base = "src/request_test.go"
+	paths := []string{" ", " " + base, "docs/risk-assessment.md", "inputs/task-validation.json", base, base + " "}
+	input := validCapabilityMapInput(TrustModeCodeBaseline)
+	var anchors []any
+	for _, path := range paths {
+		anchor := maps.Clone(firstScenarioAnchor(input))
+		anchor["sourcePath"], anchor["selector"] = path, path+"::TestRequest"
+		anchors = append(anchors, anchor)
+	}
+	input["scenarioAnchors"] = anchors
+	record, code, err := Build(input)
+	if err != nil || code != 0 || record.Summary["candidateProofBindingSeedCount"] != len(paths) {
+		t.Fatalf("distinct anchor paths: exit=%d err=%v summary=%v", code, err, record.Summary)
+	}
+	output := capabilityWireValue(t, record.JSONValue())
+	if err := OutputShape().CheckGenerated(output, "report"); err != nil {
+		t.Fatal(err)
+	}
+	seeds := diagnosticValue(output, 4).([]any)
+	for i, path := range paths {
+		seed := seeds[i].(map[string]any)
+		if seed["sourcePath"] != path || seed["selector"] != path+"::TestRequest" {
+			t.Fatalf("path %q changed to %q and selector %q", path, seed["sourcePath"], seed["selector"])
+		}
+	}
+	input["scenarioAnchors"] = append(anchors, anchors[0])
+	if _, _, err := Build(input); err == nil || !strings.Contains(err.Error(), "must be unique") {
+		t.Fatalf("duplicate anchor: %v", err)
+	}
+	for _, path := range []string{" " + base, base + " "} {
+		anchor := maps.Clone(anchors[0].(map[string]any))
+		anchor["sourcePath"], anchor["selector"] = path, base+"::TestRequest"
+		input["scenarioAnchors"] = []any{anchor}
+		if _, _, err := Build(input); err == nil || !strings.Contains(err.Error(), "sourcePath must match selector path") {
+			t.Fatalf("path drift %q: %v", path, err)
+		}
+	}
+}
 
 func TestBuildCodeBaselineEmitsCandidateRequirementsAndBindings(t *testing.T) {
 	t.Parallel()

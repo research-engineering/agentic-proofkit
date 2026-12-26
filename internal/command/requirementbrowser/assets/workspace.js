@@ -357,7 +357,10 @@ async function renderCoverage(offset = 0, filters = activeFilters, history = [])
       if (handoffUnavailable()) return;
       selectionState = transitionSelection(selectionState, {kind: "button", targets: [{anchorId: requirement.anchor.anchorId, exactQuote: requirement.invariant, startCodePoint: 0, endCodePoint: [...requirement.invariant].length}]});
       announceSelection();
-      if (questionInput.value === "") questionInput.value = `What evidence supports ${requirement.requirementId}?`;
+      if (questionInput.value === "") {
+        suggestedQuestionAnchor = requirement.anchor.anchorId;
+        questionInput.value = `What evidence supports ${requirement.requirementId}?`;
+      }
       panels.showInspector(opener);
     });
     appendRequirementPaging("coverage", offset, projection.selectedRequirementCount, projection.matchingRequirementCount, filters, history);
@@ -556,6 +559,10 @@ const selectedContextElement = document.querySelector("#selected-context");
 const clearSelectionElement = document.querySelector("#clear-selection");
 if (!(questionInputElement instanceof HTMLTextAreaElement) || !(statusElement instanceof HTMLElement) || !(packetElement instanceof HTMLElement) || !(previewElement instanceof HTMLElement) || !(submitElement instanceof HTMLButtonElement) || !(selectedContextElement instanceof HTMLUListElement) || !(clearSelectionElement instanceof HTMLButtonElement)) throw new Error("Missing handoff controls");
 const questionInput = /** @type {HTMLTextAreaElement} */ (questionInputElement);
+// Only an untouched suggestion belongs to its anchor. A reader can edit a
+// draft back to the exact suggestion and still expect the draft to survive.
+let suggestedQuestionAnchor = "";
+questionInput.addEventListener("input", () => { suggestedQuestionAnchor = ""; });
 const maxQuestionBytes = Number(questionInput.dataset.maxQuestionBytes);
 if (!Number.isSafeInteger(maxQuestionBytes) || maxQuestionBytes <= 0) throw new Error("Missing question byte limit");
 const status = /** @type {HTMLElement} */ (statusElement);
@@ -607,6 +614,10 @@ document.addEventListener("selectionchange", () => {
 });
 
 function announceSelection() {
+  if (suggestedQuestionAnchor && (selectionState.targets.length !== 1 || selectionState.targets[0].anchorId !== suggestedQuestionAnchor)) {
+    questionInput.value = "";
+    suggestedQuestionAnchor = "";
+  }
   selectedContext.replaceChildren();
   appendTextItems(selectedContext, selectionState.targets.map((target) => target.exactQuote));
   clearSelectionButton.disabled = selectionState.targets.length === 0;

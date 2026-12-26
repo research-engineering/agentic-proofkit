@@ -306,11 +306,7 @@ func appendCodeTopology(raw any, codeSources map[string]codeSource, budget *grap
 				return err
 			}
 		}
-		pathText, err := admit.NonEmptyText(node["sourcePath"], "codeTopology node sourcePath")
-		if err != nil {
-			return err
-		}
-		path, err := admit.SafeRepoRelativePath(pathText, "codeTopology node sourcePath")
+		path, err := admit.RepoRelativePath(node["sourcePath"], "codeTopology node sourcePath")
 		if err != nil {
 			return err
 		}
@@ -538,11 +534,7 @@ func admitCodeSources(raw any, budget *graphBudget) (map[string]codeSource, erro
 		if err := budget.reserveCodeSourceBytes(len(content)); err != nil {
 			return nil, err
 		}
-		pathText, err := admit.NonEmptyText(record["path"], "requirement traceability graph code source path")
-		if err != nil {
-			return nil, err
-		}
-		path, err := admit.SafeRepoRelativePath(pathText, "requirement traceability graph code source path")
+		path, err := admit.RepoRelativePath(record["path"], "requirement traceability graph code source path")
 		if err != nil {
 			return nil, err
 		}

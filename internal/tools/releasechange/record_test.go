@@ -204,7 +204,7 @@ func TestCurrentReleaseBindsReviewedCLIContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.PreviousVersion != "0.20.1" || record.Version != "0.21.0" || record.ChangeClass != "breaking" || !record.Migration.Required {
+	if record.PreviousVersion != "0.20.0" || record.Version != "0.21.0" || record.ChangeClass != "breaking" || !record.Migration.Required {
 		t.Fatal("stricter admission and CLI changes require a pre-1.0 minor release with migration")
 	}
 	content, err := os.ReadFile(filepath.Join(root, "proofkit", "cli-contract.v2.json"))
@@ -212,7 +212,7 @@ func TestCurrentReleaseBindsReviewedCLIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The package-level witness binds exact reviewed bytes in addition to the application ABI projection.
-	const reviewedSHA256 = "ae2546312582704b7221d46742b975746c54991f72c62b95abb50e311b3082c2"
+	const reviewedSHA256 = "8c5d4d333e7b3f43fbb1361f45bbd3366bcf6fea8d92f7b858240e8a2526705b"
 	if got := fmt.Sprintf("%x", sha256.Sum256(content)); got != reviewedSHA256 {
 		t.Fatalf("release CLI contract differs from reviewed bytes: %s", got)
 	}
@@ -223,11 +223,19 @@ var currentBreakingChanges = []Change{
 	{ChangeID: "proofkit.admission.bound-relations", Summary: "Admission rejects incompatible per-command environments, repeated receipt check IDs, conflicting merge provenance, cyclic test replacements, disconnected inventory paths, contradictory profile facts, ambiguous readiness policies and inconsistent enforcement results. Repair actions identify their active findings. Built-in scaffold defaults have their own provenance."},
 	{ChangeID: "proofkit.cli.invocation-contract", Summary: "View commands reject unsupported mirror flags. Color requires explicit text output. Invalid inventory modes fail before reading input. Source conversion describes mirrored JSON. Integration identity may change when a consumed command contract changes."},
 	{ChangeID: "proofkit.materialization.replay-budget", Summary: "Generation 3 transactions count identical unchanged file bytes once. Older binaries may be unable to admit a large journal from this version. Finish or recover a pending operation with the version that created it before switching versions."},
+	{ChangeID: "proofkit.identity.literal-operands", Summary: "Capability map input and output v2 and repository profile input v2 preserve literal paths. Scaffold command matchers reject padded argv. Inventory diagnostics distinguish composite IDs, coverage checks test ownership per path, and generated artifact commands follow only their triggering rules."},
+	{ChangeID: "proofkit.adoption.scoped-guidance", Summary: "Gradual adoption emits named failure rules. Guidance input v3 and aggregate input v5 reject positional failure IDs in touched enforcement. Doctor steps have distinct IDs and scaffold blockers refer to their own file contexts. A closed selective plan requires replanning before retry."},
+	{ChangeID: "proofkit.proof.evaluation", Summary: "Registry consumer composition output v2 emits acceptance only after successful child evaluation. Readiness sections follow the heading tree. Workspace script policy recognizes option=value. Profiles check each selected witness and its effective facts, including the policy for preconditioned surfaces. Independent deployment errors survive incomplete evidence."},
+	{ChangeID: "proofkit.transactions.confirmation", Summary: "Acknowledging a changed transaction requires its retained applied receipt. Current manifests reject inconsistent directory spelling. Rollback before the ready marker preserves unowned directories. Interrupted cleanup retains the observed operation count."},
 }
 
 var currentAdditions = []Change{
 	{ChangeID: "proofkit.workspace.dependency-and-view-order", Summary: "Shard order retains transitive dependencies. Tree diagnostics, context omissions, traceability edges, recovery instructions, keyboard focus and deep workspace navigation now preserve their source identities."},
 	{ChangeID: "proofkit.release.evidence-replay", Summary: "Local release checks compare execution outcomes, receipt artifacts, coverage counts, distribution targets and release channels. Repeated publication separates the original archive from the new attempt. Wheel ZIP dates use the first valid DOS date."},
+	{ChangeID: "proofkit.python-wheel.deflate-reader-version", Summary: "Both ZIP headers of each Deflate wheel entry declare extraction version 2.0. Wheel builds check every selected executable against a fresh versioned build and native installation checks compare reported versions."},
+	{ChangeID: "proofkit.coverage.structured-identities", Summary: "Structured coverage retains every distinct scenario and witness pair. Compact IDs, context source references, authoring IDs and exact paths survive projection. Scenario interpolation preserves literal boundaries. Markdown preserves tree parentage. Coverage views show global diagnostics, missing classes and test limitations. Suggested questions follow their selected targets."},
+	{ChangeID: "proofkit.release.local-consistency", Summary: "Local tarball pilots admit the public npm manifest without granting registry authority. Installation checks reuse the admitted README. Closeout compares manifest entries and notes with the observed artifacts and channel evidence. Replays require existing byte matches and PyPI capture requires a wheel URL."},
+	{ChangeID: "proofkit.profiles.projection", Summary: "Root-only workspaces are supported. Profiles accept empty declarations when selected routes have the required facts. The TypeScript inventory recognizes definite assignment assertions and additional compiler-valid trivia and class declarations."},
 }
 
 var currentMigrationSteps = []string{
@@ -235,6 +243,8 @@ var currentMigrationSteps = []string{
 	"Pin the package to 0.21.0, refresh CLI schemas and generated integrations, and review the new plans and identifiers before applying changes. Use --color only with --format text and --mirror-output only with a supported --output.",
 	"Regenerate impact inputs and selective plans from the full binding catalog. Remove ambiguous selectors, independent-source gaps, cyclic replacements and duplicate check IDs. Re-run affected witnesses and admit new receipts without rewriting previous evidence.",
 	"Update consumers of scaffold provenance, repair actions and transaction diagnostics. Verify exact release artifacts and retain the evidence of each publication attempt separately.",
+	"Regenerate guidance with named rules before enforcing a touched scope, or review the full scope. Regenerate ambiguous legacy diagnostics and re-evaluate test routes for each owner. Align path prefixes and obtain a fresh plan for standalone manifests with conflicting directory spellings.",
+	"Rebuild package binaries before creating wheels. Use a matching package and contract, retain the original registry records and verify current release notes before replay.",
 }
 
 func validateCurrentChangeRecord(record Record, notes string) error {
@@ -281,14 +291,14 @@ func currentExpectedReleaseNotes() string {
 	lines = append(lines,
 		"## Platform Requirements",
 		"",
-		"- Published Darwin arm64 binaries are verified on macOS 15 or later by the required macos-15 CI job. Release publication additionally requires the original candidate npm and Python carriers to pass native Intel macOS 15 qualification. Both targets declare a macOS 13.0 minimum in Mach-O build metadata; macOS 13 and 14 are not executed or verified.",
+		"- Required CI tests Darwin arm64 on the macos-15 runner. Release publication additionally requires the original candidate npm and Python carriers to pass native Intel macOS 15 qualification. Both targets declare a macOS 13.0 minimum in Mach-O build metadata; macOS 13 and 14 are not executed or verified.",
 		"- Published Linux package binaries and wheels target manylinux 2.17 or later on arm64 and x86_64; Linux wheel installation requires pip 20.3 or later.",
 		"- Python wheels require Python 3.11 or later.",
 		"- Windows is unsupported.",
 		"",
 		"## Known Limitations",
 		"",
-		"- macOS 13 and 14 are binary-compatible by Mach-O metadata only; they are not executed or verified, because no hosted macOS 13 image exists and GitHub retires macos-14 on 2026-11-02.",
+		"- Mach-O metadata declares compatibility with macOS 13 and 14. CI does not execute binaries on these versions or verify later macOS versions beyond the named runner.",
 		"- Branch authority admits caller-owned branch facts but does not query Git refs or repository protection settings.",
 		"- Deployment evidence admission checks declared endpoint facts but does not connect to endpoints, authenticate evidence, or prove rollout readiness.",
 		"- The UTC leap-second validator admits IERS-announced positive leap dates through 2016 and fails closed on unannounced future insertions until its source is updated.",
@@ -317,7 +327,7 @@ func currentExpectedReleaseNotes() string {
 		"## Rollback",
 		"",
 		"- First follow the migration and persistent-state compatibility restrictions above; changing a package pin does not roll back repository state.",
-		"- Pin npm consumers to the previous admitted version 0.20.1 with `npm install --save-dev --save-exact @research-engineering/agentic-proofkit@0.20.1`.",
+		"- Pin npm consumers to the previous admitted version 0.20.0 with `npm install --save-dev --save-exact @research-engineering/agentic-proofkit@0.20.0`.",
 		"- Treat local package artifacts as candidates until registry identity is proven.",
 	)
 	return strings.Join(lines, "\n") + "\n"

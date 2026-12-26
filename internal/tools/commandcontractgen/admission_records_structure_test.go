@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/research-engineering/agentic-proofkit/internal/command/capabilitymapadmission"
@@ -36,14 +37,17 @@ func TestAdmissionRecordStructuresConserveIdentityAndRetirePredecessors(t *testi
 		published[definition["definitionId"].(string)] = definition
 	}
 	for _, row := range admissionRecordOwners {
+		prefix := "proofkit." + row.command + "." + row.direction
 		contractVersion, semanticVersion := "v1", uint(0)
-		id := "proofkit." + row.command + "." + row.direction + ".v1.json-schema"
-		predecessor := "proofkit." + row.command + "." + row.direction + ".v1.root-shape"
-		if row.command == "spec-proof-bundle-admission" && row.direction == "input" {
-			// Version 2 links receipts by plan node digest; the wire stays version 1.
+		retiredIDs := []string{prefix + ".v1.root-shape"}
+		switch row.command + "/" + row.direction {
+		case "capability-map-admission/input", "capability-map-admission/output", "repo-profile-admission/input", "spec-proof-bundle-admission/input":
+			// Literal path identities and plan node linkage keep their wire header.
 			contractVersion, semanticVersion = "v2", 2
-			id, predecessor = "proofkit.spec-proof-bundle-admission.input.v2.json-schema", "proofkit.spec-proof-bundle-admission.input.v1.json-schema"
+			retiredIDs = append(retiredIDs, prefix+".v1.json-schema")
 		}
+		id := prefix + "." + contractVersion + ".json-schema"
+		predecessor := retiredIDs[len(retiredIDs)-1]
 		owner, ok := nativeStructureOwner(id)
 		if !ok || owner.direction != row.direction || !slices.Equal(owner.commands, []string{row.command}) || !slices.Equal(owner.predecessors, []string{predecessor}) {
 			t.Fatalf("wrong native owner binding: %s", id)
@@ -70,8 +74,11 @@ func TestAdmissionRecordStructuresConserveIdentityAndRetirePredecessors(t *testi
 		if !equalPublishedSchema(variants[0].(map[string]any)["schema"], row.build()) {
 			t.Fatalf("schema is not native-owner derived: %s", id)
 		}
-		if _, exists := published[predecessor]; exists {
-			t.Fatalf("obsolete predecessor %s remains", predecessor)
+		for _, retired := range retiredIDs {
+			_, registered := nativeStructureOwner(retired)
+			if _, exists := published[retired]; exists || registered {
+				t.Fatalf("obsolete predecessor %s remains", retired)
+			}
 		}
 		binding := commandAt(contract, row.command)[row.direction+"Contract"].(map[string]any)
 		if binding["rootDefinitionRef"] != id || binding["rootDefinitionDigest"] != definition["canonicalDigest"] ||
@@ -116,8 +123,45 @@ func TestAdmissionRecordStructuresConserveIdentityAndRetirePredecessors(t *testi
 	}
 }
 
+func TestLiteralPathConsumersRejectRetiredIdentities(t *testing.T) {
+	contract := readFixtureContract(t, filepath.Join("..", "..", ".."))
+	definitions, err := admitDefinitions(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admitNativeStructureConsumers(contract, definitions); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct{ command, direction string }{
+		{"capability-map-admission", "input"},
+		{"capability-map-admission", "output"},
+		{"repo-profile-admission", "input"},
+	} {
+		t.Run(row.command+"/"+row.direction, func(t *testing.T) {
+			binding := commandAt(contract, row.command)[row.direction+"Contract"].(map[string]any)
+			retired := "proofkit." + row.command + "." + row.direction + ".v1"
+			for _, mutation := range []struct {
+				field, reason string
+				value         any
+			}{
+				{"contractId", "violates native semantic contract identity", retired},
+				{"schemaVersion", "violates native semantic contract identity", json.Number("2")},
+				{"rootDefinitionRef", "violates native structure consumer ownership", retired + ".json-schema"},
+			} {
+				original := binding[mutation.field]
+				binding[mutation.field] = mutation.value
+				err := admitNativeStructureConsumers(contract, definitions)
+				binding[mutation.field] = original
+				if err == nil || !strings.Contains(err.Error(), row.command+" "+row.direction+" contract "+mutation.reason) {
+					t.Fatalf("%s drift did not reach its consumer guard: %v", mutation.field, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRepoProfileTransitionalVersionRemainsOptional(t *testing.T) {
-	owner, ok := nativeStructureOwner("proofkit.repo-profile-admission.input.v1.json-schema")
+	owner, ok := nativeStructureOwner("proofkit.repo-profile-admission.input.v2.json-schema")
 	if !ok {
 		t.Fatal("missing repo profile owner")
 	}

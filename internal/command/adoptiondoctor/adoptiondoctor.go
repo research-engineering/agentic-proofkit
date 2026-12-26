@@ -341,11 +341,17 @@ func adoptionGaps(input Input) []gap {
 				Touched:      candidateTouched,
 			})
 		}
-		for _, precondition := range candidate.BlockedPreconditions {
+		for index, precondition := range candidate.BlockedPreconditions {
+			// These are sorted, unique reasons without caller-supplied IDs.
+			// Ordinals distinguish them within this report only.
+			id := candidate.BoundaryID + ".blocked-precondition"
+			if len(candidate.BlockedPreconditions) > 1 {
+				id += fmt.Sprintf(".%03d", index+1)
+			}
 			gaps = append(gaps, gap{
 				origin:       inputRecordOrigin{recordKindCandidateBoundary, candidate.BoundaryID},
 				EvidenceRefs: candidate.AffectedPaths,
-				GapID:        candidate.BoundaryID + ".blocked-precondition",
+				GapID:        id,
 				Kind:         gapKindBlockedPrecondition,
 				Message:      precondition,
 				Owner:        candidate.CandidateOwner,
@@ -372,11 +378,29 @@ func adoptionGaps(input Input) []gap {
 		}
 	}
 	gaps = append(gaps, staleAuthorityGaps(input.StaleAuthority, touched, input.CheckedScope)...)
+	// Generated gap families have distinct suffixes. Explicit precondition
+	// IDs are unrestricted within the rule grammar and can name any of them.
+	// Reserve every natural name before resolving collisions so an escape
+	// cannot displace a distinct caller ID or impersonate the no-gaps action.
+	reserved := map[string]int{"no-gaps": 1}
+	for _, item := range gaps {
+		reserved[item.GapID]++
+	}
 	for _, blocked := range input.BlockedPreconditions {
+		reserved[blocked.PreconditionID]++
+	}
+	for _, blocked := range input.BlockedPreconditions {
+		id := blocked.PreconditionID
+		if reserved[id] > 1 {
+			for reserved[id] != 0 {
+				id += ".caller"
+			}
+			reserved[id] = 1
+		}
 		gaps = append(gaps, gap{
 			origin:       inputRecordOrigin{recordKindBlockedPrecondition, blocked.PreconditionID},
 			EvidenceRefs: blocked.EvidenceRefs,
-			GapID:        blocked.PreconditionID,
+			GapID:        id,
 			Kind:         gapKindBlockedPrecondition,
 			Message:      blocked.Reason,
 			Owner:        blocked.Owner,

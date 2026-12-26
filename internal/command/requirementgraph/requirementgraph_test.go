@@ -3,6 +3,7 @@ package requirementgraph
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -234,6 +235,81 @@ func TestAdmitOutputRejectsFieldsAndKindsOutsideTheirEvidencePlane(t *testing.T)
 			t.Fatalf("AdmitOutput() error = %v, want native execution kind rejection", err)
 		}
 	})
+}
+
+func TestGraphRangeUsesExactSourcePath(t *testing.T) {
+	for _, path := range []string{" src/handler.go", "src/handler.go "} {
+		input := graphPermutationInput(t)
+		original := input["codeSources"].([]any)[0].(map[string]any)
+		node := input["codeTopology"].(map[string]any)["nodes"].([]any)[1].(map[string]any)
+		node["sourcePath"] = path
+		second := map[string]any{"path": path, "content": original["content"]}
+		for _, tc := range []struct {
+			sources []any
+			want    string
+		}{
+			{[]any{original}, "unverified"},
+			{[]any{second}, "verified"},
+			{[]any{original, second}, "verified"},
+		} {
+			input["codeSources"] = tc.sources
+			output, err := Build(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replayed, err := AdmitOutput(decodedGraphOutput(t, output), output["snapshotId"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := graphCodeNodeByKind(t, replayed, "source_range")
+			if got["sourceId"] != path || got["rangeVerification"] != tc.want {
+				t.Fatalf("range for %q with sources %v: got %q, %v, want %s", path, tc.sources, got["sourceId"], got["rangeVerification"], tc.want)
+			}
+		}
+		second["content"] = "different content"
+		if _, err := Build(input); err == nil || !strings.Contains(err.Error(), "sourceDigest") {
+			t.Fatalf("path %q lost its own digest check: %v", path, err)
+		}
+		input["codeSources"] = []any{original, original}
+		if _, err := Build(input); err == nil || !strings.Contains(err.Error(), "paths must be unique") {
+			t.Fatalf("duplicate source was not rejected: %v", err)
+		}
+	}
+}
+
+func TestGraphReadmissionUsesTypedPaths(t *testing.T) {
+	const codePath = "docs/risk-assessment.md"
+	const witnessPath = "inputs/task-validation.json"
+	input := graphPermutationInput(t)
+	input["context"] = graphContextWithWitness(t, nil, witnessPath)
+	input["codeSources"].([]any)[0].(map[string]any)["path"] = codePath
+	for _, raw := range input["codeTopology"].(map[string]any)["nodes"].([]any) {
+		raw.(map[string]any)["sourcePath"] = codePath
+	}
+	output, err := Build(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotID := output["snapshotId"].(string)
+	before := decodedGraphOutput(t, output)
+	replayed, err := AdmitOutput(output, snapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []map[string]any{output, replayed} {
+		if !reflect.DeepEqual(decodedGraphOutput(t, value), before) {
+			t.Fatal("reading typed paths changed graph contents")
+		}
+	}
+	node := graphCodeNodeByKind(t, replayed, "source_range")
+	node["sourceId"] = "../outside"
+	if _, err := AdmitOutput(replayed, snapshotID); err == nil {
+		t.Fatal("invalid code path accepted")
+	}
+	node["sourceId"], node["label"] = codePath, codePath
+	if _, err := AdmitOutput(replayed, snapshotID); err == nil {
+		t.Fatal("label text was treated as a path")
+	}
 }
 
 func TestBuildRejectsCodeSourceDigestMismatchAtEveryAbstractionLevel(t *testing.T) {
@@ -515,6 +591,11 @@ func graphContextFixture(t *testing.T) map[string]any {
 
 func graphContextWithTree(t *testing.T, tree map[string]any) map[string]any {
 	t.Helper()
+	return graphContextWithWitness(t, tree, "internal/consumer_test.go")
+}
+
+func graphContextWithWitness(t *testing.T, tree map[string]any, witnessPath string) map[string]any {
+	t.Helper()
 	projections := map[string]any{
 		"specTree": map[string]any{"schemaVersion": json.Number("2"), "treeId": "consumer.spec-tree", "rootNodeId": "spec.root", "callerAnnotations": []any{}, "edges": []any{}, "overlays": []any{}, "nodes": []any{map[string]any{"nodeId": "spec.root", "nodeKind": "meta_spec", "label": "Root", "displayOrder": json.Number("1"), "callerAnnotations": []any{}, "sourceRefs": []any{map[string]any{"sourceRefId": "spec.root.requirements", "sourceRefKind": "source_id", "sourceRole": "requirements", "sourceId": "consumer.requirements"}}}}},
 		"requirementSources": []any{map[string]any{
@@ -530,7 +611,7 @@ func graphContextWithTree(t *testing.T, tree map[string]any) map[string]any {
 		"proofBinding": map[string]any{
 			"schemaVersion": json.Number("1"), "bindingId": "consumer.proof-bindings",
 			"requirements":    []any{map[string]any{"claimLevel": "blocking", "nonClaims": []any{"Fixture proof requirement does not approve merge."}, "ownerId": "consumer.owner", "proofState": "witness_backed", "requirementId": "REQ-CONSUMER-001", "specPath": "docs/specs/consumer/requirements.v2.json"}},
-			"bindings":        []any{map[string]any{"commandIds": []any{"consumer.test"}, "environmentClasses": []any{"local-go"}, "requirementId": "REQ-CONSUMER-001", "scenarioId": "consumer.scenario", "witnessId": "consumer.witness", "witnessKind": "contract", "witnessPath": "internal/consumer_test.go"}},
+			"bindings":        []any{map[string]any{"commandIds": []any{"consumer.test"}, "environmentClasses": []any{"local-go"}, "requirementId": "REQ-CONSUMER-001", "scenarioId": "consumer.scenario", "witnessId": "consumer.witness", "witnessKind": "contract", "witnessPath": witnessPath}},
 			"witnessCommands": []any{map[string]any{"command": "go test ./internal", "commandId": "consumer.test", "environmentClass": "local-go"}},
 			"selection":       map[string]any{"changedPaths": []any{}, "ownerIds": []any{}, "requirementIds": []any{}},
 			"nonClaims":       []any{"Fixture proof bindings do not execute witnesses."},

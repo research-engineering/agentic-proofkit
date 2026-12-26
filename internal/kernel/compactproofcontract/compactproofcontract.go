@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/scenarioidentity"
@@ -550,11 +551,7 @@ func admitWitness(raw any, context string, columns map[string]int) (Witness, err
 	if err != nil {
 		return Witness{}, err
 	}
-	selector, err := text(column(row, columns, "selector"), context+" selector")
-	if err != nil {
-		return Witness{}, err
-	}
-	selector, err = AdmitWitnessSelector(selector, context+" selector")
+	selector, err := AdmitWitnessSelector(column(row, columns, "selector"), context+" selector")
 	if err != nil {
 		return Witness{}, err
 	}
@@ -853,12 +850,18 @@ func AdmitScenarioID(value string, context string) (string, string, error) {
 
 // AdmitWitnessSelector preserves the compact-contract owner for selector
 // identity when child projections re-admit compact witness routes.
-func AdmitWitnessSelector(value string, context string) (string, error) {
-	parts := strings.Split(value, "::")
+func AdmitWitnessSelector(raw any, context string) (string, error) {
+	value, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a valid witness selector", context)
+	}
+	// Only trailing whitespace after the anchor is text framing. Leading
+	// whitespace and every byte before the delimiter belong to the path.
+	parts := strings.Split(strings.TrimRightFunc(value, unicode.IsSpace), "::")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return "", fmt.Errorf("%s must use repo/path::stable_anchor selector identity", context)
 	}
-	sourcePath, err := admit.SafeRepoRelativePath(parts[0], context+" source path")
+	sourcePath, err := admit.RepoRelativePath(parts[0], context+" source path")
 	if err != nil {
 		return "", err
 	}

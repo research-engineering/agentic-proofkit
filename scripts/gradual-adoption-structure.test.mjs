@@ -136,6 +136,32 @@ function invoke(command, input, phase = 'passed', flags = [], inputIndex = 0, la
   return value;
 }
 
+test('guidance input v3 keeps wire v1 and requires named checks for touched enforcement', () => {
+  const command = 'gradual-adoption-guidance';
+  const binding = contract.commands.find(row => row.command === command).inputContract;
+  assert.equal(binding.contractId, 'proofkit.gradual-adoption-guidance.input.v3');
+  assert.equal(binding.rootDefinitionRef, 'proofkit.gradual-adoption-guidance.input.v3.json-schema');
+  assert.equal(binding.schemaVersion, 1);
+  for (const id of ['v1.root-shape', 'v1.json-schema', 'v2.json-schema']) {
+    assert.equal(contract.contractDefinitions.some(row => row.definitionId === 'proofkit.gradual-adoption-guidance.input.' + id), false);
+  }
+  const input = guidance();
+  input.guidanceMode = 'enforce-touched';
+  input.agentGuidance.requiredNextActions = ['Resolve the selected failure.'];
+  const profile = adoption();
+  profile.proofBinding.requirementIds = ['REQ-OTHER'];
+  for (const copied of [true, false]) {
+    profile.repository.verifierCodeCopied = copied;
+    input.sourceReport = invoke('gradual-adoption', profile, 'failed');
+    assert.equal(input.sourceReport.ruleResults.at(-1).ruleId, 'proofkit.gradual-adoption.failure.binding-requirements');
+    for (const [selector, expected] of [['002', 'failed'], ['binding-requirements', 'failed'], ['copied-verifier', copied ? 'failed' : 'passed']]) {
+      input.scopeEvidence.checkedScope = 'touched';
+      input.scopeEvidence.touchedRuleIds = ['proofkit.gradual-adoption.failure.' + selector];
+      invoke(command, input, expected);
+    }
+  }
+});
+
 test('whole public variants conserve success, reporting failure, repair and payload chains', () => {
   for (const [command, input] of [['gradual-adoption', adoption()], ['gradual-adoption-guidance', guidance()], ['gradual-adoption-bootstrap', bootstrap()]]) {
     const output = invoke(command, input);

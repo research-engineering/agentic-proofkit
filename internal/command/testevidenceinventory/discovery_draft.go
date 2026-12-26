@@ -2,6 +2,8 @@ package testevidenceinventory
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -132,10 +134,35 @@ func BuildDiscoveryDraft(raw any) (report.Record, int, error) {
 		},
 		NonClaims: admit.StringSliceToAny(discoveryScopeNonClaims(input)),
 	}
-	if err := admitReportText(record); err != nil {
+	if err := admitDiscoveryReportText(record); err != nil {
 		return report.Record{}, 1, err
 	}
 	return record, 0, nil
+}
+
+// The candidate paths and structured selector anchors are copied verbatim
+// from admitted discovery rows. Scan all composed text, including the anchors,
+// without treating those filenames as prose or changing the emitted record.
+func admitDiscoveryReportText(record report.Record) error {
+	record.Diagnostics = slices.Clone(record.Diagnostics)
+	for index, diagnostic := range record.Diagnostics {
+		if diagnostic.Key != "candidateInventory" {
+			continue
+		}
+		candidate := maps.Clone(diagnostic.Value.(map[string]any))
+		entries := slices.Clone(candidate["entries"].([]any))
+		for i, raw := range entries {
+			entry := maps.Clone(raw.(map[string]any))
+			delete(entry, "sourcePath")
+			if _, anchor, structured := strings.Cut(entry["selector"].(string), "::"); structured {
+				entry["selector"] = anchor
+			}
+			entries[i] = entry
+		}
+		candidate["entries"] = entries
+		record.Diagnostics[index].Value = candidate
+	}
+	return admitReportText(record)
 }
 
 func admitDiscoveryDraftInput(raw any) (discoveryDraftInput, error) {
@@ -270,19 +297,12 @@ func admitDiscoveredTest(raw any, index int) (discoveredTest, error) {
 	if err != nil {
 		return discoveredTest{}, err
 	}
-	selector, err := admit.DisplayOnlyCommandText(record["selector"], context+" selector")
+	sourcePath, err := admit.RepoRelativePath(record["sourcePath"], context+" sourcePath")
 	if err != nil {
 		return discoveredTest{}, err
 	}
-	sourceText, err := admit.NonEmptyText(record["sourcePath"], context+" sourcePath")
+	selector, err := admitInventorySelector(record["selector"], sourcePath, context+" selector")
 	if err != nil {
-		return discoveredTest{}, err
-	}
-	sourcePath, err := admit.SafeRepoRelativePath(sourceText, context+" sourcePath")
-	if err != nil {
-		return discoveredTest{}, err
-	}
-	if err := admit.StructuredSelectorSourcePath(selector, sourcePath, context+" selector"); err != nil {
 		return discoveredTest{}, err
 	}
 	title, err := admit.NonEmptyText(record["title"], context+" title")

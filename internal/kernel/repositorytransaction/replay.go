@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 )
@@ -61,11 +62,17 @@ func ReplayApplied(ctx context.Context, rootPath string, plan Plan, transactionI
 		}
 		return Result{}, err
 	}
+	return confirmAppliedReceipt(root, expected, plan.DesiredStateID)
+}
+
+// The caller holds the lock, has excluded pending work and observed every
+// target in its desired state. The receipt binds that state to the reviewed transaction.
+func confirmAppliedReceipt(root *os.Root, expected, desired string) (Result, error) {
 	terminal, err := readRetainedTerminalReceipt(root, expected)
 	if err != nil {
 		return Result{}, err
 	}
-	if terminal.State != StateApplied || terminal.DesiredStateID != plan.DesiredStateID {
+	if terminal.State != StateApplied || terminal.DesiredStateID != desired {
 		return Result{}, ErrReplayMismatch
 	}
 	return Result{AppliedCountKnown: true, State: StateAlreadySatisfied, TransactionID: expected}, nil

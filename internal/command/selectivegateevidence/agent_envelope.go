@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/research-engineering/agentic-proofkit/internal/command/selectivegateplan"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/agentenvelope"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/unicodepolicy"
 )
@@ -11,6 +12,7 @@ import (
 func AgentEnvelope(result Result) map[string]any {
 	sourceHash := stableHash(result.Report.JSONValue())
 	sourceContextRef := evidenceLocalID("proofkit.agent.context.selective-evidence.001", result)
+	planContextRef := evidenceLocalID("proofkit.agent.context.selective-evidence.plan", result)
 	allCommandKeys := evidenceCommandKeys(result)
 	plannedIDs := evidencePlannedCommandIDs(result)
 	commands := []map[string]any{}
@@ -29,11 +31,14 @@ func AgentEnvelope(result Result) map[string]any {
 	receiptRefs, artifactContexts, artifactContextIDs, candidateReceiptCount := evidenceReceiptRefs(result, commandIDsByKey, sourceContextRef)
 	contextRefs := []map[string]any{
 		{"kind": "evidence", "nonClaim": "The hash identifies this evidence report payload only and does not prove freshness.", "owner": "consumer_repository", "purpose": "Stable hash of the caller-provided selective gate evidence report.", "ref": sourceHash, "refId": sourceContextRef, "role": "evidence"},
-		{"kind": "evidence", "nonClaim": "The plan hash does not prove command execution or receipt freshness.", "owner": "consumer_repository", "purpose": "Stable hash of the selective gate plan used by this evidence report.", "ref": result.PlanHash, "refId": evidenceLocalID("proofkit.agent.context.selective-evidence.plan", result), "role": "generated_lookup"},
+		{"kind": "evidence", "nonClaim": "The plan hash does not prove command execution or receipt freshness.", "owner": "consumer_repository", "purpose": "Stable hash of the selective gate plan used by this evidence report.", "ref": result.PlanHash, "refId": planContextRef, "role": "generated_lookup"},
 	}
 	contextRefs = append(contextRefs, artifactContexts...)
 	blocked := []map[string]any{}
-	for index, receipt := range result.BlockedReceipts {
+	for _, receipt := range result.BlockedReceipts {
+		if _, planned := result.plannedCommandKeys[keyString(receipt.commandKey)]; !planned {
+			continue
+		}
 		refs := []any{sourceContextRef}
 		if id, found := artifactContextIDs[receipt.EvidenceRef]; found {
 			refs = append(refs, id)
@@ -43,7 +48,7 @@ func AgentEnvelope(result Result) map[string]any {
 			"evidenceRefs":   refs,
 			"nonClaim":       "Blocked receipt preconditions are caller-owned and are not resolved by proofkit.",
 			"owner":          "consumer_repository",
-			"preconditionId": fmt.Sprintf("proofkit.agent.blocked-precondition.selective-evidence.blocked-receipt.%03d", index+1),
+			"preconditionId": fmt.Sprintf("proofkit.agent.blocked-precondition.selective-evidence.blocked-receipt.%03d", len(blocked)+1),
 		})
 	}
 	for index, failure := range result.ProducerAdmissionFailures {
@@ -56,12 +61,30 @@ func AgentEnvelope(result Result) map[string]any {
 		})
 	}
 	omitted := evidenceOmissions(len(allCommandKeys)-len(commands), candidateReceiptCount-len(receiptRefs), []any{sourceContextRef})
-	retryIDs := retryCommandIDs(commandIDsByKey, result)
+	retryIDs := []any{}
+	instruction := selectivegateplan.FailureInstruction
 	escalation := "Caller should resolve listed selective evidence gaps before treating the scope as proven."
 	fanout := "bounded"
-	if len(omitted) > 0 {
-		escalation = "Caller must inspect the full selective evidence report or run a wider/full caller-owned gate."
-		fanout = "wide"
+	// Plan admission guarantees that fail_closed is equivalent to having
+	// failures. Keep observed gaps visible without recommending their retry.
+	if len(result.planFailures) > 0 {
+		fanout, escalation = "full-gate", selectivegateplan.FailureEscalation
+		for i, failure := range result.planFailures {
+			blocked = append(blocked, map[string]any{
+				"description":    failure,
+				"evidenceRefs":   []any{planContextRef},
+				"nonClaim":       "Receipts cannot resolve a failed plan.",
+				"owner":          "consumer_repository",
+				"preconditionId": fmt.Sprintf("proofkit.agent.blocked-precondition.selective-evidence.admission.plan.%03d", i+1),
+			})
+		}
+	} else {
+		retryIDs = retryCommandIDs(commandIDsByKey, result)
+		instruction = verifyInstruction(retryIDs)
+		if len(omitted) > 0 {
+			escalation = "Caller must inspect the full selective evidence report or run a wider/full caller-owned gate."
+			fanout = "wide"
+		}
 	}
 	verifyEvidence := retryIDs
 	if len(verifyEvidence) == 0 {
@@ -110,7 +133,7 @@ func AgentEnvelope(result Result) map[string]any {
 			{
 				"commandIds":   retryIDs,
 				"evidenceRefs": sortedAnyStrings(verifyEvidence),
-				"instruction":  verifyInstruction(retryIDs),
+				"instruction":  instruction,
 				"nonClaims":    sortedAnyStrings([]any{"Verify guidance does not execute commands.", "Verify guidance does not prove receipt freshness, producer admission, or merge approval."}),
 				"owner":        "consumer_repository",
 				"phase":        "verify",

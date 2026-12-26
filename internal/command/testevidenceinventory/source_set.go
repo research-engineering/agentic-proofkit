@@ -173,7 +173,7 @@ func admitSourceRows(raw any) ([]sourceRow, error) {
 	if err := assertUnique(project(result, func(row sourceRow) string { return row.SourceID }), "test evidence inventory source_id"); err != nil {
 		return nil, err
 	}
-	if err := assertUnique(project(result, func(row sourceRow) string { return row.Path }), "test evidence inventory source path"); err != nil {
+	if _, err := admit.PreserveSortedPaths(project(result, func(row sourceRow) string { return row.Path }), "test evidence inventory source path", false); err != nil {
 		return nil, err
 	}
 	sort.Slice(result, func(left, right int) bool { return result[left].SourceID < result[right].SourceID })
@@ -189,11 +189,7 @@ func admitSourceRow(raw any, index int) (sourceRow, error) {
 	if err != nil {
 		return sourceRow{}, err
 	}
-	pathText, err := admit.NonEmptyText(values[1], "test evidence inventory source "+sourceID+".path")
-	if err != nil {
-		return sourceRow{}, err
-	}
-	path, err := admit.SafeRepoRelativePath(pathText, "test evidence inventory source "+sourceID+".path")
+	path, err := admit.RepoRelativePath(values[1], "test evidence inventory source "+sourceID+".path")
 	if err != nil {
 		return sourceRow{}, err
 	}
@@ -227,11 +223,7 @@ func admitSourceTexts(raw any) (map[string]string, error) {
 		if err := admit.KnownKeys(record, []string{"path", "text"}, context); err != nil {
 			return nil, err
 		}
-		pathText, err := admit.NonEmptyText(record["path"], context+".path")
-		if err != nil {
-			return nil, err
-		}
-		path, err := admit.SafeRepoRelativePath(pathText, context+".path")
+		path, err := admit.RepoRelativePath(record["path"], context+".path")
 		if err != nil {
 			return nil, err
 		}

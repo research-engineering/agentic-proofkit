@@ -493,11 +493,7 @@ func admitRequirement(raw any) (Requirement, error) {
 	if err != nil {
 		return Requirement{}, err
 	}
-	specText, err := text(record["specPath"], "specPath")
-	if err != nil {
-		return Requirement{}, err
-	}
-	specPath, err := admit.SafeRepoRelativePath(specText, "specPath")
+	specPath, err := admit.RepoRelativePath(record["specPath"], "specPath")
 	if err != nil {
 		return Requirement{}, err
 	}
@@ -552,11 +548,7 @@ func admitBinding(raw any) (Binding, error) {
 		return Binding{}, err
 	}
 	witnessKind := record["witnessKind"].(string)
-	witnessText, err := text(record["witnessPath"], "witnessPath")
-	if err != nil {
-		return Binding{}, err
-	}
-	witnessPath, err := admit.SafeRepoRelativePath(witnessText, "witnessPath")
+	witnessPath, err := admit.RepoRelativePath(record["witnessPath"], "witnessPath")
 	if err != nil {
 		return Binding{}, err
 	}
@@ -975,11 +967,7 @@ func sortedPaths(raw any, context string) ([]string, error) {
 	}
 	result := make([]string, 0, len(values))
 	for _, value := range values {
-		pathText, err := text(value, context)
-		if err != nil {
-			return nil, err
-		}
-		pathValue, err := admit.SafeRepoRelativePath(pathText, context)
+		pathValue, err := admit.RepoRelativePath(value, context)
 		if err != nil {
 			return nil, err
 		}

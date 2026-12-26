@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/contractenv"
@@ -61,9 +62,9 @@ func BuildReport(raw any) (adoptionReportResult, error) {
 	if err != nil {
 		return adoptionReportResult{}, err
 	}
-	failures := []string{}
+	var failures adoptionFailures
 	repository := admitRepository(input.Repository, &failures)
-	module := admitModule(input.Module, &failures, "gradual adoption")
+	module := admitModule(input.Module, &failures)
 	proofBinding := admitProofBinding(input.ProofBinding, &failures)
 	witnessCommands, witnessPlan, err := admitWitnessCommands(input.NativeWitnesses, &failures)
 	if err != nil {
@@ -74,19 +75,19 @@ func BuildReport(raw any) (adoptionReportResult, error) {
 	rollback := admitRollback(input.Rollback, &failures)
 
 	if input.AdoptionMode != "non_blocking" {
-		failures = append(failures, "adoptionMode must be non_blocking")
+		failures.reject("mode", "adoptionMode must be non_blocking")
 	}
 	if input.RolloutClaim {
-		failures = append(failures, "rolloutClaim must be false for gradual adoption")
+		failures.reject("rollout-claim", "rolloutClaim must be false for gradual adoption")
 	}
 	if input.PackageVersionRef == "" {
-		failures = append(failures, "packageVersionRef must be non-empty")
+		failures.reject("package-version", "packageVersionRef must be non-empty")
 	}
 	if !sameStringSet(stringArrayFromMap(module, "requirementIds"), stringArrayFromMap(proofBinding, "requirementIds")) {
-		failures = append(failures, "module requirementIds must match proofBinding requirementIds")
+		failures.reject("binding-requirements", "module requirementIds must match proofBinding requirementIds")
 	}
 	if !sameStringSet(stringArrayFromMap(proofBinding, "witnessCommandIds"), witnessIDs(witnessCommands)) {
-		failures = append(failures, "proofBinding witnessCommandIds must match native witness command ids")
+		failures.reject("binding-commands", "proofBinding witnessCommandIds must match native witness command ids")
 	}
 
 	state := "passed"
@@ -137,7 +138,7 @@ func BuildReport(raw any) (adoptionReportResult, error) {
 				"parallelGroups": parallelGroupsFromPlan(witnessPlan),
 			}},
 		},
-		RuleResults: adoptionRuleResults(failures),
+		RuleResults: failures.results(),
 		NonClaims:   admit.StringSliceToAny(input.NonClaims),
 	}
 	return adoptionReportResult{Record: record, WitnessPlan: witnessPlan, ProfilePath: stringFromMap(repository, "profilePath")}, nil
@@ -230,21 +231,21 @@ func admitAdoptionInput(raw any) (adoptionInput, error) {
 	}, nil
 }
 
-func admitRepository(raw map[string]any, failures *[]string) map[string]any {
-	addErr(failures, admit.KnownKeys(raw, []string{"customRuleBoundary", "primaryLanguages", "profilePath", "repositoryClass", "repositoryId", "verifierCodeCopied"}, "gradual adoption repository"))
+func admitRepository(raw map[string]any, failures *adoptionFailures) map[string]any {
+	failures.check("repository.fields", admit.KnownKeys(raw, []string{"customRuleBoundary", "primaryLanguages", "profilePath", "repositoryClass", "repositoryId", "verifierCodeCopied"}, "gradual adoption repository"))
 	repositoryID, err := admit.RuleID(raw["repositoryId"], "gradual adoption repositoryId")
-	addErr(failures, err)
+	failures.check("repository.id", err)
 	repositoryClass, err := text(raw["repositoryClass"], "repositoryClass")
-	addErr(failures, err)
+	failures.check("repository.class", err)
 	profilePath, err := safePath(raw["profilePath"], "repository profilePath")
-	addErr(failures, err)
+	failures.check("repository.profile-path", err)
 	languages, err := admit.SortedTextArray(raw["primaryLanguages"], "repository primaryLanguages", false)
-	addErr(failures, err)
+	failures.check("repository.languages", err)
 	if raw["verifierCodeCopied"] != false {
-		*failures = append(*failures, "gradual adoption must not copy verifier source code")
+		failures.reject("copied-verifier", "gradual adoption must not copy verifier source code")
 	}
 	if raw["customRuleBoundary"] != "profile_only" {
-		*failures = append(*failures, "custom rule boundary must be profile_only")
+		failures.reject("custom-rule-boundary", "custom rule boundary must be profile_only")
 	}
 	return map[string]any{
 		"customRuleBoundary": "profile_only",
@@ -256,20 +257,21 @@ func admitRepository(raw map[string]any, failures *[]string) map[string]any {
 	}
 }
 
-func admitModule(raw map[string]any, failures *[]string, context string) map[string]any {
-	addErr(failures, admit.KnownKeys(raw, []string{"moduleId", "requirementIds", "specPath"}, context+" module"))
+func admitModule(raw map[string]any, failures *adoptionFailures) map[string]any {
+	const context = "gradual adoption"
+	failures.check("module.fields", admit.KnownKeys(raw, []string{"moduleId", "requirementIds", "specPath"}, context+" module"))
 	requirementIDs, err := sortedRuleIDArray(raw["requirementIds"], context+" module requirementIds")
-	addErr(failures, err)
+	failures.check("module.requirements", err)
 	if len(requirementIDs) == 0 {
-		*failures = append(*failures, "module must declare at least one requirement")
+		failures.reject("module.requirements-missing", "module must declare at least one requirement")
 	}
 	if len(requirementIDs) > 15 {
-		*failures = append(*failures, "gradual adoption module must stay bounded to at most 15 requirements")
+		failures.reject("module.requirements-limit", "gradual adoption module must stay bounded to at most 15 requirements")
 	}
 	moduleID, err := admit.RuleID(raw["moduleId"], context+" moduleId")
-	addErr(failures, err)
+	failures.check("module.id", err)
 	specPath, err := safePath(raw["specPath"], "module specPath")
-	addErr(failures, err)
+	failures.check("module.spec-path", err)
 	return map[string]any{
 		"moduleId":       moduleID,
 		"requirementIds": admit.StringSliceToAny(requirementIDs),
@@ -277,20 +279,20 @@ func admitModule(raw map[string]any, failures *[]string, context string) map[str
 	}
 }
 
-func admitProofBinding(raw map[string]any, failures *[]string) map[string]any {
-	addErr(failures, admit.KnownKeys(raw, []string{"bindingFormat", "bindingPath", "requirementIds", "witnessCommandIds"}, "gradual adoption proofBinding"))
+func admitProofBinding(raw map[string]any, failures *adoptionFailures) map[string]any {
+	failures.check("binding.fields", admit.KnownKeys(raw, []string{"bindingFormat", "bindingPath", "requirementIds", "witnessCommandIds"}, "gradual adoption proofBinding"))
 	if raw["bindingFormat"] != "requirement_to_witness" {
-		*failures = append(*failures, "proofBinding bindingFormat must be requirement_to_witness")
+		failures.reject("binding.format", "proofBinding bindingFormat must be requirement_to_witness")
 	}
 	requirementIDs, err := sortedRuleIDArray(raw["requirementIds"], "proofBinding requirementIds")
-	addErr(failures, err)
+	failures.check("binding.requirements", err)
 	witnessCommandIDs, err := sortedRuleIDArray(raw["witnessCommandIds"], "proofBinding witnessCommandIds")
-	addErr(failures, err)
+	failures.check("binding.commands", err)
 	if len(witnessCommandIDs) == 0 {
-		*failures = append(*failures, "proofBinding must declare at least one witness command")
+		failures.reject("binding.commands-missing", "proofBinding must declare at least one witness command")
 	}
 	bindingPath, err := safePath(raw["bindingPath"], "proofBinding bindingPath")
-	addErr(failures, err)
+	failures.check("binding.path", err)
 	return map[string]any{
 		"bindingFormat":     "requirement_to_witness",
 		"bindingPath":       bindingPath,
@@ -299,8 +301,8 @@ func admitProofBinding(raw map[string]any, failures *[]string) map[string]any {
 	}
 }
 
-func admitWitnessCommands(raw map[string]any, failures *[]string) ([]witnesscommand.Command, map[string]any, error) {
-	addErr(failures, admit.KnownKeys(raw, []string{"commands", "vocabulary"}, "gradual adoption nativeWitnesses"))
+func admitWitnessCommands(raw map[string]any, failures *adoptionFailures) ([]witnesscommand.Command, map[string]any, error) {
+	failures.check("witnesses.fields", admit.KnownKeys(raw, []string{"commands", "vocabulary"}, "gradual adoption nativeWitnesses"))
 	vocabulary, err := witnesscommand.AdmitVocabulary(raw["vocabulary"])
 	if err != nil {
 		return nil, nil, err
@@ -318,7 +320,7 @@ func admitWitnessCommands(raw map[string]any, failures *[]string) ([]witnesscomm
 		commands = append(commands, command)
 	}
 	if len(commands) == 0 {
-		*failures = append(*failures, "gradual adoption must declare at least one native witness command")
+		failures.reject("witnesses.commands-missing", "gradual adoption must declare at least one native witness command")
 	}
 	plan, err := witnesscommand.PlanCommands(commands)
 	if err != nil {
@@ -327,25 +329,25 @@ func admitWitnessCommands(raw map[string]any, failures *[]string) ([]witnesscomm
 	return commands, plan.JSONValue(), nil
 }
 
-func admitAgentReport(raw map[string]any, failures *[]string) map[string]any {
-	addErr(failures, admit.KnownKeys(raw, []string{"artifactPath", "outputMode", "reportKind", "routeQuestions", "schemaId"}, "gradual adoption agentReport"))
+func admitAgentReport(raw map[string]any, failures *adoptionFailures) map[string]any {
+	failures.check("report.fields", admit.KnownKeys(raw, []string{"artifactPath", "outputMode", "reportKind", "routeQuestions", "schemaId"}, "gradual adoption agentReport"))
 	if raw["reportKind"] != "proofkit.gradual-adoption" {
-		*failures = append(*failures, "agentReport reportKind must be proofkit.gradual-adoption")
+		failures.reject("report.kind", "agentReport reportKind must be proofkit.gradual-adoption")
 	}
 	if raw["outputMode"] != "non_blocking" {
-		*failures = append(*failures, "agentReport outputMode must be non_blocking")
+		failures.reject("report.output-mode", "agentReport outputMode must be non_blocking")
 	}
 	questions, err := admit.SortedTextArray(raw["routeQuestions"], "agentReport routeQuestions", false)
-	addErr(failures, err)
+	failures.check("report.route-questions", err)
 	for _, question := range standardQuestions {
 		if !contains(questions, question) {
-			*failures = append(*failures, fmt.Sprintf("agentReport routeQuestions must include %s", question))
+			failures.reject("report."+strings.ReplaceAll(question, " ", "-"), fmt.Sprintf("agentReport routeQuestions must include %s", question))
 		}
 	}
 	artifactPath, err := safePath(raw["artifactPath"], "agentReport artifactPath")
-	addErr(failures, err)
+	failures.check("report.path", err)
 	schemaID, err := admit.RuleID(raw["schemaId"], "agentReport schemaId")
-	addErr(failures, err)
+	failures.check("report.schema", err)
 	return map[string]any{
 		"artifactPath":   artifactPath,
 		"outputMode":     "non_blocking",
@@ -355,21 +357,21 @@ func admitAgentReport(raw map[string]any, failures *[]string) map[string]any {
 	}
 }
 
-func admitBudget(raw map[string]any, failures *[]string) map[string]any {
-	addErr(failures, admit.KnownKeys(raw, []string{"copiedVerifierFileCount", "customRuleCount", "maxAddedSeconds", "maxCustomRuleCount", "maxProfileLines", "maxSetupMinutes", "profileLines"}, "gradual adoption budget"))
+func admitBudget(raw map[string]any, failures *adoptionFailures) map[string]any {
+	failures.check("budget.fields", admit.KnownKeys(raw, []string{"copiedVerifierFileCount", "customRuleCount", "maxAddedSeconds", "maxCustomRuleCount", "maxProfileLines", "maxSetupMinutes", "profileLines"}, "gradual adoption budget"))
 	profileLines := nonNegativeInt(raw["profileLines"], "profileLines", failures, 1)
 	maxProfileLines := nonNegativeInt(raw["maxProfileLines"], "maxProfileLines", failures, 1)
 	customRuleCount := nonNegativeInt(raw["customRuleCount"], "customRuleCount", failures, 0)
 	maxCustomRuleCount := nonNegativeInt(raw["maxCustomRuleCount"], "maxCustomRuleCount", failures, 0)
 	copiedVerifierFileCount := nonNegativeInt(raw["copiedVerifierFileCount"], "copiedVerifierFileCount", failures, 0)
 	if copiedVerifierFileCount != 0 {
-		*failures = append(*failures, "copiedVerifierFileCount must be 0")
+		failures.reject("budget.copied-verifier-files", "copiedVerifierFileCount must be 0")
 	}
 	if profileLines > maxProfileLines {
-		*failures = append(*failures, "profileLines must not exceed maxProfileLines")
+		failures.reject("budget.profile-lines-limit", "profileLines must not exceed maxProfileLines")
 	}
 	if customRuleCount > maxCustomRuleCount {
-		*failures = append(*failures, "customRuleCount must not exceed maxCustomRuleCount")
+		failures.reject("budget.custom-rule-limit", "customRuleCount must not exceed maxCustomRuleCount")
 	}
 	return map[string]any{
 		"copiedVerifierFileCount": 0,
@@ -382,11 +384,11 @@ func admitBudget(raw map[string]any, failures *[]string) map[string]any {
 	}
 }
 
-func admitRollback(raw map[string]any, failures *[]string) map[string]any {
-	addErr(failures, admit.KnownKeys(raw, []string{"disableCommand", "owner", "versionPin"}, "gradual adoption rollback"))
+func admitRollback(raw map[string]any, failures *adoptionFailures) map[string]any {
+	failures.check("rollback.fields", admit.KnownKeys(raw, []string{"disableCommand", "owner", "versionPin"}, "gradual adoption rollback"))
 	disableCommand := ""
 	if command, err := admit.DisplayOnlyCommandText(raw["disableCommand"], "gradual adoption rollback disableCommand"); err != nil {
-		*failures = append(*failures, err.Error())
+		failures.check("rollback.disable-command", err)
 	} else {
 		disableCommand = command
 	}
@@ -397,25 +399,33 @@ func admitRollback(raw map[string]any, failures *[]string) map[string]any {
 	}
 }
 
-func adoptionRuleResults(failures []string) []report.RuleResult {
-	if len(failures) == 0 {
-		return []report.RuleResult{{
-			RuleID:      "proofkit.gradual-adoption.accepted",
-			Status:      "passed",
-			Message:     "gradual adoption profile is bounded and non-blocking",
-			Diagnostics: []report.Diagnostic{},
-		}}
+// A scope selector names the check itself. Neither the order of the failures
+// nor diagnostic text supplied by a child determines a rule ID.
+type adoptionFailures []report.RuleResult
+
+func (failures *adoptionFailures) reject(check, message string) {
+	*failures = append(*failures, report.RuleResult{
+		RuleID: "proofkit.gradual-adoption.failure." + check,
+		Status: "failed", Message: message, Diagnostics: []report.Diagnostic{},
+	})
+}
+
+func (failures *adoptionFailures) check(check string, err error) {
+	if err != nil {
+		failures.reject(check, err.Error())
 	}
-	results := make([]report.RuleResult, 0, len(failures))
-	for index, failure := range failures {
-		results = append(results, report.RuleResult{
-			RuleID:      fmt.Sprintf("proofkit.gradual-adoption.failure.%03d", index+1),
-			Status:      "failed",
-			Message:     failure,
-			Diagnostics: []report.Diagnostic{},
-		})
+}
+
+func (failures adoptionFailures) results() []report.RuleResult {
+	if len(failures) != 0 {
+		return failures
 	}
-	return results
+	return []report.RuleResult{{
+		RuleID:      "proofkit.gradual-adoption.accepted",
+		Status:      "passed",
+		Message:     "gradual adoption profile is bounded and non-blocking",
+		Diagnostics: []report.Diagnostic{},
+	}}
 }
 
 func objectField(record map[string]any, key string, context string) (map[string]any, error) {
@@ -459,14 +469,14 @@ func sortedRuleIDArray(raw any, context string) ([]string, error) {
 	return admit.SortedText(result, context, true)
 }
 
-func nonNegativeInt(raw any, context string, failures *[]string, min int) int {
+func nonNegativeInt(raw any, context string, failures *adoptionFailures, min int) int {
 	value, err := intFromRaw(raw)
 	if err != nil {
-		*failures = append(*failures, fmt.Sprintf("%s %s", context, err.Error()))
+		failures.reject("budget."+context, fmt.Sprintf("%s %s", context, err.Error()))
 		return 0
 	}
 	if value < min {
-		*failures = append(*failures, fmt.Sprintf("%s must be an integer >= %d", context, min))
+		failures.reject("budget."+context, fmt.Sprintf("%s must be an integer >= %d", context, min))
 		return 0
 	}
 	return value

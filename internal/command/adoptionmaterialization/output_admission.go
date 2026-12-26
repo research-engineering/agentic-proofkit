@@ -52,7 +52,9 @@ func AdmitPlanOutput(raw any) (Plan, error) {
 	if err != nil || !containsEvery(nonClaims, boundaryNonClaims) {
 		return Plan{}, fmt.Errorf("adoption materialization plan nonClaims are invalid")
 	}
-	manifest, err := AdmitManifest(record["manifest"])
+	// The nested transaction validates prefix spellings using its own schema
+	// version. Route closure below requires exactly the same target paths.
+	manifest, err := admitManifestRecord(record["manifest"])
 	if err != nil {
 		return Plan{}, err
 	}
