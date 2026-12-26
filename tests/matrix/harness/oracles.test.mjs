@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  axeTargetSelector, documentSecurityHeaders, glyphsSurvive, judgeAxe, judgeContent, judgeControlContrast,
+  axeTargetSelector, documentSecurityHeaders, focusBoxReady, glyphsSurvive, judgeAxe, judgeContent, judgeControlContrast,
   judgeDocumentHeaders, judgeKeyboard, judgeReflow, judgeSecurityEvents, OracleFailure, SecurityMonitor,
   textContrastThreshold,
 } from "./oracles.mjs";
@@ -68,7 +68,7 @@ test("reflow decision basis never masks one region operand behind another", () =
   const valid = {documentOverflow: 0, overflowing: [region]};
   assert.doesNotThrow(() => judgeReflow(valid));
   assert.doesNotThrow(() => judgeReflow({...valid, overflowing: [{...region, overflowX: "scroll"}]}));
-  for (const documentOverflow of [1, 2, NaN]) {
+  for (const documentOverflow of [0.25, 1, 2, NaN]) {
     refuses(judgeReflow, {...valid, documentOverflow}, "document width");
   }
   for (const change of [{role: null}, {name: ""}, {tabIndex: -1}, {overflowX: "hidden"}, {holdsGraphOrTable: false}]) {
@@ -98,6 +98,23 @@ test("content decisions isolate record cardinality, text presence and findings",
     refuses(judge, {...valid, ...change}, JSON.stringify(change));
   }
   assert.doesNotThrow(() => judge(valid));
+});
+
+test("keyboard inspection distinguishes pending scroll from settled partial visibility", () => {
+  const box = {left: 317, right: 557, top: 71.578125, bottom: 167.578125, width: 1440, height: 900};
+  assert.equal(focusBoxReady(box), true);
+  const pending = {...box, top: -44.421875, bottom: 51.578125};
+  assert.equal(focusBoxReady(pending), false);
+  assert.equal(focusBoxReady(box, pending), true);
+  const clipped = {...box, bottom: 901.109375};
+  assert.equal(focusBoxReady(clipped, box), false);
+  assert.equal(focusBoxReady(clipped, {...clipped}), true);
+  assert.equal(focusBoxReady(clipped, {...clipped, height: 899}), false);
+  const outside = {...box, top: -96, bottom: 0};
+  assert.equal(focusBoxReady(outside, outside), false);
+  for (const change of [{top: -0.25}, {left: -0.25}, {right: 1440.25}, {bottom: 900.25}, {bottom: box.top}, {right: box.left}]) {
+    assert.equal(focusBoxReady({...box, ...change}), false, JSON.stringify(change));
+  }
 });
 
 test("keyboard decisions isolate focus classification, both orders and every indicator operand", () => {

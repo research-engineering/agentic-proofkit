@@ -248,6 +248,12 @@ func TestVerifyRootManifestBoundaryRejectsDevDependencyDrift(t *testing.T) {
 		patch func(string) string
 	}{
 		{
+			name: "stale Playwright version",
+			patch: func(manifest string) string {
+				return strings.Replace(manifest, `"@playwright/test": "1.66.1"`, `"@playwright/test": "1.63.0"`, 1)
+			},
+		},
+		{
 			name: "missing schema validator",
 			patch: func(manifest string) string {
 				return strings.Replace(manifest, "    \"ajv\": \"8.20.0\",\n", "", 1)
@@ -2175,7 +2181,7 @@ func packageManifestFixture(repositoryURL string) string {
   "type": "module",
   "sideEffects": false,
   "devDependencies": {
-    "@playwright/test": "1.63.0",
+    "@playwright/test": "1.66.1",
     "ajv": "8.20.0",
     "axe-core": "4.14.1",
     "typescript": "7.1.2"

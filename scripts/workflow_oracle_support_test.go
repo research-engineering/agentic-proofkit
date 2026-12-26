@@ -401,7 +401,7 @@ func validateOwnedReleaseEnvironment(path string, jobID string, environment *yam
 // digest-pinned image reference and exact options. Every container image
 // reference must carry a sha256 digest.
 const (
-	ownedVisualContainerImage   = "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27"
+	ownedVisualContainerImage   = "mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
 	ownedVisualContainerOptions = "--user 1001 --ipc=host --init"
 )
 
