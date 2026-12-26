@@ -609,7 +609,7 @@ func verifyRootManifestBoundary(artifact rootPackageArtifact) error {
 	if manifest.SideEffects {
 		return fmt.Errorf("root package sideEffects must be false")
 	}
-	expectedDevDependencies := map[string]string{"@playwright/test": "1.63.0", "ajv": "8.20.0", "axe-core": "4.14.0", "typescript": "7.0.2"}
+	expectedDevDependencies := map[string]string{"@playwright/test": "1.63.0", "ajv": "8.20.0", "axe-core": "4.14.0", "typescript": "7.1.2"}
 	if !maps.Equal(manifest.DevDependencies, expectedDevDependencies) {
 		return fmt.Errorf("root package devDependencies must equal the source-only proof toolchain")
 	}
