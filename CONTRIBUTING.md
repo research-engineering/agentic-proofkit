@@ -73,11 +73,17 @@ predate the Firefox channel-identity repair
 ([microsoft/playwright@e5d880b](https://github.com/microsoft/playwright/commit/e5d880b05f9a1d7fb5d17dd031b53739e5e39c0e),
 Firefox r1551, first released in 1.64.0); 1.63.0 ships Firefox r1543.
 The engine fixture checks the requested launch policy. Keep the SDK pinned
-exactly, the preference enabled and all three engine gates intact. A successor
-must contain the r1551 repair and pass the WebKit select/CSP check as part of
-the joint qualification in [BROWSER-TOOLCHAIN-01 and BROWSER-BUNDLE-01](BACKLOG.md).
+exactly, the preference enabled and all three engine gates intact. For each
+stable SDK update, check the Firefox revision against r1551 and exercise
+native WebKit selects under the workspace CSP. Require all three engines to
+pass with zero retries and no unexpected console errors or policy violations.
+Check the version of fast-uri bundled into playwright-core against OSV
+using the version identified in `lib/utilsBundle.js.LICENSE`. Require zero
+published advisories for that version. A lockfile override cannot change
+the inlined copy.
+
 Remove the preference only when at least five complete Firefox runs
-of that successor without it, interleaved with control runs that keep it and
+of the pinned SDK without it, interleaved with control runs that keep it and
 including runs under host load at least as high as the 1.63.0 complete run that
 reproduced the failure (1-minute load average median 19 on 8 CPUs), all pass
 with zero retries and no navigation completion failure, and update the fixture
