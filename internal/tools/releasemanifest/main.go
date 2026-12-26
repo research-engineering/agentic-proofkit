@@ -21,6 +21,7 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/unicodepolicy"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/artifactfile"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/releasechange"
+	"github.com/research-engineering/agentic-proofkit/internal/tools/releaseevidence"
 )
 
 const (
@@ -54,26 +55,9 @@ type packRecord struct {
 	Version      string `json:"version"`
 }
 
-type pythonPackageSet struct {
-	ArtifactKind   string              `json:"artifactKind"`
-	PackageName    string              `json:"packageName"`
-	PackageVersion string              `json:"packageVersion"`
-	Packages       []pythonWheelRecord `json:"packages"`
-	SchemaVersion  int                 `json:"schemaVersion"`
-}
+type pythonPackageSet = releaseevidence.CandidateSet
 
-type pypiRegistrySet struct {
-	ArtifactKind       string              `json:"artifactKind"`
-	AuthorityChannel   string              `json:"authorityChannel"`
-	AuthorityValidator string              `json:"authorityValidator"`
-	NonClaims          []string            `json:"nonClaims"`
-	PackageName        string              `json:"packageName"`
-	PackageVersion     string              `json:"packageVersion"`
-	Packages           []pythonWheelRecord `json:"packages"`
-	Registry           string              `json:"registry"`
-	SchemaVersion      int                 `json:"schemaVersion"`
-	Source             string              `json:"source"`
-}
+type pypiRegistrySet = releaseevidence.PyPISet
 
 type npmRegistrySet struct {
 	ArtifactKind       string       `json:"artifactKind"`
@@ -88,20 +72,7 @@ type npmRegistrySet struct {
 	artifactDigest     string
 }
 
-type pythonWheelRecord struct {
-	AbiTag         string `json:"abiTag"`
-	BinarySha256   string `json:"binarySha256"`
-	Filename       string `json:"filename"`
-	Name           string `json:"name"`
-	PackageType    string `json:"packageType,omitempty"`
-	PlatformSuffix string `json:"platformSuffix"`
-	PlatformTag    string `json:"platformTag"`
-	PythonTag      string `json:"pythonTag"`
-	Sha256         string `json:"sha256"`
-	URL            string `json:"url,omitempty"`
-	Version        string `json:"version"`
-	WheelTag       string `json:"wheelTag"`
-}
+type pythonWheelRecord = releaseevidence.Wheel
 
 type releaseManifest struct {
 	ArtifactKind            string                   `json:"artifactKind"`
@@ -182,16 +153,7 @@ type assetEvidence struct {
 	Sha256   string `json:"sha256"`
 }
 
-type registryInstallEvidence struct {
-	Kind                       string `json:"kind"`
-	AuditSignaturesSha256      string `json:"auditSignaturesSha256,omitempty"`
-	AdapterSourceReportSha256  string `json:"adapterSourceReportSha256,omitempty"`
-	FailedReportSha256         string `json:"failedReportSha256,omitempty"`
-	HelpOutputSha256           string `json:"helpOutputSha256,omitempty"`
-	PackageLockSha256          string `json:"packageLockSha256,omitempty"`
-	PublishedArtifactSetSha256 string `json:"publishedArtifactSetSha256,omitempty"`
-	SuccessReportSha256        string `json:"successReportSha256,omitempty"`
-}
+type registryInstallEvidence = releaseevidence.NPMInstall
 
 type trustedPublisherSet struct {
 	NPM  *trustedpublisher.Identity
@@ -509,9 +471,13 @@ func requirePackRecordsMatchPackage(manifest packageJSON, records []packRecord, 
 	if _, err := packRecordsByFilename(records, label); err != nil {
 		return err
 	}
+	filename, ok := releaseevidence.NPMTarballName(manifest.Name, manifest.Version)
 	for _, record := range records {
 		if record.Name != manifest.Name || record.Version != manifest.Version {
 			return fmt.Errorf("%s record %s must match package.json identity %s@%s", label, record.Filename, manifest.Name, manifest.Version)
+		}
+		if !ok || record.Filename != filename {
+			return fmt.Errorf("%s filename must match the package name and version", label)
 		}
 	}
 	return nil
@@ -634,29 +600,16 @@ func requireNPMRegistryMatchesLocal(registry *npmRegistrySet, records []packReco
 }
 
 func optionalPythonPackageSet(root, path string) (*pythonPackageSet, error) {
-	out, err := readAdmittedJSON[pythonPackageSet](root, path)
+	out, err := releaseevidence.ReadCandidateSet(root, path)
 	if err != nil {
 		if errors.Is(err, artifactfile.ErrMissing) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	if out.ArtifactKind != "proofkit.python-package-set.v1" || out.SchemaVersion != 1 {
-		return nil, fmt.Errorf("%s has unexpected artifact kind or schema version", path)
-	}
-	if out.PackageName == "" || out.PackageVersion == "" || len(out.Packages) == 0 {
-		return nil, fmt.Errorf("%s must include package identity and packages", path)
-	}
 	sort.Slice(out.Packages, func(left int, right int) bool {
 		return out.Packages[left].Filename < out.Packages[right].Filename
 	})
-	// Equal counts plus per-record lookup prove set closure only when registry
-	// filenames are unique; a repeated wheel must not stand in for a missing one.
-	for index := 1; index < len(out.Packages); index++ {
-		if out.Packages[index].Filename == out.Packages[index-1].Filename {
-			return nil, fmt.Errorf("%s contains duplicate wheel filename %s", path, out.Packages[index].Filename)
-		}
-	}
 	return &out, nil
 }
 
@@ -667,75 +620,11 @@ func requirePythonPackagesMatchPackage(manifest packageJSON, packageSet *pythonP
 	if packageSet.PackageName != pythonPackageName || packageSet.PackageVersion != manifest.Version {
 		return fmt.Errorf("%s must match Python package identity %s@%s", label, pythonPackageName, manifest.Version)
 	}
-	for _, record := range packageSet.Packages {
-		if record.Name != pythonPackageName || record.Version != manifest.Version {
-			return fmt.Errorf("%s wheel %s must match Python package identity %s@%s", label, record.Filename, pythonPackageName, manifest.Version)
-		}
-	}
 	return nil
 }
 
 func optionalPyPIRegistrySet(root, path string) (*pypiRegistrySet, error) {
-	out, err := readAdmittedJSON[pypiRegistrySet](root, path)
-	if err != nil {
-		if errors.Is(err, artifactfile.ErrMissing) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	if out.ArtifactKind != "proofkit.pypi-registry-artifact-set.v1" || out.SchemaVersion != 1 {
-		return nil, fmt.Errorf("%s has unexpected artifact kind or schema version", path)
-	}
-	if out.Registry == "" || out.PackageName == "" || out.PackageVersion == "" || len(out.Packages) == 0 {
-		return nil, fmt.Errorf("%s must include registry, package identity, and packages", path)
-	}
-	definition := releasechannel.Must(releasechannel.PyPIRegistryRelease)
-	if out.AuthorityChannel != string(definition.ID) || out.AuthorityValidator != definition.AuthorityValidator {
-		return nil, fmt.Errorf("%s must carry canonical %s authority metadata", path, definition.ID)
-	}
-	if out.Registry != definition.RegistryURL {
-		return nil, fmt.Errorf("%s must carry canonical %s registry URL", path, definition.ID)
-	}
-	if out.Source != releasechannel.PyPIRegistryEvidenceSource {
-		return nil, fmt.Errorf("%s must carry %s source", path, releasechannel.PyPIRegistryEvidenceSource)
-	}
-	for _, record := range out.Packages {
-		if err := validatePyPIRegistryPackageEvidence(path, record); err != nil {
-			return nil, err
-		}
-	}
-	sort.Slice(out.Packages, func(left int, right int) bool {
-		return out.Packages[left].Filename < out.Packages[right].Filename
-	})
-	// Equal counts plus per-record lookup prove set closure only when registry
-	// filenames are unique; a repeated wheel must not stand in for a missing one.
-	for index := 1; index < len(out.Packages); index++ {
-		if out.Packages[index].Filename == out.Packages[index-1].Filename {
-			return nil, fmt.Errorf("%s contains duplicate wheel filename %s", path, out.Packages[index].Filename)
-		}
-	}
-	return &out, nil
-}
-
-func validatePyPIRegistryPackageEvidence(path string, record pythonWheelRecord) error {
-	if record.Filename == "" ||
-		record.Name == "" ||
-		record.Version == "" ||
-		record.PackageType == "" ||
-		record.PythonTag == "" ||
-		record.AbiTag == "" ||
-		record.PlatformTag == "" ||
-		record.PlatformSuffix == "" ||
-		record.WheelTag == "" ||
-		record.Sha256 == "" ||
-		record.BinarySha256 == "" ||
-		record.URL == "" {
-		return fmt.Errorf("%s packages must carry complete post-publish PyPI wheel evidence", path)
-	}
-	if record.PackageType != "bdist_wheel" {
-		return fmt.Errorf("%s package %s must be a PyPI wheel", path, record.Filename)
-	}
-	return nil
+	return releaseevidence.ReadPyPI(root, path)
 }
 
 func requirePyPIRegistryMatchesLocal(registry *pypiRegistrySet, local *pythonPackageSet, manifest packageJSON) error {
@@ -1023,56 +912,11 @@ func pythonPackageEvidenceSet(records []pythonWheelRecord) []packageEvidence {
 }
 
 func optionalRegistryInstallEvidence(root, dir string, registry *npmRegistrySet) (*registryInstallEvidence, error) {
-	var packageLock, helpOutput, auditSignatures, artifactSet, adapterSourceReport, successReport, failedReport string
-	paths := []struct {
-		path   string
-		target *string
-	}{
-		{path: filepath.Join(dir, "audit-signatures.txt"), target: &auditSignatures},
-		{path: filepath.Join(dir, "root-install-help.txt"), target: &helpOutput},
-		{path: filepath.Join(dir, "root-install-json-adapter-source.json"), target: &adapterSourceReport},
-		{path: filepath.Join(dir, "root-install-json-failed.json"), target: &failedReport},
-		{path: filepath.Join(dir, "root-install-json-success.json"), target: &successReport},
-		{path: filepath.Join(dir, "root-install-package-lock.json"), target: &packageLock},
+	var digest string
+	if registry != nil {
+		digest = registry.artifactDigest
 	}
-	missing := []string{}
-	found := 0
-	if registry == nil {
-		missing = append(missing, "published-registry-artifact-set.json")
-	} else {
-		artifactSet = registry.artifactDigest
-		found++
-	}
-	for _, item := range paths {
-		content, err := artifactfile.ReadBounded(root, item.path, maxEvidenceBytes)
-		if err != nil {
-			if errors.Is(err, artifactfile.ErrMissing) {
-				missing = append(missing, filepath.Base(item.path))
-				continue
-			}
-			return nil, fmt.Errorf("read registry install evidence %s: %w", filepath.Base(item.path), err)
-		}
-		sum := sha256.Sum256(content)
-		*item.target = hex.EncodeToString(sum[:])
-		found++
-	}
-	if found == 0 {
-		return nil, nil
-	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
-		return nil, fmt.Errorf("registry install evidence is partial; missing file(s): %s", strings.Join(missing, ", "))
-	}
-	return &registryInstallEvidence{
-		Kind:                       "root-only-npm-install",
-		AuditSignaturesSha256:      auditSignatures,
-		AdapterSourceReportSha256:  adapterSourceReport,
-		FailedReportSha256:         failedReport,
-		HelpOutputSha256:           helpOutput,
-		PackageLockSha256:          packageLock,
-		PublishedArtifactSetSha256: artifactSet,
-		SuccessReportSha256:        successReport,
-	}, nil
+	return releaseevidence.ReadNPMInstall(root, dir, digest)
 }
 
 func goModule(root string) (string, error) {

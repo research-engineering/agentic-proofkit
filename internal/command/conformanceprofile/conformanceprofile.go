@@ -518,7 +518,7 @@ func surfaceFrom(raw any) (Surface, error) {
 	if err != nil {
 		return Surface{}, err
 	}
-	required, err := stringArray(record["requiredEnvironmentClasses"], "surface "+fmt.Sprint(record["surfaceId"])+" requiredEnvironmentClasses", false, false)
+	required, err := stringArray(record["requiredEnvironmentClasses"], "surface "+fmt.Sprint(record["surfaceId"])+" requiredEnvironmentClasses", true, false)
 	if err != nil {
 		return Surface{}, err
 	}
@@ -579,11 +579,11 @@ func bindingFrom(raw any) (Binding, error) {
 	if err != nil {
 		return Binding{}, err
 	}
-	required, err := stringArray(record["requiredEnvironmentClasses"], "conformance proof binding "+requirementID+" requiredEnvironmentClasses", false, false)
+	required, err := stringArray(record["requiredEnvironmentClasses"], "conformance proof binding "+requirementID+" requiredEnvironmentClasses", true, false)
 	if err != nil {
 		return Binding{}, err
 	}
-	commands, err := displayCommandArray(record["verifyCommands"], "conformance proof binding "+requirementID+" verifyCommands", false, false)
+	commands, err := displayCommandArray(record["verifyCommands"], "conformance proof binding "+requirementID+" verifyCommands", true, false)
 	if err != nil {
 		return Binding{}, err
 	}
@@ -631,7 +631,7 @@ func witnessRefs(raw any, requirementID, bindingRecordID string) ([]WitnessRef, 
 		if err := admit.KnownKeys(record, witnessRefKeys, "conformance proof binding "+requirementID+" witnessRef"); err != nil {
 			return nil, err
 		}
-		environmentClasses, err := stringArray(record["environmentClasses"], "conformance proof binding "+requirementID+" witnessRef environmentClasses", false, false)
+		environmentClasses, err := stringArray(record["environmentClasses"], "conformance proof binding "+requirementID+" witnessRef environmentClasses", true, false)
 		if err != nil {
 			return nil, err
 		}
@@ -646,11 +646,9 @@ func witnessRefs(raw any, requirementID, bindingRecordID string) ([]WitnessRef, 
 		if role != compactproofcontract.FalsificationWitnessRole && role != compactproofcontract.PositiveWitnessRole {
 			return nil, fmt.Errorf("conformance proof binding %s witnessRef role must be positive or falsification", requirementID)
 		}
-		selector, err := nonEmptyText(record["selector"], "conformance proof binding "+requirementID+" witnessRef selector")
-		if err != nil {
-			return nil, err
-		}
-		selector, err = compactproofcontract.AdmitWitnessSelector(selector, "conformance proof binding "+requirementID+" witnessRef selector")
+		// The compact selector owner must see the exact repository path.
+		rawSelector, _ := record["selector"].(string)
+		selector, err := compactproofcontract.AdmitWitnessSelector(rawSelector, "conformance proof binding "+requirementID+" witnessRef selector")
 		if err != nil {
 			return nil, err
 		}
@@ -665,7 +663,7 @@ func witnessRefs(raw any, requirementID, bindingRecordID string) ([]WitnessRef, 
 		if routeID != expectedRouteID {
 			return nil, fmt.Errorf("conformance proof binding %s witnessRef %s route id does not match its binding, role, and selector identity", requirementID, role)
 		}
-		verifyCommands, err := displayCommandArray(record["verifyCommands"], "conformance proof binding "+requirementID+" witnessRef verifyCommands", false, false)
+		verifyCommands, err := displayCommandArray(record["verifyCommands"], "conformance proof binding "+requirementID+" witnessRef verifyCommands", true, false)
 		if err != nil {
 			return nil, err
 		}
@@ -775,6 +773,13 @@ func validateProfile(profile Profile, proofContract ProofContract, policy Policy
 		if _, selected := selectedSurfaces[surface.SurfaceID]; !selected {
 			continue
 		}
+		for _, environmentClass := range surface.PreconditionedEnvironmentClasses {
+			if _, known := policy.KnownEnvironmentClasses[environmentClass]; !known {
+				failures = append(failures, fmt.Sprintf("profile %s surface %s declares unknown environment class %s", profile.ProfileID, surface.SurfaceID, environmentClass))
+			} else if _, allowed := allowedEnvironments[environmentClass]; !allowed {
+				failures = append(failures, fmt.Sprintf("profile %s surface %s declares unallowed environment %s", profile.ProfileID, surface.SurfaceID, environmentClass))
+			}
+		}
 		for _, environmentClass := range surface.RequiredEnvironmentClasses {
 			if _, allowed := allowedEnvironments[environmentClass]; !allowed {
 				failures = append(failures, fmt.Sprintf("profile %s surface %s requires unallowed environment %s", profile.ProfileID, surface.SurfaceID, environmentClass))
@@ -799,6 +804,16 @@ func validateProfile(profile Profile, proofContract ProofContract, policy Policy
 		if _, ok := policy.BlockingStatuses[binding.BlockingStatus]; !ok {
 			failures = append(failures, fmt.Sprintf("profile %s binding %s has unallowed blocking status %s", profile.ProfileID, binding.BindingRecordID, binding.BlockingStatus))
 		}
+		// Each route can use shared binding facts or its own facts. The
+		// opposite witness and surface declarations cannot fill a route gap.
+		for _, witness := range binding.WitnessRefs {
+			if len(binding.VerifyCommands) == 0 && len(witness.VerifyCommands) == 0 {
+				failures = append(failures, fmt.Sprintf("profile %s binding %s %s witness has no effective verify commands", profile.ProfileID, binding.BindingRecordID, witness.Role))
+			}
+			if len(binding.RequiredEnvironmentClasses) == 0 && len(witness.EnvironmentClasses) == 0 {
+				failures = append(failures, fmt.Sprintf("profile %s binding %s %s witness has no effective environment classes", profile.ProfileID, binding.BindingRecordID, witness.Role))
+			}
+		}
 		for _, environmentClass := range bindingEnvironmentClasses(binding) {
 			if _, ok := allowedEnvironments[environmentClass]; !ok {
 				failures = append(failures, fmt.Sprintf("profile %s binding %s uses unallowed environment %s", profile.ProfileID, binding.BindingRecordID, environmentClass))
@@ -819,8 +834,7 @@ func validateProfile(profile Profile, proofContract ProofContract, policy Policy
 			failures = append(failures, fmt.Sprintf("profile %s required surface %s has no bindings", profile.ProfileID, surfaceID))
 		}
 	}
-	sort.Strings(failures)
-	return failures
+	return uniqueSorted(failures)
 }
 
 func buildProfileReport(profile Profile, proofContract ProofContract, policy Policy) ProfileReport {

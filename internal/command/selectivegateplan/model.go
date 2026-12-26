@@ -32,6 +32,7 @@ type generatedArtifactRule struct {
 }
 
 type generatedArtifactObligation struct {
+	Command       string
 	Generator     string
 	Path          string
 	Reason        string

@@ -32,6 +32,9 @@ func TestBuildComposesInputAcceptedByRegistryConsumer(t *testing.T) {
 	if exitCode != 0 || output["state"] != "passed" {
 		t.Fatalf("Build() exit=%d state=%v output=%#v, want passed", exitCode, output["state"], output)
 	}
+	if results := output["ruleResults"].([]any); len(results) != 2 || results[1].(map[string]any)["ruleId"] != acceptedRuleID {
+		t.Fatalf("passed composition needs downstream acceptance: %#v", results)
+	}
 	composed := composedRegistryInput(t, output)
 	assertRegistryConsumerInputMatchesExpectedFacts(t, input, composed)
 	record, consumerExit, err := registryconsumer.Build(composed)
@@ -52,9 +55,9 @@ func TestBuildRejectsDownstreamOnlyArtifactMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blockers, failures := findings(admitted)
-	if len(blockers) != 0 || len(failures) != 0 {
-		t.Fatalf("separating case failed preliminary checks: blockers=%v failures=%v", blockers, failures)
+	blockers, missing := preconditionFindings(admitted.Preconditions)
+	if failures := semanticFailures(admitted); len(blockers) != 0 || len(missing) != 0 || len(failures) != 0 {
+		t.Fatalf("separating case failed preliminary checks: blockers=%v missing=%v failures=%v", blockers, missing, failures)
 	}
 	child, childExit, childErr := registryconsumer.Build(composeRegistryConsumerInput(admitted))
 	if childErr != nil || childExit != 1 || child.State != "failed" {
@@ -69,6 +72,32 @@ func TestBuildRejectsDownstreamOnlyArtifactMismatch(t *testing.T) {
 		t.Fatalf("unexpected final-guard counters: %#v", summary)
 	}
 	assertRuleMessage(t, output, "composed registry-consumer input must be accepted by registry-consumer")
+
+	// The same incompatible input cannot gain an accepted rule by skipping the child.
+	input["preconditions"] = withoutPrecondition(t, input, "binary.smoke")
+	skipped, code, err := Build(input)
+	if err != nil || code != 1 || skipped["state"] != "failed" || skipped["registryConsumerInput"] != nil {
+		t.Fatalf("skipped downstream check: %#v, %d, %v", skipped, code, err)
+	}
+	assertRuleMessage(t, skipped, "missing required precondition: binary.smoke")
+	if got := skipped["ruleResults"].([]any); len(got) != 1 {
+		t.Fatalf("skipped downstream check reported a result: %#v", got)
+	}
+}
+
+func TestBuildReportsMixedPreconditions(t *testing.T) {
+	input := validComposeInput(t)
+	input["preconditions"] = withoutPrecondition(t, input, "binary.smoke")
+	setPreconditionState(t, input, "frozen.lock", "unavailable")
+	output, code, err := Build(input)
+	if err != nil || code != 1 || output["state"] != "blocked" || output["registryConsumerInput"] != nil {
+		t.Fatalf("mixed preconditions: %#v, %d, %v", output, code, err)
+	}
+	assertRuleMessage(t, output, "missing required precondition: binary.smoke")
+	assertRuleMessage(t, output, "precondition unavailable: frozen.lock")
+	if got := output["ruleResults"].([]any); len(got) != 1 || got[0].(map[string]any)["status"] != "blocked" {
+		t.Fatalf("mixed preconditions reported a downstream result: %#v", got)
+	}
 }
 
 func TestIntegrityShapePreservesCompositionAndFailureClassification(t *testing.T) {

@@ -110,6 +110,7 @@ func coverageStructureMutations() []coverageStructureMutation {
 		{"negative-count", func(r map[string]any) { row(r)["scenarioCount"] = json.Number("-1") }},
 		{"unknown-state", func(r map[string]any) { row(r)["coverageState"] = "proven_correct" }},
 		{"missing-scenario", func(r map[string]any) { delete(row(r)["scenarios"].([]any)[0].(map[string]any), "witnessKind") }},
+		{"unknown-witness-kind", func(r map[string]any) { row(r)["scenarios"].([]any)[0].(map[string]any)["witnessKind"] = "foreign" }},
 		{"missing-test", func(r map[string]any) {
 			delete(row(r)["tests"].([]any)[0].(map[string]any), "supersessionDeclarationRef")
 		}},

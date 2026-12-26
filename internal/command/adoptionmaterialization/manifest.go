@@ -10,6 +10,7 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/command/requirementsourceadmission"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/digest"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/repositorytransaction"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/stablejson"
 )
 
@@ -85,6 +86,22 @@ func (manifest Manifest) identityValue() map[string]any {
 }
 
 func AdmitManifest(raw any) (Manifest, error) {
+	manifest, err := admitManifestRecord(raw)
+	if err != nil {
+		return Manifest{}, err
+	}
+	paths := make([]string, 0, len(manifest.Routes)+1)
+	paths = append(paths, ProjectManifestPath)
+	for _, route := range manifest.Routes {
+		paths = append(paths, route.Path)
+	}
+	if err := repositorytransaction.ValidateTargetPrefixes(paths); err != nil {
+		return Manifest{}, fmt.Errorf("project routing manifest has conflicting portable path prefixes")
+	}
+	return manifest, nil
+}
+
+func admitManifestRecord(raw any) (Manifest, error) {
 	record, ok := raw.(map[string]any)
 	if !ok {
 		return Manifest{}, fmt.Errorf("project routing manifest must be an object")

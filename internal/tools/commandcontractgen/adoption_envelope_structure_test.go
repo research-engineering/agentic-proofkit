@@ -23,8 +23,7 @@ type adoptionEnvelopeOwner struct {
 	conditions                              map[string][]string
 }
 
-// Independently restated identities: the published contract IDs and wire
-// versions existed before these owners and must survive the cutover.
+// Independently restated semantic identities, wire versions and retired roots.
 func adoptionEnvelopeOwners() []adoptionEnvelopeOwner {
 	report := pilotadmission.ReportStructure
 	guidance := func(mode, scope, touched bool) func() map[string]any {
@@ -40,8 +39,8 @@ func adoptionEnvelopeOwners() []adoptionEnvelopeOwner {
 		return func() map[string]any { return pilotadmission.ContractInputStructure(fields...) }
 	}
 	return []adoptionEnvelopeOwner{{
-		id: "proofkit.adoption-contract-envelope.input.v4.json-schema", command: "adoption-contract-envelope", wire: "2",
-		contractID: "proofkit.adoption-contract-envelope.input.v4", rootType: "object", predecessors: []string{"proofkit.adoption-contract-envelope.input.v2.root-shape", "proofkit.adoption-contract-envelope.input.v3.root-shape", "proofkit.adoption-contract-envelope.input.v3.json-schema"},
+		id: "proofkit.adoption-contract-envelope.input.v5.json-schema", command: "adoption-contract-envelope", wire: "2",
+		contractID: "proofkit.adoption-contract-envelope.input.v5", rootType: "object", predecessors: []string{"proofkit.adoption-contract-envelope.input.v2.root-shape", "proofkit.adoption-contract-envelope.input.v3.root-shape", "proofkit.adoption-contract-envelope.input.v3.json-schema", "proofkit.adoption-contract-envelope.input.v4.json-schema"},
 		variants: map[string]func() map[string]any{
 			"01-adoption": adoptioncontract.AdoptionInputStructure, "02-bootstrap": adoptioncontract.BootstrapInputStructure,
 			"03-guidance-000": guidance(false, false, false), "04-guidance-001": guidance(true, false, false),

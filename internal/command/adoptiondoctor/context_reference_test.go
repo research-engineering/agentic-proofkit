@@ -80,6 +80,66 @@ func TestDoctorEnvelopePreservesWireContextPaths(t *testing.T) {
 	}
 }
 
+func TestDoctorBlockersHaveUnambiguousGapAndStepIDs(t *testing.T) {
+	input := completeInput()
+	input["mode"] = "warn"
+	child := input["childReports"].([]any)[0].(map[string]any)
+	child["reportId"], child["state"], child["summary"] = "review", "failed", "Repair the source."
+	candidate := map[string]any{
+		"admissionState": "owner_admitted", "boundaryId": "sample", "candidateOwner": "team",
+		"blockedPreconditions": []any{"Fix tests.", "Fix docs."},
+	}
+	input["modernization"] = map[string]any{"candidateBoundaries": []any{candidate}}
+	input["blockedPreconditions"] = []any{
+		map[string]any{"preconditionId": "review.failed", "reason": "Check review.", "owner": "ops", "nonClaim": "Caller fact."},
+		map[string]any{"preconditionId": "review.failed.caller", "reason": "Check owner.", "owner": "ops", "nonClaim": "Caller fact."},
+		map[string]any{"preconditionId": "sample.blocked-precondition.001", "reason": "Check sample.", "owner": "ops", "nonClaim": "Caller fact."},
+	}
+	check := func() map[string]any {
+		t.Helper()
+		result, err := BuildResult(decodeInput(t, input))
+		if err != nil || result.Record.State != "blocked" || len(result.Gaps) != 6 || len(result.Record.RuleResults) != 6 {
+			t.Fatalf("unexpected report: err=%v state=%s gaps=%v", err, result.Record.State, result.Gaps)
+		}
+		want := map[string]string{
+			"Fix docs.": "team", "Fix tests.": "team", "Repair the source.": "consumer_repository",
+			"Check review.": "ops", "Check owner.": "ops", "Check sample.": "ops",
+		}
+		byStep := map[string]string{}
+		for i, item := range result.Gaps {
+			id := "proofkit.adoption-doctor." + item.GapID
+			rule := result.Record.RuleResults[i]
+			if _, duplicate := byStep[id]; duplicate || rule.Diagnostics[0].Value != item.GapID || rule.Message != item.Message {
+				t.Fatalf("ambiguous gap or rule identity: %s (%s)", id, item.Message)
+			}
+			if (item.Message == "Repair the source.") != (rule.Status == "warning") {
+				t.Fatalf("wrong rule disposition: %v", rule)
+			}
+			byStep[id] = item.Message
+		}
+		envelope, code := wireDoctorEnvelope(t, input)
+		if code != 1 || len(envelope["actionPlan"].([]any)) != len(want) {
+			t.Fatalf("incomplete blocked envelope: code=%d", code)
+		}
+		for _, raw := range envelope["actionPlan"].([]any) {
+			step := raw.(map[string]any)
+			id := step["stepId"].(string)
+			message, present := byStep[id]
+			if !present || step["rationale"] != message || step["owner"] != want[message] {
+				t.Fatalf("step detached from its origin: %v", step)
+			}
+			delete(byStep, id)
+			delete(want, message)
+		}
+		return envelope
+	}
+	first := check()
+	candidate["blockedPreconditions"] = []any{"Fix docs.", "Fix tests."}
+	if !reflect.DeepEqual(first, check()) {
+		t.Fatal("candidate input order changed canonical blocker identities")
+	}
+}
+
 func TestDoctorGapActionsLinkExactContextCatalog(t *testing.T) {
 	for _, prefix := range []string{"docs/task-", strings.Repeat("segment/", 70) + "task-"} {
 		t.Run(fmt.Sprintf("prefix_bytes_%d", len(prefix)), func(t *testing.T) {

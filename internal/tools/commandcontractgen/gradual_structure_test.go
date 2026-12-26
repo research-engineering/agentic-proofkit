@@ -21,6 +21,9 @@ func TestGradualStructureOwnersConserveSemanticAndWireIdentity(t *testing.T) {
 			if command == "gradual-adoption-bootstrap" || command == "gradual-adoption-guidance" {
 				version = "2"
 			}
+			if command == "gradual-adoption-guidance" && direction == "input" {
+				version = "3"
+			}
 			id := "proofkit." + command + "." + direction + ".v" + version + ".json-schema"
 			owner, exists := nativeStructureOwner(id)
 			if !exists {
@@ -40,6 +43,9 @@ func TestGradualStructureOwnersConserveSemanticAndWireIdentity(t *testing.T) {
 			if command == "gradual-adoption-guidance" || command == "gradual-adoption-bootstrap" && direction == "output" {
 				prefix := "proofkit." + command + "." + direction + ".v1"
 				want := []string{prefix + ".json-schema", prefix + ".root-shape"}
+				if command == "gradual-adoption-guidance" && direction == "input" {
+					want = append(want, "proofkit.gradual-adoption-guidance.input.v2.json-schema")
+				}
 				actual := slices.Clone(owner.predecessors)
 				slices.Sort(actual)
 				if !slices.Equal(actual, want) {
@@ -100,6 +106,36 @@ func TestGuidanceOverrideVariantsBindEveryIndependentOperand(t *testing.T) {
 		want := gradualadoption.GuidanceContractInputStructure(mask&1 != 0, mask&2 != 0, mask&4 != 0)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("override operand drift: %d", mask)
+		}
+	}
+}
+
+func TestTouchedGuidanceRejectsRetiredInputIdentities(t *testing.T) {
+	contract := readFixtureContract(t, filepath.Join("..", "..", ".."))
+	definitions, err := admitDefinitions(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admitNativeStructureConsumers(contract, definitions); err != nil {
+		t.Fatalf("current contract: %v", err)
+	}
+	for _, row := range []struct{ command, retired string }{
+		{"gradual-adoption-guidance", "proofkit.gradual-adoption-guidance.input.v2"},
+		{"adoption-contract-envelope", "proofkit.adoption-contract-envelope.input.v4"},
+	} {
+		input := commandAt(contract, row.command)["inputContract"].(map[string]any)
+		for _, change := range []struct{ field, value, reason string }{
+			{"contractId", row.retired, "native semantic contract identity"},
+			{"rootDefinitionRef", row.retired + ".json-schema", "native structure consumer ownership"},
+		} {
+			t.Run(row.command+"/"+change.field, func(t *testing.T) {
+				original := input[change.field]
+				defer func() { input[change.field] = original }()
+				input[change.field] = change.value
+				if err := admitNativeStructureConsumers(contract, definitions); err == nil || !strings.Contains(err.Error(), row.command+" input contract violates "+change.reason) {
+					t.Fatalf("retired identity was admitted or failed in the wrong owner: %v", err)
+				}
+			})
 		}
 	}
 }

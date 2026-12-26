@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/research-engineering/agentic-proofkit/internal/command/requirementbinding"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admission"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/secretjson"
@@ -81,7 +84,26 @@ func AdmitOutput(raw any, snapshotID string) (map[string]any, error) {
 	if err := validateOutputTopology(topology); err != nil {
 		return nil, err
 	}
-	findings, err := secretjson.Scan(record, "traceability_graph")
+	// admitGraphNode has applied the path policy to these exact coordinates.
+	// Keep every other field in the text scan, including labels and other IDs.
+	scan := maps.Clone(record)
+	textNodes := slices.Clone(rawNodes)
+	for index, node := range nodes {
+		var pathField string
+		switch node["evidencePlane"] {
+		case "code_traceability":
+			pathField = "sourceId"
+		case "proof_coverage":
+			pathField = "witnessPath"
+		default:
+			continue
+		}
+		textNode := maps.Clone(node)
+		delete(textNode, pathField)
+		textNodes[index] = textNode
+	}
+	scan["nodes"] = textNodes
+	findings, err := secretjson.Scan(scan, "traceability_graph")
 	if err != nil {
 		return nil, err
 	}
@@ -125,16 +147,15 @@ func admitGraphNode(node map[string]any) error {
 		if node["kind"] != "scenario" {
 			return fmt.Errorf("requirement traceability graph proof node kind must be scenario")
 		}
-		for _, key := range []string{"requirementId", "scenarioId", "witnessId", "witnessKind"} {
+		for _, key := range []string{"requirementId", "scenarioId", "witnessId"} {
 			if _, err := admit.RuleID(node[key], "requirement traceability graph proof node "+key); err != nil {
 				return err
 			}
 		}
-		witnessPath, err := admit.NonEmptyText(node["witnessPath"], "requirement traceability graph proof node witnessPath")
-		if err != nil {
+		if _, err := requirementbinding.WitnessKindShape().Admit(node["witnessKind"], "requirement traceability graph proof node witnessKind"); err != nil {
 			return err
 		}
-		if _, err := admit.SafeRepoRelativePath(witnessPath, "requirement traceability graph proof node witnessPath"); err != nil {
+		if _, err := admit.RepoRelativePath(node["witnessPath"], "requirement traceability graph proof node witnessPath"); err != nil {
 			return err
 		}
 	}
@@ -150,7 +171,11 @@ func admitGraphNode(node map[string]any) error {
 	if _, err := admit.NonEmptyText(node["kind"], "requirement traceability graph node kind"); err != nil {
 		return err
 	}
-	if _, err := admit.NonEmptyText(node["sourceId"], "requirement traceability graph node sourceId"); err != nil {
+	if plane == "code_traceability" {
+		if _, err := admit.RepoRelativePath(node["sourceId"], "requirement traceability graph code node sourceId"); err != nil {
+			return err
+		}
+	} else if _, err := admit.NonEmptyText(node["sourceId"], "requirement traceability graph node sourceId"); err != nil {
 		return err
 	}
 	if err := admitGraphNodeIdentity(node); err != nil {

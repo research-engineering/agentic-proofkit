@@ -142,14 +142,7 @@ func admitEvent(line []byte) (testEvent, error) {
 	if !validEventAction(action) {
 		return testEvent{}, decision("event.action_unknown")
 	}
-	for _, key := range []string{"FailedBuild", "Key", "OutputType", "Package", "Path", "Test", "Value"} {
-		if value, exists := record[key]; exists {
-			if _, ok := value.(string); !ok {
-				return testEvent{}, decision("event.field_type_invalid")
-			}
-		}
-	}
-	for _, key := range []string{"Output", "Time"} {
+	for _, key := range []string{"FailedBuild", "Key", "Output", "OutputType", "Package", "Path", "Test", "Time", "Value"} {
 		if value, exists := record[key]; exists {
 			if _, ok := value.(string); !ok {
 				return testEvent{}, decision("event.field_type_invalid")
@@ -160,6 +153,18 @@ func admitEvent(line []byte) (testEvent, error) {
 		if _, ok := value.(json.Number); !ok {
 			return testEvent{}, decision("event.field_type_invalid")
 		}
+		// Go 1.27 test2json emits durations on result lines and package
+		// completion. The ledger separately checks which outcomes may pass.
+		switch action {
+		case "pass", "fail", "skip", "bench":
+		default:
+			return testEvent{}, decision("event.elapsed_wrong_context")
+		}
+	}
+	// Path belongs only to the artifacts action. The selected-test runner
+	// never requests -artifacts, so no admitted event may carry this field.
+	if _, exists := record["Path"]; exists {
+		return testEvent{}, decision("event.artifact_path_wrong_context")
 	}
 	if _, exists := record["FailedBuild"]; exists && (action != "fail" || stringField(record, "Test") != "") {
 		return testEvent{}, decision("event.failed_build_wrong_context")
@@ -169,10 +174,20 @@ func admitEvent(line []byte) (testEvent, error) {
 			return testEvent{}, decision("event.attribute_field_wrong_context")
 		}
 	}
-	for _, key := range []string{"Output", "OutputType", "Path"} {
-		if _, exists := record[key]; exists && action != "output" {
-			return testEvent{}, decision("event.output_field_wrong_context")
+	_, hasOutput := record["Output"]
+	if action == "output" {
+		// Go 1.27 test2json always supplies Output, including empty error
+		// fragments. Regular output has a blank or omitted OutputType.
+		if !hasOutput {
+			return testEvent{}, decision("event.output_missing")
 		}
+		switch stringField(record, "OutputType") {
+		case "", "frame", "error", "error-continue":
+		default:
+			return testEvent{}, decision("event.output_type_invalid")
+		}
+	} else if _, hasType := record["OutputType"]; hasOutput || hasType {
+		return testEvent{}, decision("event.output_field_wrong_context")
 	}
 	return testEvent{
 		Action:      action,

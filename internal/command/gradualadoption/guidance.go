@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/adoptionmode"
@@ -198,6 +199,10 @@ func buildGuidance(raw any, options GuidanceOptions) (guidanceResult, error) {
 		return guidanceResult{}, err
 	}
 	rules := classifySourceRules(sourceReport, scopeEvidence, guidanceMode)
+	if guidanceMode == adoptionmode.EnforceTouched && scopeEvidence["checkedScope"] == adoptionmode.ScopeTouched &&
+		usesPositionalFailure(sourceReport["reportKind"].(string), rules.failed, stringArrayFromMap(scopeEvidence, "touchedRuleIds")) {
+		failures = append(failures, "enforce-touched cannot scope positional Proofkit failure IDs; regenerate the source and select stable rule IDs or check all rules")
+	}
 	failures = append(failures, guidanceModeFailures(guidanceMode, scopeEvidence["checkedScope"].(string), sourceReport, agentGuidance, modernization, rules)...)
 	if scopeEvidence["checkedScope"] == adoptionmode.ScopeNone && len(stringArrayFromMap(scopeEvidence, "touchedRuleIds")) > 0 {
 		failures = append(failures, "checkedScope none must not declare touchedRuleIds")
@@ -556,6 +561,21 @@ func admitCandidateBoundary(raw map[string]any, index int, failures *[]string) m
 type sourceRules struct {
 	failed, warnings, checkedFailures, blockers []string
 	hasSkip, hasCheckedSkip                     bool
+}
+
+// Proofkit's <report-kind>.failure.NNN denotes a position in one report.
+// Neither a legacy selection nor a positional failure can prove exclusion
+// from a different report. Other producers own their own ID conventions.
+func usesPositionalFailure(kind string, failures, selectors []string) bool {
+	if !strings.HasPrefix(kind, "proofkit.") {
+		return false
+	}
+	prefix := kind + ".failure."
+	positional := func(id string) bool {
+		n, ok := strings.CutPrefix(id, prefix)
+		return ok && len(n) >= 3 && strings.Trim(n, "0123456789") == ""
+	}
+	return slices.ContainsFunc(selectors, positional) || slices.ContainsFunc(failures, positional)
 }
 
 // Interpret each rule against the same declared scope. Report state remains

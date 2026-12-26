@@ -12,6 +12,8 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/report"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/stablejson"
 	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/parser"
 )
 
 func TestBuildAdmitsSpecTree(t *testing.T) {
@@ -690,6 +692,57 @@ func TestBuildViewFailsClosedForInvalidTree(t *testing.T) {
 	_, exitCode, err := BuildViewJSON(invalidTreeInput())
 	if err == nil || exitCode != 1 || !strings.Contains(err.Error(), "cannot build requirement spec tree view from failed requirement spec tree") {
 		t.Fatalf("unexpected invalid view result exit=%d err=%v", exitCode, err)
+	}
+}
+
+func TestTreeMarkdownPreservesJSONParentage(t *testing.T) {
+	input := validTreeInput()
+	input["nodes"] = append(input["nodes"].([]any),
+		nodeRecord("leaf", "capability_spec", "Capability", 1, sourceIDRef("source.leaf", "spec.leaf")),
+		nodeRecord("sibling", "module_spec", "Sibling", 2, sourceIDRef("source.sibling", "spec.sibling")))
+	input["edges"] = append(input["edges"].([]any),
+		map[string]any{"parentNodeId": "submodule", "childNodeId": "leaf"},
+		map[string]any{"parentNodeId": "meta", "childNodeId": "sibling"})
+	view, _, err := BuildViewJSON(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := view.(map[string]any)["nodes"].([]any)
+	markdown, _, err := BuildViewMarkdown(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := []byte(markdown)
+	document := parser.New().Parse(source)
+	// Traverse the first list, the specification tree. A list item is
+	// exactly one node; its parent comes from the parsed list structure.
+	index := 0
+	var visit func(ast.Node, string)
+	visit = func(node ast.Node, parent string) {
+		if _, ok := node.(*ast.ListItem); ok {
+			if index >= len(nodes) {
+				t.Fatal("additional Markdown node")
+			}
+			want := nodes[index].(map[string]any)
+			id := want["nodeId"].(string)
+			if want["parentNodeId"] != parent || !strings.HasPrefix(markdown[node.Pos():], "- `"+id+"` ") {
+				t.Fatalf("item %d: expected %q under %q, got parent %q at offset %d", index, id, want["parentNodeId"], parent, node.Pos())
+			}
+			parent = id
+			index++
+		}
+		for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+			visit(child, parent)
+		}
+	}
+	for block := document.FirstChild(); block != nil; block = block.NextSibling() {
+		if _, ok := block.(*ast.List); ok {
+			visit(block, "")
+			break
+		}
+	}
+	if index != len(nodes) {
+		t.Fatalf("found %d Markdown nodes, want %d", index, len(nodes))
 	}
 }
 

@@ -2,6 +2,7 @@ package repositorytransaction
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -141,4 +142,52 @@ func nativeArchivedPrefix(t *testing.T, state string) (string, Plan, string) {
 		t.Fatal(err)
 	}
 	return rootPath, plan, tombstone
+}
+
+func TestArchivedCleanupFailureRetainsObservedCount(t *testing.T) {
+	for _, tc := range []struct {
+		state, action string
+		count         int
+	}{
+		{StateApplied, RecoveryResume, 1},
+		{StateRolledBack, RecoveryRollback, 0},
+	} {
+		for _, outcome := range []string{StateCleanupRequired, StateDurabilityUnknown} {
+			t.Run(tc.state+"/"+outcome, func(t *testing.T) {
+				ctx := t.Context()
+				root, plan, path := nativeArchivedPrefix(t, tc.state)
+				runtime := engine{}
+				failure := "cleanup_failed"
+				if outcome == StateDurabilityUnknown {
+					failure = tc.state + "_cleanup_durability_unknown"
+					runtime.fault = func(point failurePoint, _ int) error {
+						if point == faultAfterStateRemoval {
+							return errors.New("stop before parent sync")
+						}
+						return nil
+					}
+				} else {
+					mustWriteTestFile(t, root, path+"/unexpected", "keep", 0o600)
+				}
+				got, err := runtime.recover(ctx, root, plan.TransactionID, tc.action)
+				want := Result{State: outcome, FailureClass: failure, AppliedCount: tc.count, AppliedCountKnown: true, TransactionID: plan.TransactionID, RecoveredBy: tc.action}
+				if err != nil || got != want {
+					t.Fatalf("cleanup: %#v %v, want %#v", got, err, want)
+				}
+				if outcome == StateCleanupRequired {
+					assertTestFile(t, root, path+"/unexpected", "keep", 0o600)
+					return
+				}
+				retained, err := ReadTerminalResult(ctx, root, plan.TransactionID)
+				if err != nil || retained.State != tc.state || !retained.AppliedCountKnown || retained.AppliedCount != tc.count || retained.FailureClass != "" {
+					t.Fatalf("retained receipt: %#v %v", retained, err)
+				}
+				repeated, err := Recover(ctx, root, plan.TransactionID, tc.action)
+				retained.RecoveredBy = tc.action
+				if err != nil || repeated != retained {
+					t.Fatalf("repeated recovery: %#v %v", repeated, err)
+				}
+			})
+		}
+	}
 }

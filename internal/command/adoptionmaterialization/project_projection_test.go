@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admission"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/digest"
 )
 
 func TestProjectProjectionPreservesIndependentChildExpectations(t *testing.T) {
@@ -237,4 +238,59 @@ func routedRecords(artifacts []artifact) []RoutedProjectRecord {
 	// Input arrival order is not a second canonical route order.
 	sort.Slice(records, func(left, right int) bool { return records[left].Path > records[right].Path })
 	return records
+}
+
+func TestProjectRoutesRequireConsistentPortablePrefixes(t *testing.T) {
+	for _, tc := range []struct {
+		path    string
+		allowed bool
+	}{
+		{"proofkit/test-evidence-inventory.json", true},
+		{"Proofkit/test-evidence-inventory.json", false},
+		{"docs/Specs/inventory.json", false},
+		{"docs/specs/inventory.json", true},
+		{"Proofkits/test-evidence-inventory.json", true},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			root := t.TempDir()
+			raw := validRequest(t, root)
+			manifest, records := projectFixtureRecords(t, raw)
+			initial, err := AdmitMaterializedProject(manifest, records)
+			if err != nil || initial.Project == nil {
+				t.Fatalf("initial project: %v", err)
+			}
+			projection, err := initial.Project.JSONValue()
+			if err != nil {
+				t.Fatal(err)
+			}
+			inventory := raw["testEvidenceInventory"].(map[string]any)
+			prior := inventory["path"].(string)
+			inventory["path"] = tc.path
+			for i, route := range manifest.Routes {
+				if route.Path == prior {
+					manifest.Routes[i].Path = tc.path
+				}
+			}
+			for i, record := range records {
+				if record.Path == prior {
+					records[i].Path = tc.path
+				}
+			}
+			sort.Slice(manifest.Routes, func(i, j int) bool { return manifest.Routes[i].Path < manifest.Routes[j].Path })
+			manifest.ManifestID, err = digest.StableJSONSHA256Ref(manifest.identityValue())
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection["manifest"] = manifest.JSONValue()
+			_, planErr := BuildPlan(t.Context(), raw, root)
+			_, manifestErr := AdmitManifest(manifest.JSONValue())
+			materialized, childErr := AdmitMaterializedProject(manifest, records)
+			replay, replayErr := AdmitProject(projection)
+			if (planErr == nil) != tc.allowed || (manifestErr == nil) != tc.allowed ||
+				(childErr == nil && materialized.ClosureAdmitted && materialized.Project != nil) != tc.allowed ||
+				(replayErr == nil && replay != nil) != tc.allowed {
+				t.Fatalf("allowed=%t plan=%v manifest=%v materialized=%v replay=%v", tc.allowed, planErr, manifestErr, childErr, replayErr)
+			}
+		})
+	}
 }
