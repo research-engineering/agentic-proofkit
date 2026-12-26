@@ -470,6 +470,33 @@ export function oracleControls({open, container, blockedLoad}) {
 
   test("keyboard refuses an invisible focus indicator", async ({page, matrixServers}, testInfo) => {
     await open(page, matrixServers);
+    for (const count of [1, 2]) {
+      await page.evaluate(({count, id}) => {
+        const dialog = document.createElement("dialog");
+        dialog.id = id;
+        dialog.style.backgroundColor = "var(--color-surface)";
+        for (let index = 0; index < count; index++) {
+          const button = document.createElement("button");
+          button.textContent = "Action " + index;
+          button.autofocus = index === count - 1;
+          button.style.outline = "var(--focus-width) solid var(--color-focus)";
+          dialog.append(button);
+        }
+        document.body.append(dialog);
+        dialog.showModal();
+      }, {count, id: controlId});
+      const dialog = page.locator(`#${controlId}`);
+      const last = dialog.locator("button").last();
+      try {
+        await expect(last).toBeFocused();
+        await keyboardOracle(page, testInfo.project.name);
+        await last.focus();
+        await last.evaluate(button => { button.style.outline = "none"; });
+        await expect(keyboardOracle(page, testInfo.project.name)).rejects.toThrow("keyboard: a focused element has no visible focus indicator");
+      } finally {
+        await dialog.evaluate(element => { element.close(); element.remove(); });
+      }
+    }
     await page.evaluate(() => {
       for (const element of globalThis.proofkitMatrix.tabStops()) element.style.setProperty("outline", "none", "important");
     });
@@ -478,6 +505,20 @@ export function oracleControls({open, container, blockedLoad}) {
 
   test("keyboard refuses a clipped focus indicator", async ({page, matrixServers}, testInfo) => {
     await open(page, matrixServers);
+    await keyboardOracle(page, testInfo.project.name);
+    // Clip the target itself while leaving its box, outline and ancestors unchanged.
+    const target = page.locator("button:enabled:visible, select:enabled:visible, input:enabled:visible").first();
+    await target.evaluate(element => { element.style.clipPath = "inset(0px)"; });
+    await expect(keyboardOracle(page, testInfo.project.name)).rejects.toThrow("clip path on focused element");
+    await target.evaluate(element => element.style.removeProperty("clip-path"));
+    for (const [layer, reason] of [[target, "mask on focused element"], [target.locator("xpath=.."), "mask on ancestor"]]) {
+      await layer.evaluate(element => { element.style.maskImage = "linear-gradient(black, black)"; });
+      try {
+        await expect(keyboardOracle(page, testInfo.project.name)).rejects.toThrow(reason);
+      } finally {
+        await layer.evaluate(element => element.style.removeProperty("mask-image"));
+      }
+    }
     await keyboardOracle(page, testInfo.project.name);
     await page.evaluate((selector) => {
       const clip = document.createElement("div");

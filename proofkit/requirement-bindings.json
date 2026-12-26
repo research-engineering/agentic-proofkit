@@ -1652,6 +1652,14 @@
         {
           "selector": "TestVerifyTypeScriptReportProjectionNondisclosure",
           "command": "go test ./internal/command/publicapi -run '^TestVerifyTypeScriptReportProjectionNondisclosure$'"
+        },
+        {
+          "selector": "TestCollectExportsRejectsUnsupportedDeclarationNeighbors",
+          "command": "go test ./internal/command/publicapi -run '^TestCollectExportsRejectsUnsupportedDeclarationNeighbors$'"
+        },
+        {
+          "selector": "TestVerifyTypeScriptDeclarationBoundaries",
+          "command": "go test ./internal/command/publicapi -run '^TestVerifyTypeScriptDeclarationBoundaries$'"
         }
       ],
       "commandIds": [
@@ -2380,6 +2388,16 @@
       "witnessId": "proofkit.requirement-source-admission.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestSelfHostingProofCoreCommandsAcceptCurrentRecords",
+          "command": "go test ./internal/app -run '^TestSelfHostingProofCoreCommandsAcceptCurrentRecords$'"
+        },
+        {
+          "selector": "TestSelfHostingRequirementBindingRecordsPreserveSourceAuthority",
+          "command": "go test ./internal/app -run '^TestSelfHostingRequirementBindingRecordsPreserveSourceAuthority$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2430,6 +2448,20 @@
       "witnessId": "proofkit.requirement-proof-binding.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestSelfHostingProofCoreCommandsRejectBrokenLinkage",
+          "command": "go test ./internal/app -run '^TestSelfHostingProofCoreCommandsRejectBrokenLinkage$'"
+        },
+        {
+          "selector": "TestSelfHostingRequirementBindingRecordsPreserveSourceAuthority",
+          "command": "go test ./internal/app -run '^TestSelfHostingRequirementBindingRecordsPreserveSourceAuthority$'"
+        },
+        {
+          "selector": "TestSelfHostingWitnessBackedBindingsReferenceExistingSurfaces",
+          "command": "go test ./internal/app -run '^TestSelfHostingWitnessBackedBindingsReferenceExistingSurfaces$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2456,6 +2488,20 @@
       "witnessId": "proofkit.compact-proof-contract.typed-projections",
       "witnessKind": "contract",
       "witnessPath": "internal/kernel/compactproofcontract/compactproofcontract_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestAdmitRejectsUnsafeWitnessSelectorSourcePaths",
+          "command": "go test ./internal/kernel/compactproofcontract -run '^TestAdmitRejectsUnsafeWitnessSelectorSourcePaths$'"
+        },
+        {
+          "selector": "TestStableIdentityKnownAnswerAndSameSelectorRoles",
+          "command": "go test ./internal/kernel/compactproofcontract -run '^TestStableIdentityKnownAnswerAndSameSelectorRoles$'"
+        },
+        {
+          "selector": "TestWitnessSelectorPathAndAnchorAdmission",
+          "command": "go test ./internal/kernel/compactproofcontract -run '^TestWitnessSelectorPathAndAnchorAdmission$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2469,6 +2515,16 @@
       "witnessId": "proofkit.witness-planning.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestSelfHostingProofCoreCommandsAcceptCurrentRecords",
+          "command": "go test ./internal/app -run '^TestSelfHostingProofCoreCommandsAcceptCurrentRecords$'"
+        },
+        {
+          "selector": "TestSelfHostingProofCoreCommandsRejectBrokenLinkage",
+          "command": "go test ./internal/app -run '^TestSelfHostingProofCoreCommandsRejectBrokenLinkage$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2495,6 +2551,20 @@
       "witnessId": "proofkit.witness-plan.self-hosting-command-identity",
       "witnessKind": "contract",
       "witnessPath": "internal/command/requirementbinding/projections_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestProofSliceSelectsExactPaths",
+          "command": "go test ./internal/command/requirementbinding -run '^TestProofSliceSelectsExactPaths$'"
+        },
+        {
+          "selector": "TestSelfHostingProofSliceSelectsActualWitnesses",
+          "command": "go test ./internal/command/requirementbinding -run '^TestSelfHostingProofSliceSelectsActualWitnesses$'"
+        },
+        {
+          "selector": "TestSelfHostingWitnessCommandIdentityMatchesWitnessPlan",
+          "command": "go test ./internal/command/requirementbinding -run '^TestSelfHostingWitnessCommandIdentityMatchesWitnessPlan$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2507,7 +2577,48 @@
       "scenarioId": "proofkit.spec-proof-core.selective-planning-and-evidence",
       "witnessId": "proofkit.selective-proof.boundary",
       "witnessKind": "contract",
-      "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessPath": "internal/command/selectivegateplan/selectivegateplan_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestArtifactIntegritySkipRequiresNoApplicablePaths",
+          "command": "go test ./internal/command/selectivegateplan -run '^TestArtifactIntegritySkipRequiresNoApplicablePaths$'"
+        },
+        {
+          "selector": "TestBuildFailsClosedForUncoveredUnknownEdge",
+          "command": "go test ./internal/command/selectivegateplan -run '^TestBuildFailsClosedForUncoveredUnknownEdge$'"
+        },
+        {
+          "selector": "TestBuildUsesDeclaredFallbackForCoveredUnknownEdge",
+          "command": "go test ./internal/command/selectivegateplan -run '^TestBuildUsesDeclaredFallbackForCoveredUnknownEdge$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-004",
+      "scenarioId": "proofkit.spec-proof-core.selective-evidence-admission",
+      "witnessId": "proofkit.selective-proof.evidence-admission",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/selectivegateevidence/selectivegateevidence_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildRejectsMergeSatisfyingEvidenceWithoutProducerAdmission",
+          "command": "go test ./internal/command/selectivegateevidence -run '^TestBuildRejectsMergeSatisfyingEvidenceWithoutProducerAdmission$'"
+        },
+        {
+          "selector": "TestBuildReportsMergeEvidenceWithoutApprovingMerge",
+          "command": "go test ./internal/command/selectivegateevidence -run '^TestBuildReportsMergeEvidenceWithoutApprovingMerge$'"
+        },
+        {
+          "selector": "TestProjectObligationDecisionBuildsInputAndRejectsUnroutedCommand",
+          "command": "go test ./internal/command/selectivegateevidence -run '^TestProjectObligationDecisionBuildsInputAndRejectsUnroutedCommand$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2533,7 +2644,13 @@
       "scenarioId": "proofkit.spec-proof-core.rendered-view-and-agent-envelope-non-authority",
       "witnessId": "proofkit.rendered-proof-view.boundary",
       "witnessKind": "contract",
-      "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessPath": "internal/command/requirementbrowser/structure_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestPlanStructuresAdmitEveryViewHostAndPortSelection",
+          "command": "go test ./internal/command/requirementbrowser -run '^TestPlanStructuresAdmitEveryViewHostAndPortSelection$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2614,6 +2731,20 @@
       "witnessId": "proofkit.test-inventory.normalized-output",
       "witnessKind": "contract",
       "witnessPath": "internal/command/testevidenceinventory/testevidenceinventory_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestDirectInventoryProjectionPreservesAdmittedMeaning",
+          "command": "go test ./internal/command/testevidenceinventory -run '^TestDirectInventoryProjectionPreservesAdmittedMeaning$'"
+        },
+        {
+          "selector": "TestInventoryPreservesExactSelectorPaths",
+          "command": "go test ./internal/command/testevidenceinventory -run '^TestInventoryPreservesExactSelectorPaths$'"
+        },
+        {
+          "selector": "TestInventorySourceSetPathIdentity",
+          "command": "go test ./internal/command/testevidenceinventory -run '^TestInventorySourceSetPathIdentity$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2691,12 +2822,52 @@
           "command": "go test ./internal/command/requirementcoverageview -run '^TestAdmitOutputRequiresEveryDeclaredRootField$'"
         },
         {
+          "selector": "TestAdmitOutputRequiresModeOwnedIdentity",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestAdmitOutputRequiresModeOwnedIdentity$'"
+        },
+        {
           "selector": "TestAdmitOutputRetainsFailedInventoryEntriesWithoutProjectedParents",
           "command": "go test ./internal/command/requirementcoverageview -run '^TestAdmitOutputRetainsFailedInventoryEntriesWithoutProjectedParents$'"
         },
         {
           "selector": "TestAdmitOutputValidatesEveryCoverageRowMetadataField",
           "command": "go test ./internal/command/requirementcoverageview -run '^TestAdmitOutputValidatesEveryCoverageRowMetadataField$'"
+        },
+        {
+          "selector": "TestCompactCoverageReadmissionRequiresExactRouteIDs",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCompactCoverageReadmissionRequiresExactRouteIDs$'"
+        },
+        {
+          "selector": "TestCoverageDeadZonesAccountForUnmappedTests",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageDeadZonesAccountForUnmappedTests$'"
+        },
+        {
+          "selector": "TestCoverageDeadZonesKeepSurfaceKind",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageDeadZonesKeepSurfaceKind$'"
+        },
+        {
+          "selector": "TestCoverageReadmissionReplaysDeadZoneRelations",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageReadmissionReplaysDeadZoneRelations$'"
+        },
+        {
+          "selector": "TestCoverageReadmissionUsesBindingWitnessKinds",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageReadmissionUsesBindingWitnessKinds$'"
+        },
+        {
+          "selector": "TestCoverageReadmissionUsesTypedPaths",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageReadmissionUsesTypedPaths$'"
+        },
+        {
+          "selector": "TestStructuredCoveragePreservesScenarioWitnessPairs",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestStructuredCoveragePreservesScenarioWitnessPairs$'"
+        },
+        {
+          "selector": "TestStructuredCoverageReadmissionRequiresCommandRoutes",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestStructuredCoverageReadmissionRequiresCommandRoutes$'"
+        },
+        {
+          "selector": "TestStructuredCoverageRequiresReportWideSharedCommandEnvironment",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestStructuredCoverageRequiresReportWideSharedCommandEnvironment$'"
         }
       ],
       "commandIds": [
@@ -2712,6 +2883,16 @@
       "witnessId": "proofkit.coverage-input-compose.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/command/requirementcoverageinput/requirementcoverageinput_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildComposesInputPreservesDeclaredUniverseAndAllowsDownstreamFailures",
+          "command": "go test ./internal/command/requirementcoverageinput -run '^TestBuildComposesInputPreservesDeclaredUniverseAndAllowsDownstreamFailures$'"
+        },
+        {
+          "selector": "TestComposeRetainsDeclaredTestSurfaceIdentity",
+          "command": "go test ./internal/command/requirementcoverageinput -run '^TestComposeRetainsDeclaredTestSurfaceIdentity$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2795,6 +2976,12 @@
       "witnessId": "proofkit.requirement-spec-tree-view.rendering-falsifier",
       "witnessKind": "contract",
       "witnessPath": "internal/command/requirementspectree/requirementspectree_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestTreeMarkdownPreservesJSONParentage",
+          "command": "go test ./internal/command/requirementspectree -run '^TestTreeMarkdownPreservesJSONParentage$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2954,6 +3141,20 @@
       "witnessId": "proofkit.requirement-impact-input-compose.direct-impact-input",
       "witnessKind": "contract",
       "witnessPath": "internal/command/requirementimpactinput/requirementimpactinput_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildComposesInputAndRoutesChangedBlockingRequirement",
+          "command": "go test ./internal/command/requirementimpactinput -run '^TestBuildComposesInputAndRoutesChangedBlockingRequirement$'"
+        },
+        {
+          "selector": "TestImpactCompositionPreservesExactPathIdentity",
+          "command": "go test ./internal/command/requirementimpactinput -run '^TestImpactCompositionPreservesExactPathIdentity$'"
+        },
+        {
+          "selector": "TestUncoveredGeneratedPathsSurviveImpactAdmission",
+          "command": "go test ./internal/command/requirementimpactinput -run '^TestUncoveredGeneratedPathsSurviveImpactAdmission$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -2999,6 +3200,20 @@
       "witnessId": "proofkit.requirement-authoring-plan.semantic-falsifier",
       "witnessKind": "contract",
       "witnessPath": "internal/command/requirementauthoringplan/requirement_authoring_plan_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestAuthoringReferencePathsPreservePathPolicy",
+          "command": "go test ./internal/command/requirementauthoringplan -run '^TestAuthoringReferencePathsPreservePathPolicy$'"
+        },
+        {
+          "selector": "TestAuthoringTransitionUsesFullPlanIDDomain",
+          "command": "go test ./internal/command/requirementauthoringplan -run '^TestAuthoringTransitionUsesFullPlanIDDomain$'"
+        },
+        {
+          "selector": "TestBuildComposesCandidateSourceAcceptedByAdmissionAndTransition",
+          "command": "go test ./internal/command/requirementauthoringplan -run '^TestBuildComposesCandidateSourceAcceptedByAdmissionAndTransition$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3193,6 +3408,16 @@
       "witnessId": "proofkit.proof-receipt-admission.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestProofReceiptAdmissionRejectsRiskCorpus",
+          "command": "go test ./internal/app -run '^TestProofReceiptAdmissionRejectsRiskCorpus$'"
+        },
+        {
+          "selector": "TestReceiptAuthorityCommandsAcceptAndRejectProofShape",
+          "command": "go test ./internal/app -run '^TestReceiptAuthorityCommandsAcceptAndRejectProofShape$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3206,6 +3431,16 @@
       "witnessId": "proofkit.receipt-producer-admission.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestReceiptAuthorityCommandsAcceptAndRejectProofShape",
+          "command": "go test ./internal/app -run '^TestReceiptAuthorityCommandsAcceptAndRejectProofShape$'"
+        },
+        {
+          "selector": "TestReceiptProducerAdmissionRejectsRiskCorpus",
+          "command": "go test ./internal/app -run '^TestReceiptProducerAdmissionRejectsRiskCorpus$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3219,6 +3454,12 @@
       "witnessId": "proofkit.producer-policy-self-proof.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestProducerPolicySelfProofRejectsSameChangeTupleProof",
+          "command": "go test ./internal/app -run '^TestProducerPolicySelfProofRejectsSameChangeTupleProof$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3231,7 +3472,25 @@
       "scenarioId": "proofkit.receipt-authority.spec-proof-bundle-linkage",
       "witnessId": "proofkit.spec-proof-bundle-admission.boundary",
       "witnessKind": "contract",
-      "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessPath": "internal/command/specproofbundleadmission/specproofbundleadmission_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildAcceptsCurrentBundleLinkage",
+          "command": "go test ./internal/command/specproofbundleadmission -run '^TestBuildAcceptsCurrentBundleLinkage$'"
+        },
+        {
+          "selector": "TestBuildRejectsMergeObligationLinkageFailures",
+          "command": "go test ./internal/command/specproofbundleadmission -run '^TestBuildRejectsMergeObligationLinkageFailures$'"
+        },
+        {
+          "selector": "TestBuildRejectsReceiptKindThatDoesNotCoverWitnessSelector",
+          "command": "go test ./internal/command/specproofbundleadmission -run '^TestBuildRejectsReceiptKindThatDoesNotCoverWitnessSelector$'"
+        },
+        {
+          "selector": "TestBuildRejectsUnknownReceiptSelector",
+          "command": "go test ./internal/command/specproofbundleadmission -run '^TestBuildRejectsUnknownReceiptSelector$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3244,7 +3503,17 @@
       "scenarioId": "proofkit.consumer-infra-retirement.migration-plan-retirement-gates",
       "witnessId": "proofkit.migration-plan.boundary",
       "witnessKind": "contract",
-      "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessPath": "internal/command/migrationplan/migrationplan_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBlockerReasonSlugKeepsEveryReasonCharacter",
+          "command": "go test ./internal/command/migrationplan -run '^TestBlockerReasonSlugKeepsEveryReasonCharacter$'"
+        },
+        {
+          "selector": "TestBuildGroupsParityBlockersByOwnerAndReasonWithoutLosingEvidence",
+          "command": "go test ./internal/command/migrationplan -run '^TestBuildGroupsParityBlockersByOwnerAndReasonWithoutLosingEvidence$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3253,11 +3522,57 @@
       ]
     },
     {
+      "requirementId": "REQ-PROOFKIT-RETIRE-001",
+      "scenarioId": "proofkit.consumer-infra-retirement.migration-plan-blocker-coverage",
+      "witnessId": "proofkit.migration-plan.blocker-coverage",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/migrationplan/structure_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestOutputStructureCoversReadyAndBlockedPlans",
+          "command": "go test ./internal/command/migrationplan -run '^TestOutputStructureCoversReadyAndBlockedPlans$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-RETIRE-001",
+      "scenarioId": "proofkit.consumer-infra-retirement.migration-plan-cli-retirement-gates",
+      "witnessId": "proofkit.migration-plan.cli-retirement-gates",
+      "witnessKind": "contract",
+      "witnessPath": "scripts/profile-registry-structure.test.mjs",
+      "commandIds": [
+        "proofkit.boundary-contract-check"
+      ],
+      "environmentClasses": [
+        "local-go-node"
+      ]
+    },
+    {
       "requirementId": "REQ-PROOFKIT-RETIRE-002",
       "scenarioId": "proofkit.consumer-infra-retirement.package-runtime-dependency-admission",
       "witnessId": "proofkit.package-runtime-dependency-admission.boundary",
       "witnessKind": "contract",
-      "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessPath": "internal/command/packageruntimedependency/package_runtime_dependency_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildAdmitsExternalRuntimeDependencyAndRejectsWorkspaceResolution",
+          "command": "go test ./internal/command/packageruntimedependency -run '^TestBuildAdmitsExternalRuntimeDependencyAndRejectsWorkspaceResolution$'"
+        },
+        {
+          "selector": "TestBuildRejectsLockfileIntegrityDrift",
+          "command": "go test ./internal/command/packageruntimedependency -run '^TestBuildRejectsLockfileIntegrityDrift$'"
+        },
+        {
+          "selector": "TestBuildRejectsNonSemVerPackageVersions",
+          "command": "go test ./internal/command/packageruntimedependency -run '^TestBuildRejectsNonSemVerPackageVersions$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3270,7 +3585,25 @@
       "scenarioId": "proofkit.consumer-infra-retirement.workspace-registry-admission",
       "witnessId": "proofkit.workspace-registry-admission.boundary",
       "witnessKind": "contract",
-      "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessPath": "internal/command/workspaceregistry/workspaceregistry_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestAdmittedRootScriptNamesAbsenceIsNotAnEmptyAllowlist",
+          "command": "go test ./internal/command/workspaceregistry -run '^TestAdmittedRootScriptNamesAbsenceIsNotAnEmptyAllowlist$'"
+        },
+        {
+          "selector": "TestBuildAdmitsWorkspaceRegistryAndRejectsMissingScriptTarget",
+          "command": "go test ./internal/command/workspaceregistry -run '^TestBuildAdmitsWorkspaceRegistryAndRejectsMissingScriptTarget$'"
+        },
+        {
+          "selector": "TestDeclaredScriptOptionForms",
+          "command": "go test ./internal/command/workspaceregistry -run '^TestDeclaredScriptOptionForms$'"
+        },
+        {
+          "selector": "TestRootOnlyWorkspace",
+          "command": "go test ./internal/command/workspaceregistry -run '^TestRootOnlyWorkspace$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3279,11 +3612,57 @@
       ]
     },
     {
+      "requirementId": "REQ-PROOFKIT-RETIRE-003",
+      "scenarioId": "proofkit.consumer-infra-retirement.workspace-registry-policy-statuses",
+      "witnessId": "proofkit.workspace-registry.policy-statuses",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/workspaceregistry/structure_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestOutputStructureCoversPassedFailedAndSkippedRules",
+          "command": "go test ./internal/command/workspaceregistry -run '^TestOutputStructureCoversPassedFailedAndSkippedRules$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-RETIRE-003",
+      "scenarioId": "proofkit.consumer-infra-retirement.workspace-registry-cli-policies",
+      "witnessId": "proofkit.workspace-registry.cli-policies",
+      "witnessKind": "contract",
+      "witnessPath": "scripts/profile-registry-structure.test.mjs",
+      "commandIds": [
+        "proofkit.boundary-contract-check"
+      ],
+      "environmentClasses": [
+        "local-go-node"
+      ]
+    },
+    {
       "requirementId": "REQ-PROOFKIT-RETIRE-004",
       "scenarioId": "proofkit.consumer-infra-retirement.repo-profile-admission",
       "witnessId": "proofkit.repo-profile-admission.boundary",
       "witnessKind": "contract",
-      "witnessPath": "internal/app/self_hosting_semantics_test.go",
+      "witnessPath": "internal/command/repoprofileadmission/repo_profile_admission_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildAdmitsValidRepoProfileAndRejectsRootPackageMismatch",
+          "command": "go test ./internal/command/repoprofileadmission -run '^TestBuildAdmitsValidRepoProfileAndRejectsRootPackageMismatch$'"
+        },
+        {
+          "selector": "TestBuildRejectsExternalNetworkWithoutEnvironmentClassPolicy",
+          "command": "go test ./internal/command/repoprofileadmission -run '^TestBuildRejectsExternalNetworkWithoutEnvironmentClassPolicy$'"
+        },
+        {
+          "selector": "TestProfilePathJoinsUseExactNames",
+          "command": "go test ./internal/command/repoprofileadmission -run '^TestProfilePathJoinsUseExactNames$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -3395,6 +3774,20 @@
       "witnessId": "proofkit.registry-consumer-proof-input-compose.boundary",
       "witnessKind": "contract",
       "witnessPath": "internal/command/registryconsumerinputcompose/registry_consumer_input_compose_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildComposesInputAcceptedByRegistryConsumer",
+          "command": "go test ./internal/command/registryconsumerinputcompose -run '^TestBuildComposesInputAcceptedByRegistryConsumer$'"
+        },
+        {
+          "selector": "TestBuildRejectsDownstreamOnlyArtifactMismatch",
+          "command": "go test ./internal/command/registryconsumerinputcompose -run '^TestBuildRejectsDownstreamOnlyArtifactMismatch$'"
+        },
+        {
+          "selector": "TestBuildReportsMixedPreconditions",
+          "command": "go test ./internal/command/registryconsumerinputcompose -run '^TestBuildReportsMixedPreconditions$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -4227,8 +4620,16 @@
           "command": "go test ./internal/command/externalconsumer -run '^TestBuildUsesAdmittedReleaseAuthorityProjection$'"
         },
         {
+          "selector": "TestConsumerRequiresPrettyAuthorityDigest",
+          "command": "go test ./internal/command/externalconsumer -run '^TestConsumerRequiresPrettyAuthorityDigest$'"
+        },
+        {
           "selector": "TestExpectedReleaseAuthorityOutputUsesOwnerDigest",
           "command": "go test ./internal/command/externalconsumer -run '^TestExpectedReleaseAuthorityOutputUsesOwnerDigest$'"
+        },
+        {
+          "selector": "TestExternalConsumerAdmitsProjectManifestPilot",
+          "command": "go test ./internal/command/externalconsumer -run '^TestExternalConsumerAdmitsProjectManifestPilot$'"
         }
       ],
       "commandIds": [
@@ -4282,6 +4683,18 @@
         {
           "selector": "TestBuildInputRejectsSymlinkedReleaseMetadata",
           "command": "go test ./internal/tools/releasecloseoutinput -run '^TestBuildInputRejectsSymlinkedReleaseMetadata$'"
+        },
+        {
+          "selector": "TestCloseoutBindsCurrentAttemptToPublicArchive",
+          "command": "go test ./internal/tools/releasecloseoutinput -run '^TestCloseoutBindsCurrentAttemptToPublicArchive$'"
+        },
+        {
+          "selector": "TestCloseoutManifestBindsAdmittedArtifacts",
+          "command": "go test ./internal/tools/releasecloseoutinput -run '^TestCloseoutManifestBindsAdmittedArtifacts$'"
+        },
+        {
+          "selector": "TestCloseoutRequiresRegistryInstallEvidence",
+          "command": "go test ./internal/tools/releasecloseoutinput -run '^TestCloseoutRequiresRegistryInstallEvidence$'"
         },
         {
           "selector": "TestSelfEvidenceInvokesCurrentCommandOracleOwner",
@@ -4987,6 +5400,24 @@
       "witnessId": "proofkit.capability-map-admission.trust-mode-falsifier",
       "witnessKind": "contract",
       "witnessPath": "internal/command/capabilitymapadmission/capability_map_admission_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildAuditModeAllowsMissingAnchorAsOwnerAction",
+          "command": "go test ./internal/command/capabilitymapadmission -run '^TestBuildAuditModeAllowsMissingAnchorAsOwnerAction$'"
+        },
+        {
+          "selector": "TestBuildCodeBaselineFailsMissingCandidateRequirementAndAnchor",
+          "command": "go test ./internal/command/capabilitymapadmission -run '^TestBuildCodeBaselineFailsMissingCandidateRequirementAndAnchor$'"
+        },
+        {
+          "selector": "TestCapabilityAnchorPreservesExactSelectorPaths",
+          "command": "go test ./internal/command/capabilitymapadmission -run '^TestCapabilityAnchorPreservesExactSelectorPaths$'"
+        },
+        {
+          "selector": "TestCapabilityFailuresCountDistinctMessagesAcrossAnchors",
+          "command": "go test ./internal/command/capabilitymapadmission -run '^TestCapabilityFailuresCountDistinctMessagesAcrossAnchors$'"
+        }
+      ],
       "commandIds": [
         "proofkit.go-test"
       ],
@@ -6431,6 +6862,20 @@
       "witnessId": "proofkit.requirement-semantic-diff.owner-field-falsifier",
       "witnessKind": "contract",
       "witnessPath": "internal/command/requirementdiff/requirementdiff_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildClassifiesOwnerAwareRequirementChanges",
+          "command": "go test ./internal/command/requirementdiff -run '^TestBuildClassifiesOwnerAwareRequirementChanges$'"
+        },
+        {
+          "selector": "TestDiffOutputKeepsTextAndPathsDistinct",
+          "command": "go test ./internal/command/requirementdiff -run '^TestDiffOutputKeepsTextAndPathsDistinct$'"
+        },
+        {
+          "selector": "TestDiffOutputPreservesTypedPaths",
+          "command": "go test ./internal/command/requirementdiff -run '^TestDiffOutputPreservesTypedPaths$'"
+        }
+      ],
       "commandIds": ["proofkit.go-test"],
       "environmentClasses": ["local-go"]
     },
@@ -6513,6 +6958,20 @@
       "witnessId": "proofkit.requirement-traceability.evidence-plane-falsifier",
       "witnessKind": "contract",
       "witnessPath": "internal/command/requirementgraph/requirementgraph_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestBuildKeepsTraceabilityEvidencePlanesDistinct",
+          "command": "go test ./internal/command/requirementgraph -run '^TestBuildKeepsTraceabilityEvidencePlanesDistinct$'"
+        },
+        {
+          "selector": "TestGraphRangeUsesExactSourcePath",
+          "command": "go test ./internal/command/requirementgraph -run '^TestGraphRangeUsesExactSourcePath$'"
+        },
+        {
+          "selector": "TestGraphReadmissionUsesTypedPaths",
+          "command": "go test ./internal/command/requirementgraph -run '^TestGraphReadmissionUsesTypedPaths$'"
+        }
+      ],
       "commandIds": ["proofkit.go-test"],
       "environmentClasses": ["local-go"]
     },
@@ -6624,6 +7083,10 @@
         {
           "selector": "TestScenarioParameterValuesAreSubstitutedOnce",
           "command": "go test ./internal/kernel/requirementsourcemodel -run '^TestScenarioParameterValuesAreSubstitutedOnce$'"
+        },
+        {
+          "selector": "TestScenarioReferenceValidationPreservesLiteralBoundaries",
+          "command": "go test ./internal/kernel/requirementsourcemodel -run '^TestScenarioReferenceValidationPreservesLiteralBoundaries$'"
         }
       ],
       "commandIds": ["proofkit.go-test"],
@@ -8178,6 +8641,10 @@
         {
           "selector": "TestMaterializationRejectsCrossRecordDriftAndManifestMutation",
           "command": "go test ./internal/command/adoptionmaterialization -run '^TestMaterializationRejectsCrossRecordDriftAndManifestMutation$'"
+        },
+        {
+          "selector": "TestMaterializationLegacyPlanUsesHistoricalTargetPrefixes",
+          "command": "go test ./internal/command/adoptionmaterialization -run '^TestMaterializationLegacyPlanUsesHistoricalTargetPrefixes$'"
         }
       ],
       "commandIds": ["proofkit.go-test"],
@@ -9650,6 +10117,10 @@
           "command": "go test ./internal/command/agentintegration -run '^TestLifecycleAppliesReplaysAndPreservesNeighbors$'"
         },
         {
+          "selector": "TestLifecycleInterleavedInstallationRequiresReviewedReceipt",
+          "command": "go test ./internal/command/agentintegration -run '^TestLifecycleInterleavedInstallationRequiresReviewedReceipt$'"
+        },
+        {
           "selector": "TestLifecycleRejectsChangedIdentityAndLocalEdits",
           "command": "go test ./internal/command/agentintegration -run '^TestLifecycleRejectsChangedIdentityAndLocalEdits$'"
         }
@@ -9833,6 +10304,10 @@
       "witnessKind": "contract",
       "witnessPath": "internal/kernel/repositorytransaction/replay_test.go",
       "witnessSelectors": [
+        {
+          "selector": "TestApplyRequiresReceiptForPreviouslyChangedTargets",
+          "command": "go test ./internal/kernel/repositorytransaction -run '^TestApplyRequiresReceiptForPreviouslyChangedTargets$'"
+        },
         {
           "selector": "TestReplayAppliedRequiresCurrentNativePlanAndExactRetainedResult",
           "command": "go test ./internal/kernel/repositorytransaction -run '^TestReplayAppliedRequiresCurrentNativePlanAndExactRetainedResult$'"
@@ -10225,6 +10700,10 @@
         {
           "selector": "TestProjectRetentionRejectsDigestMatchedCrossRecordContradiction",
           "command": "go test ./internal/command/adoptionmaterialization -run '^TestProjectRetentionRejectsDigestMatchedCrossRecordContradiction$'"
+        },
+        {
+          "selector": "TestProjectRoutesRequireConsistentPortablePrefixes",
+          "command": "go test ./internal/command/adoptionmaterialization -run '^TestProjectRoutesRequireConsistentPortablePrefixes$'"
         }
       ],
       "commandIds": [
@@ -11438,6 +11917,10 @@
       ],
       "witnessSelectors": [
         {
+          "selector": "TestAgentEnvelopePreservesObligationEvidencePaths",
+          "command": "go test ./internal/command/obligationdecision -run '^TestAgentEnvelopePreservesObligationEvidencePaths$'"
+        },
+        {
           "selector": "TestObligationPathAdmissionKeepsNormalizedListPolicy",
           "command": "go test ./internal/command/obligationdecision -run '^TestObligationPathAdmissionKeepsNormalizedListPolicy$'"
         },
@@ -11485,6 +11968,14 @@
       "witnessKind": "contract",
       "witnessPath": "internal/command/selectivegateevidence/envelope_relations_test.go",
       "witnessSelectors": [
+        {
+          "selector": "TestClosedPlanBlocksSelectiveEvidenceRetries",
+          "command": "go test ./internal/command/selectivegateevidence -run '^TestClosedPlanBlocksSelectiveEvidenceRetries$'"
+        },
+        {
+          "selector": "TestDuplicateDiagnosticUsesExactMembership",
+          "command": "go test ./internal/command/selectivegateevidence -run '^TestDuplicateDiagnosticUsesExactMembership$'"
+        },
         {
           "selector": "TestEnvelopeArtifactLocatorUsesExactLocalPathContext",
           "command": "go test ./internal/command/selectivegateevidence -run '^TestEnvelopeArtifactLocatorUsesExactLocalPathContext$'"
@@ -11544,6 +12035,10 @@
         {
           "selector": "TestEnvelopeWithholdsWireUnsafeArtifactRecordAndCountsLoss",
           "command": "go test ./internal/command/selectivegateevidence -run '^TestEnvelopeWithholdsWireUnsafeArtifactRecordAndCountsLoss$'"
+        },
+        {
+          "selector": "TestMatchedReceiptStatusExcludesUnexpectedTuples",
+          "command": "go test ./internal/command/selectivegateevidence -run '^TestMatchedReceiptStatusExcludesUnexpectedTuples$'"
         }
       ],
       "commandIds": [
@@ -11674,12 +12169,20 @@
           "command": "go test ./internal/command/gradualadoption -run '^TestGuidanceOptionsAndJSONShareRuleIDAdmission$'"
         },
         {
+          "selector": "TestGuidancePositionalFailureIDsCannotDefineTouchedScope",
+          "command": "go test ./internal/command/gradualadoption -run '^TestGuidancePositionalFailureIDsCannotDefineTouchedScope$'"
+        },
+        {
           "selector": "TestGuidanceSourcePartitionsSurviveActionConstruction",
           "command": "go test ./internal/command/gradualadoption -run '^TestGuidanceSourcePartitionsSurviveActionConstruction$'"
         },
         {
           "selector": "TestGuidanceUnattributedFailureIsNotARule",
           "command": "go test ./internal/command/gradualadoption -run '^TestGuidanceUnattributedFailureIsNotARule$'"
+        },
+        {
+          "selector": "TestPositionalFailureNamespaceBelongsToSource",
+          "command": "go test ./internal/command/gradualadoption -run '^TestPositionalFailureNamespaceBelongsToSource$'"
         }
       ],
       "commandIds": [
@@ -12197,6 +12700,14 @@
       "witnessPath": "internal/tools/commandoracle/events_test.go",
       "witnessSelectors": [
         {
+          "selector": "TestAdmitEventAcceptsGo127OutputMetadata",
+          "command": "go test ./internal/tools/commandoracle -run '^TestAdmitEventAcceptsGo127OutputMetadata$'"
+        },
+        {
+          "selector": "TestAdmitEventGo127ResultAndArtifactMetadata",
+          "command": "go test ./internal/tools/commandoracle -run '^TestAdmitEventGo127ResultAndArtifactMetadata$'"
+        },
+        {
           "selector": "TestAdmitEventRejectsUnknownActionAndInvalidAuxiliaryTypes",
           "command": "go test ./internal/tools/commandoracle -run '^TestAdmitEventRejectsUnknownActionAndInvalidAuxiliaryTypes$'"
         }
@@ -12296,6 +12807,10 @@
       "witnessPath": "internal/tools/releasecloseoutinput/archive_input_test.go",
       "witnessSelectors": [
         {
+          "selector": "TestLocalWheelCriterionRefusesRegistryFieldsEvenWithoutValues",
+          "command": "go test ./internal/tools/releasecloseoutinput -run '^TestLocalWheelCriterionRefusesRegistryFieldsEvenWithoutValues$'"
+        },
+        {
           "selector": "TestWheelCriterionRequiresCompletePlatformAndBinaryIdentity",
           "command": "go test ./internal/tools/releasecloseoutinput -run '^TestWheelCriterionRequiresCompletePlatformAndBinaryIdentity$'"
         }
@@ -12340,6 +12855,10 @@
         {
           "selector": "TestArchiveReplayRejectsMetadataDriftBeforeOutput",
           "command": "go test ./internal/tools/releasemanifest -run '^TestArchiveReplayRejectsMetadataDriftBeforeOutput$'"
+        },
+        {
+          "selector": "TestArchiveReplayRejectsNewPublicationForEachRegistry",
+          "command": "go test ./internal/tools/releasemanifest -run '^TestArchiveReplayRejectsNewPublicationForEachRegistry$'"
         }
       ],
       "commandIds": [
@@ -12464,6 +12983,10 @@
         {
           "selector": "TestGeneratedMirrorNeedsIndependentChangeEvenWithOverlappingPattern",
           "command": "go test ./internal/command/impact -run '^TestGeneratedMirrorNeedsIndependentChangeEvenWithOverlappingPattern$'"
+        },
+        {
+          "selector": "TestImpactFailurePathDomainIsLimitedToUncoveredOutputs",
+          "command": "go test ./internal/command/impact -run '^TestImpactFailurePathDomainIsLimitedToUncoveredOutputs$'"
         }
       ],
       "commandIds": [
@@ -12504,8 +13027,16 @@
           "command": "go test ./internal/command/selectivegateplan -run '^TestGeneratedArtifactRequiresAnIndependentSource$'"
         },
         {
+          "selector": "TestPlanFailureReadmissionPreservesPathMessages",
+          "command": "go test ./internal/command/selectivegateplan -run '^TestPlanFailureReadmissionPreservesPathMessages$'"
+        },
+        {
           "selector": "TestProofLikePathRequiresAnExactBindingOnReadmission",
           "command": "go test ./internal/command/selectivegateplan -run '^TestProofLikePathRequiresAnExactBindingOnReadmission$'"
+        },
+        {
+          "selector": "TestSharedGeneratedPathKeepsEachRuleCommand",
+          "command": "go test ./internal/command/selectivegateplan -run '^TestSharedGeneratedPathKeepsEachRuleCommand$'"
         }
       ],
       "commandIds": [
@@ -12594,6 +13125,10 @@
         {
           "selector": "TestContextSnapshotBindsExactCatalogPath",
           "command": "go test ./internal/command/requirementcontext -run '^TestContextSnapshotBindsExactCatalogPath$'"
+        },
+        {
+          "selector": "TestContextSourceRefAppliesIDLimitToComponent",
+          "command": "go test ./internal/command/requirementcontext -run '^TestContextSourceRefAppliesIDLimitToComponent$'"
         }
       ],
       "commandIds": [
@@ -12670,6 +13205,633 @@
         {
           "selector": "TestProjectStatusClosedStdoutReturnsFailure",
           "command": "go test ./internal/app -run '^TestProjectStatusClosedStdoutReturnsFailure$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-PACKAGE-002",
+      "scenarioId": "proofkit.package-boundary.readiness-policy-section-scope",
+      "witnessId": "proofkit.readiness-policy-section-scope.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/readinesscloseout/policy_table_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestReadinessSectionScopeFollowsHeadingTree",
+          "command": "go test ./internal/command/readinesscloseout -run '^TestReadinessSectionScopeFollowsHeadingTree$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-033",
+      "scenarioId": "proofkit.spec-proof-core.rollback-created-directory-ownership",
+      "witnessId": "proofkit.rollback-created-directory-ownership.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/kernel/repositorytransaction/directory_cleanup_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestApplyRejectsUnreachedDirectoriesBeforePublication",
+          "command": "go test ./internal/kernel/repositorytransaction -run '^TestApplyRejectsUnreachedDirectoriesBeforePublication$'"
+        },
+        {
+          "selector": "TestPreparingRollbackPreservesUnrecordedDirectories",
+          "command": "go test ./internal/kernel/repositorytransaction -run '^TestPreparingRollbackPreservesUnrecordedDirectories$'"
+        },
+        {
+          "selector": "TestRecoveryClosesOneUnacknowledgedDirectory",
+          "command": "go test ./internal/kernel/repositorytransaction -run '^TestRecoveryClosesOneUnacknowledgedDirectory$'"
+        },
+        {
+          "selector": "TestRecoveryRejectsUnreachedDirectoriesBeforeDirection",
+          "command": "go test ./internal/kernel/repositorytransaction -run '^TestRecoveryRejectsUnreachedDirectoriesBeforeDirection$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-033",
+      "scenarioId": "proofkit.spec-proof-core.archived-cleanup-count",
+      "witnessId": "proofkit.archived-cleanup-count.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/kernel/repositorytransaction/terminal_inspection_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestArchivedCleanupFailureRetainsObservedCount",
+          "command": "go test ./internal/kernel/repositorytransaction -run '^TestArchivedCleanupFailureRetainsObservedCount$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-003",
+      "scenarioId": "proofkit.spec-proof-core.binding-spec-path-identity",
+      "witnessId": "proofkit.binding-spec-path-identity.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/requirementbinding/input_shape_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestInputStructurePreservesCanonicalOwnerAndOutput",
+          "command": "go test ./internal/command/requirementbinding -run '^TestInputStructurePreservesCanonicalOwnerAndOutput$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-QUALITY-024",
+      "scenarioId": "proofkit.supply-chain-quality.pypi-registry-manifest-input",
+      "witnessId": "proofkit.pypi-registry-manifest-input.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/tools/pypiregistry/output_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestCaptureAndReadRejectContradictoryWheelIdentity",
+          "command": "go test ./internal/tools/pypiregistry -run '^TestCaptureAndReadRejectContradictoryWheelIdentity$'"
+        },
+        {
+          "selector": "TestCaptureRequiresWheelURLBeforeManifestAdmission",
+          "command": "go test ./internal/tools/pypiregistry -run '^TestCaptureRequiresWheelURLBeforeManifestAdmission$'"
+        },
+        {
+          "selector": "TestRunConfinesRegistryOutput",
+          "command": "go test ./internal/tools/pypiregistry -run '^TestRunConfinesRegistryOutput$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-QUALITY-012",
+      "scenarioId": "proofkit.supply-chain-quality.tarball-pilot-authority",
+      "witnessId": "proofkit.tarball-pilot-authority.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/releaseauthority/releaseauthority_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestTarballPilotSeparatesManifestFromRegistryAuthority",
+          "command": "go test ./internal/command/releaseauthority -run '^TestTarballPilotSeparatesManifestFromRegistryAuthority$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-PACKAGE-006",
+      "scenarioId": "proofkit.package-boundary.wheel-manifest-binary-version",
+      "witnessId": "proofkit.wheel-manifest-binary-version.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/tools/pythonpackage/output_boundary_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestPythonBuilderRejectsManifestVersionDrift",
+          "command": "go test ./internal/tools/pythonpackage -run '^TestPythonBuilderRejectsManifestVersionDrift$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-QUALITY-011",
+      "scenarioId": "proofkit.supply-chain-quality.required-unicode-step-environment",
+      "witnessId": "proofkit.required-unicode-step-environment.regression",
+      "witnessKind": "contract",
+      "witnessPath": "scripts/workflow_legacy_unicode_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestCILegacyUnicodeRequiresPositiveMode",
+          "command": "go test ./scripts -run '^TestCILegacyUnicodeRequiresPositiveMode$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-003",
+      "scenarioId": "proofkit.spec-proof-core.workflow-wheel-input-selectors",
+      "witnessId": "proofkit.workflow-wheel-input-selectors.regression",
+      "witnessKind": "contract",
+      "witnessPath": "scripts/validate-self-hosting-receipts_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestWitnessSelectorsIncludeWorkflowAndWheelSources",
+          "command": "go test ./scripts -run '^TestWitnessSelectorsIncludeWorkflowAndWheelSources$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-011",
+      "scenarioId": "proofkit.spec-proof-core.aggregate-guidance-rule-identity",
+      "witnessId": "proofkit.aggregate-guidance-rule-identity.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/adoptioncontract/guidance_invocation_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestAggregateTouchedRuleSurvivesEarlierRepair",
+          "command": "go test ./internal/command/adoptioncontract -run '^TestAggregateTouchedRuleSurvivesEarlierRepair$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-RETIRE-008",
+      "scenarioId": "proofkit.consumer-infra-retirement.doctor-gap-step-identity",
+      "witnessId": "proofkit.doctor-gap-step-identity.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/adoptiondoctor/context_reference_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestDoctorBlockersHaveUnambiguousGapAndStepIDs",
+          "command": "go test ./internal/command/adoptiondoctor -run '^TestDoctorBlockersHaveUnambiguousGapAndStepIDs$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-017",
+      "scenarioId": "proofkit.spec-proof-core.capability-selector-grammar",
+      "witnessId": "proofkit.capability-selector-grammar.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/capabilitymapadmission/structure_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestCapabilitySelectorGrammarMatchesNativeSplit",
+          "command": "go test ./internal/command/capabilitymapadmission -run '^TestCapabilitySelectorGrammarMatchesNativeSplit$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-002",
+      "scenarioId": "proofkit.spec-proof-core.conformance-witness-facts",
+      "witnessId": "proofkit.conformance-witness-facts.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/conformanceprofile/conformanceprofile_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestConformanceChecksSelectedPreconditionedClasses",
+          "command": "go test ./internal/command/conformanceprofile -run '^TestConformanceChecksSelectedPreconditionedClasses$'"
+        },
+        {
+          "selector": "TestConformanceEffectiveWitnessFacts",
+          "command": "go test ./internal/command/conformanceprofile -run '^TestConformanceEffectiveWitnessFacts$'"
+        },
+        {
+          "selector": "TestConformancePreservesSelectorPath",
+          "command": "go test ./internal/command/conformanceprofile -run '^TestConformancePreservesSelectorPath$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-QUALITY-004",
+      "scenarioId": "proofkit.supply-chain-quality.conformance-profile-structure",
+      "witnessId": "proofkit.conformance-profile-structure.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/conformanceprofile/structure_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestInputStructureAgreesWithNativeAdmission",
+          "command": "go test ./internal/command/conformanceprofile -run '^TestInputStructureAgreesWithNativeAdmission$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-PACKAGE-002",
+      "scenarioId": "proofkit.package-boundary.deployment-independent-findings",
+      "witnessId": "proofkit.deployment-independent-findings.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/deploymentevidenceadmission/deployment_evidence_admission_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestDeploymentChecksEndpointPolicyIndependentlyOfURL",
+          "command": "go test ./internal/command/deploymentevidenceadmission -run '^TestDeploymentChecksEndpointPolicyIndependentlyOfURL$'"
+        },
+        {
+          "selector": "TestDeploymentKeepsIndependentFindingsInMixedLists",
+          "command": "go test ./internal/command/deploymentevidenceadmission -run '^TestDeploymentKeepsIndependentFindingsInMixedLists$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-004",
+      "scenarioId": "proofkit.spec-proof-core.obligation-decision-action-consistency",
+      "witnessId": "proofkit.obligation-decision-action-consistency.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/obligationdecision/envelope_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestAgentEnvelopeGuidanceMatchesObligationClassAndDecision",
+          "command": "go test ./internal/command/obligationdecision -run '^TestAgentEnvelopeGuidanceMatchesObligationClassAndDecision$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-005",
+      "scenarioId": "proofkit.spec-proof-core.scaffold-blocker-context-identity",
+      "witnessId": "proofkit.scaffold-blocker-context-identity.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/projectstructure/command_reference_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestScaffoldBlockersAddressTheirOwnFileContexts",
+          "command": "go test ./internal/command/projectstructure -run '^TestScaffoldBlockersAddressTheirOwnFileContexts$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-RETIRE-004",
+      "scenarioId": "proofkit.consumer-infra-retirement.repo-profile-shape-parity",
+      "witnessId": "proofkit.repo-profile-shape-parity.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/repoprofileadmission/structure_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestRepoProfileInputShapeAgreesWithNativeAdmission",
+          "command": "go test ./internal/command/repoprofileadmission -run '^TestRepoProfileInputShapeAgreesWithNativeAdmission$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-006",
+      "scenarioId": "proofkit.spec-proof-core.coverage-diagnostic-tuples",
+      "witnessId": "proofkit.coverage-diagnostic-tuples.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/requirementcoverageview/output_witness_refs_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestCoverageRetainsInventoryDiagnosticTuples",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageRetainsInventoryDiagnosticTuples$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-006",
+      "scenarioId": "proofkit.spec-proof-core.coverage-rendered-evidence-classes",
+      "witnessId": "proofkit.coverage-rendered-evidence-classes.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/requirementcoverageview/projection_rendering_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestCoverageFilterSeparatesUnspecifiedEvidenceFromAll",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageFilterSeparatesUnspecifiedEvidenceFromAll$'"
+        },
+        {
+          "selector": "TestCoverageHTMLKeepsReportDiagnosticsAndTestBoundariesScoped",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageHTMLKeepsReportDiagnosticsAndTestBoundariesScoped$'"
+        },
+        {
+          "selector": "TestCoverageProofStateMatchesProjectionMode",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageProofStateMatchesProjectionMode$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-006",
+      "scenarioId": "proofkit.spec-proof-core.coverage-rendering-relation-parity",
+      "witnessId": "proofkit.coverage-rendering-relation-parity.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/requirementcoverageview/relation_parity_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestCoverageRelationFullOutputParity",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageRelationFullOutputParity$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-RETIRE-004",
+      "scenarioId": "proofkit.consumer-infra-retirement.scaffold-profile-literal-operands",
+      "witnessId": "proofkit.scaffold-profile-literal-operands.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/scaffoldprofileplan/scaffoldprofileplan_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestProfileDraftPreservesLiteralOperands",
+          "command": "go test ./internal/command/scaffoldprofileplan -run '^TestProfileDraftPreservesLiteralOperands$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-006",
+      "scenarioId": "proofkit.spec-proof-core.test-inventory-diagnostic-tuples",
+      "witnessId": "proofkit.test-inventory-diagnostic-tuples.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/testevidenceinventory/diagnostic_classification_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestInventoryFailureCountersUseClassOnly",
+          "command": "go test ./internal/command/testevidenceinventory -run '^TestInventoryFailureCountersUseClassOnly$'"
+        },
+        {
+          "selector": "TestInventoryFindingIdentitySurvivesDiagnosticProjection",
+          "command": "go test ./internal/command/testevidenceinventory -run '^TestInventoryFindingIdentitySurvivesDiagnosticProjection$'"
+        },
+        {
+          "selector": "TestInventorySupersessionDiagnosticsKeepDistinctOwners",
+          "command": "go test ./internal/command/testevidenceinventory -run '^TestInventorySupersessionDiagnosticsKeepDistinctOwners$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-006",
+      "scenarioId": "proofkit.spec-proof-core.selector-source-path-boundary",
+      "witnessId": "proofkit.selector-source-path-boundary.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/kernel/admit/fields_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestSelectorKeepsPathAndCommandPoliciesDistinct",
+          "command": "go test ./internal/kernel/admit -run '^TestSelectorKeepsPathAndCommandPoliciesDistinct$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-017",
+      "scenarioId": "proofkit.spec-proof-core.capability-anchor-structural-closure",
+      "witnessId": "proofkit.capability-anchor-structural-closure.regression",
+      "witnessKind": "contract",
+      "witnessPath": "scripts/admission-records-structure.test.mjs",
+      "commandIds": [
+        "proofkit.boundary-contract-check"
+      ],
+      "environmentClasses": [
+        "local-go-node"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-RETIRE-010",
+      "scenarioId": "proofkit.consumer-infra-retirement.registry-consumer-preconditions-cli",
+      "witnessId": "proofkit.registry-consumer-preconditions-cli.regression",
+      "witnessKind": "contract",
+      "witnessPath": "scripts/consumer-evidence-structure.test.mjs",
+      "commandIds": [
+        "proofkit.boundary-contract-check"
+      ],
+      "environmentClasses": [
+        "local-go-node"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-RETIRE-009",
+      "scenarioId": "proofkit.consumer-infra-retirement.workspace-manifest-to-registry",
+      "witnessId": "proofkit.workspace-manifest-to-registry.regression",
+      "witnessKind": "contract",
+      "witnessPath": "scripts/profile-registry-structure.test.mjs",
+      "commandIds": [
+        "proofkit.boundary-contract-check"
+      ],
+      "environmentClasses": [
+        "local-go-node"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-QUALITY-028",
+      "scenarioId": "proofkit.supply-chain-quality.static-coverage-gap-task",
+      "witnessId": "proofkit.static-coverage-gap-task.regression",
+      "witnessKind": "technical",
+      "witnessPath": "tests/matrix/static/tasks.spec.mjs",
+      "commandIds": [
+        "proofkit.browser-matrix-static"
+      ],
+      "environmentClasses": [
+        "container-linux-arm64-browser"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-QUALITY-028",
+      "scenarioId": "proofkit.supply-chain-quality.focus-indicator-clipping-controls",
+      "witnessId": "proofkit.focus-indicator-clipping-controls.regression",
+      "witnessKind": "technical",
+      "witnessPath": "tests/matrix/harness/controls.mjs",
+      "commandIds": [
+        "proofkit.browser-matrix-static",
+        "proofkit.browser-matrix-workspace"
+      ],
+      "environmentClasses": [
+        "container-linux-arm64-browser"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-006",
+      "scenarioId": "proofkit.spec-proof-core.coverage-structure-witness-kind",
+      "witnessId": "proofkit.coverage-structure-witness-kind.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/requirementcoverageview/output_structure_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestCoverageOutputStructureRejectsIsolatedStructuralCorruption",
+          "command": "go test ./internal/command/requirementcoverageview -run '^TestCoverageOutputStructureRejectsIsolatedStructuralCorruption$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-SPEC-023",
+      "scenarioId": "proofkit.spec-proof-core.graph-binding-witness-kind",
+      "witnessId": "proofkit.graph-binding-witness-kind.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/command/requirementgraph/output_identity_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestGraphReadmissionUsesBindingWitnessKinds",
+          "command": "go test ./internal/command/requirementgraph -run '^TestGraphReadmissionUsesBindingWitnessKinds$'"
+        }
+      ],
+      "commandIds": [
+        "proofkit.go-test"
+      ],
+      "environmentClasses": [
+        "local-go"
+      ]
+    },
+    {
+      "requirementId": "REQ-PROOFKIT-QUALITY-016",
+      "scenarioId": "proofkit.supply-chain-quality.manifest-candidate-platform-coordinates",
+      "witnessId": "proofkit.manifest-candidate-platform-coordinates.regression",
+      "witnessKind": "contract",
+      "witnessPath": "internal/tools/releasemanifest/sbom_subjects_test.go",
+      "witnessSelectors": [
+        {
+          "selector": "TestReleaseManifestRequiresCandidateCoordinates",
+          "command": "go test ./internal/tools/releasemanifest -run '^TestReleaseManifestRequiresCandidateCoordinates$'"
         }
       ],
       "commandIds": [

@@ -37,6 +37,7 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/tools/commandoracle"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/packageartifactrecord"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/releasechange"
+	"github.com/research-engineering/agentic-proofkit/internal/tools/retainedevidence"
 )
 
 const (
@@ -1337,9 +1338,322 @@ func TestCloseoutRequiresExactlyOneRowPerManifestChannel(t *testing.T) {
 	}
 }
 
+func manifestChannel(t *testing.T, manifest map[string]any, id string) map[string]any {
+	t.Helper()
+	for _, raw := range manifest["channels"].([]any) {
+		channel := raw.(map[string]any)
+		if channel["authorityChannel"] == id {
+			return channel
+		}
+	}
+	t.Fatalf("missing channel %s", id)
+	return nil
+}
+
+var installDocuments = []struct{ name, field string }{
+	{"audit-signatures.txt", "auditSignaturesSha256"},
+	{"root-install-help.txt", "helpOutputSha256"},
+	{"root-install-json-adapter-source.json", "adapterSourceReportSha256"},
+	{"root-install-json-failed.json", "failedReportSha256"},
+	{"root-install-json-success.json", "successReportSha256"},
+	{"root-install-package-lock.json", "packageLockSha256"},
+}
+
+func TestCloseoutRequiresRegistryInstallEvidence(t *testing.T) {
+	for _, item := range installDocuments {
+		for _, kind := range []string{"missing file", "stale digest", "candidate with residue"} {
+			t.Run(item.field+"/"+kind, func(t *testing.T) {
+				root := completeFixture(t)
+				path := filepath.Join(root, "artifacts/registry", item.name)
+				if kind == "candidate with residue" {
+					writeFile(t, path, "stale evidence\n")
+				} else {
+					writePublishedNPM(t, root, "published_by_workflow")
+					if kind == "missing file" {
+						mustRemove(t, path)
+					} else {
+						manifest := readJSONMap(t, filepath.Join(root, "artifacts/release/release-manifest.json"))
+						manifest["registryInstallEvidence"].(map[string]any)[item.field] = strings.Repeat("0", 64)
+						writeReleaseManifest(t, root, manifest)
+					}
+				}
+				writeLocalSelfEvidence(t, root, writePackageArtifactExecutionFixture(t, root))
+				input, err := buildInput(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertCriterionStatus(t, input, "proofkit.release_closeout.self_evidence", "satisfied")
+				assertCriterionStatus(t, input, "proofkit.release_closeout.manifest_and_sbom", "missing_evidence")
+				assertCloseoutOutcome(t, input, 1, "failed")
+			})
+		}
+	}
+}
+
+func writePublishedNPM(t *testing.T, root, mode string) {
+	t.Helper()
+	manifest := readJSONMap(t, filepath.Join(root, "artifacts/release/release-manifest.json"))
+	channel := manifestChannel(t, manifest, "registry_release")
+	channel["status"] = "published"
+	channel["publicationMode"] = mode
+	channel["publisherEnvironment"] = "github-actions:environment:npm-production"
+	channel["trustedPublisher"] = trustedPublisherFixture("npm-production", "publish")
+	channel["nonClaims"] = []any{"Registry identity does not prove consumer adoption."}
+	delete(channel["packages"].([]any)[0].(map[string]any), "sha256")
+	source := "post-publish npm pack from registry"
+	if mode == "mixed" {
+		source = "post-publish and preexisting npm pack byte-match from registry"
+	}
+	registry := map[string]any{
+		"artifactKind": "proofkit.published-registry-artifact-set.v1", "schemaVersion": 1,
+		"authorityChannel": "registry_release", "authorityValidator": "releaseauthority",
+		"registry": "https://registry.npmjs.org", "publicationMode": mode, "source": source,
+		"packages": channel["packages"], "nonClaims": channel["nonClaims"],
+	}
+	data, err := json.Marshal(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "artifacts/registry/published-registry-artifact-set.json"), string(data))
+	writeJSON(t, filepath.Join(root, "artifacts/registry/npm-pack.json"), channel["packages"])
+	writeFile(t, filepath.Join(root, "artifacts/registry/npm-publication-mode.txt"), mode+"\n")
+	install := map[string]any{
+		"kind": "root-only-npm-install", "publishedArtifactSetSha256": fmt.Sprintf("%x", sha256.Sum256(data)),
+	}
+	for _, item := range installDocuments {
+		body := item.name + "\n"
+		writeFile(t, filepath.Join(root, "artifacts/registry", item.name), body)
+		install[item.field] = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+	}
+	manifest["registryInstallEvidence"] = install
+	writeReleaseManifest(t, root, manifest)
+}
+
+func writePublishedPyPI(t *testing.T, root string) {
+	t.Helper()
+	manifest := readJSONMap(t, filepath.Join(root, "artifacts/release/release-manifest.json"))
+	channel := manifestChannel(t, manifest, "pypi_registry_release")
+	channel["status"] = "published"
+	channel["publicationMode"] = "existing_byte_match"
+	channel["nonClaims"] = []any{"Registry identity does not prove consumer adoption."}
+	wheels := readJSONMap(t, filepath.Join(root, "artifacts/pypi/python-packages.json"))["packages"].([]any)
+	for _, raw := range wheels {
+		wheel := raw.(map[string]any)
+		wheel["packageType"] = "bdist_wheel"
+		wheel["url"] = "https://example.invalid/" + wheel["filename"].(string)
+	}
+	channel["packages"] = wheels
+	writeJSON(t, filepath.Join(root, "artifacts/pypi-registry/pypi-release.json"), map[string]any{
+		"artifactKind": "proofkit.pypi-registry-artifact-set.v1", "schemaVersion": 1,
+		"authorityChannel": "pypi_registry_release", "authorityValidator": "pypiregistry",
+		"registry": "https://pypi.org", "source": "post-publish PyPI JSON API",
+		"packageName": testPythonPackageName, "packageVersion": "1.2.3", "packages": wheels,
+	})
+	writeFile(t, filepath.Join(root, "artifacts/pypi-registry/pypi-publication-mode.txt"), "existing_byte_match\n")
+	change, err := releasechange.ReadFrom(root, releasechange.RecordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "artifacts/release/release-notes.md"), releasechange.RenderMarkdown(change, testNPMPackageName, testPythonPackageName, true))
+	writeReleaseManifest(t, root, manifest)
+}
+
+func TestCloseoutBindsCurrentAttemptToPublicArchive(t *testing.T) {
+	root := completeFixture(t)
+	writePublishedNPM(t, root, "published_by_workflow")
+	writePublishedPyPI(t, root)
+	for _, publisher := range []struct{ provider, project, job, environment, registry string }{
+		{"npm", testNPMPackageName, "publish", "npm-production", "https://registry.npmjs.org"},
+		{"pypi", testPythonPackageName, "publish-pypi", "pypi", "https://pypi.org"},
+	} {
+		for key, val := range map[string]string{
+			"ENVIRONMENT": publisher.environment, "JOB": publisher.job, "PROJECT": publisher.project, "PROVIDER": publisher.provider, "REGISTRY": publisher.registry,
+			"REPOSITORY": "research-engineering/agentic-proofkit", "WORKFLOW_REF": "research-engineering/agentic-proofkit/.github/workflows/release.yml@refs/tags/v1.2.3",
+		} {
+			t.Setenv("PROOFKIT_"+strings.ToUpper(publisher.provider)+"_TRUSTED_PUBLISHER_"+key, val)
+		}
+	}
+	t.Setenv("GITHUB_REF_NAME", "v1.2.3")
+	t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1")
+	binary := buildManifestTool(t)
+	generate := func(mode, event, id, publication, source string) {
+		t.Helper()
+		registry := readJSONMap(t, filepath.Join(root, npmSetPath))
+		registry["publicationMode"], registry["source"] = publication, source
+		raw, err := json.MarshalIndent(registry, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(root, npmSetPath), string(raw)+"\n")
+		writeFile(t, filepath.Join(root, npmModePath), publication+"\n")
+		writeFile(t, filepath.Join(root, pypiModePath), publication+"\n")
+		writeFile(t, filepath.Join(root, "artifacts/registry/audit-signatures.txt"), "audit "+id+"\n")
+		cmd := exec.Command(binary, mode)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GITHUB_RUN_ID="+id, "GITHUB_EVENT_NAME="+event)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", mode, err, output)
+		}
+	}
+	check := func(t *testing.T, root string, valid bool) {
+		t.Helper()
+		writeFile(t, filepath.Join(root, "artifacts/attestations/github-artifact-attestations.json"), "{}\n")
+		writeFile(t, filepath.Join(root, "artifacts/release/github-release.json"), "{}\n")
+		if err := retainedevidence.Write(filepath.Join(root, "artifacts")); err != nil {
+			t.Fatal(err)
+		}
+		writeLocalSelfEvidence(t, root, writePackageArtifactExecutionFixture(t, root))
+		input, err := buildInput(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCriterionStatus(t, input, "proofkit.release_closeout.self_evidence", "satisfied")
+		if valid {
+			assertCriterionStatus(t, input, "proofkit.release_closeout.manifest_and_sbom", "satisfied")
+			assertCloseoutOutcome(t, input, 0, "passed")
+		} else {
+			assertCriterionStatus(t, input, "proofkit.release_closeout.manifest_and_sbom", "missing_evidence")
+			assertCloseoutOutcome(t, input, 1, "failed")
+		}
+	}
+	generate("--new-archive", "push", "42", "published_by_workflow", "post-publish npm pack from registry")
+	check(t, root, true)
+	for _, name := range []string{"release-manifest.json", "metadata-checksums.sha256"} {
+		data, err := os.ReadFile(filepath.Join(root, "artifacts/release", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(root, "artifacts/original", name), string(data))
+	}
+	generate("--existing-archive", "workflow_dispatch", "43", "existing_byte_match", "registry npm pack byte-match for preexisting version")
+	check(t, root, true)
+	for _, kind := range []string{"archive digest", "attempt registry", "attempt audit", "archive registry", "archive source", "archive publisher", "wrong mode"} {
+		t.Run(kind, func(t *testing.T) {
+			copyRoot := t.TempDir()
+			if err := os.CopyFS(copyRoot, os.DirFS(root)); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(copyRoot, "artifacts/release/attempt-manifest.json")
+			attempt := readJSONMap(t, path)
+			current := attempt["manifest"].(map[string]any)
+			historical := readJSONMap(t, filepath.Join(copyRoot, "artifacts/release/release-manifest.json"))
+			switch kind {
+			case "archive digest":
+				attempt["archiveManifestSha256"] = strings.Repeat("0", 64)
+			case "attempt registry":
+				current["registryInstallEvidence"].(map[string]any)["publishedArtifactSetSha256"] = strings.Repeat("0", 64)
+			case "attempt audit":
+				current["registryInstallEvidence"].(map[string]any)["auditSignaturesSha256"] = historical["registryInstallEvidence"].(map[string]any)["auditSignaturesSha256"]
+			case "wrong mode":
+				attempt["archiveMode"] = "new"
+			default:
+				switch kind {
+				case "archive registry":
+					historical["registryInstallEvidence"].(map[string]any)["publishedArtifactSetSha256"] = strings.Repeat("0", 64)
+				case "archive source":
+					historical["source"].(map[string]any)["gitCommit"] = strings.Repeat("b", 40)
+				case "archive publisher":
+					manifestChannel(t, historical, "pypi_registry_release")["trustedPublisher"].(map[string]any)["job"] = "publish"
+				}
+				writeReleaseManifest(t, copyRoot, historical)
+				attempt["archiveManifestSha256"] = readReleaseManifest(copyRoot).sha256
+			}
+			writeJSON(t, path, attempt)
+			check(t, copyRoot, false)
+		})
+	}
+}
+
+func TestCloseoutManifestBindsAdmittedArtifacts(t *testing.T) {
+	for _, kind := range []string{
+		"control", "reordered", "stale checksum", "schema", "local version", "local integrity", "npm package",
+		"wheel binary", "wheel duplicate", "archive digest", "archive duplicate", "missing asset",
+		"pypi without record", "pypi wrong URL", "pypi wrong mode", "pypi candidate notes", "npm stale registry",
+	} {
+		t.Run(kind, func(t *testing.T) {
+			root := completeFixture(t)
+			switch kind {
+			case "pypi wrong URL", "pypi wrong mode", "pypi candidate notes":
+				writePublishedPyPI(t, root)
+			case "npm stale registry":
+				writePublishedNPM(t, root, "published_by_workflow")
+			}
+			manifest := readJSONMap(t, filepath.Join(root, "artifacts/release/release-manifest.json"))
+			local := manifest["localPackEvidence"].([]any)[0].(map[string]any)
+			npm := manifestChannel(t, manifest, "registry_release")["packages"].([]any)[0].(map[string]any)
+			wheels := manifestChannel(t, manifest, "python_wheel_candidate")["packages"].([]any)
+			archive := manifestChannel(t, manifest, "github_release_archive")
+			assets := archive["assets"].([]any)
+			pypi := manifestChannel(t, manifest, "pypi_registry_release")
+			switch kind {
+			case "control":
+			case "reordered":
+				slices.Reverse(wheels)
+				slices.Reverse(assets)
+				slices.Reverse(manifest["channels"].([]any))
+				manifest["workflow"] = map[string]any{"name": "unrelated metadata"}
+			case "schema":
+				manifest["schemaVersion"] = 999
+			case "local version":
+				local["version"] = "1.2.2"
+			case "local integrity":
+				local["integrity"] = "stale"
+			case "npm package":
+				npm["shasum"] = "stale"
+			case "wheel binary":
+				wheels[0].(map[string]any)["binarySha256"] = strings.Repeat("0", 64)
+			case "wheel duplicate":
+				wheels[0] = wheels[1]
+			case "archive digest":
+				assets[0].(map[string]any)["sha256"] = strings.Repeat("0", 64)
+			case "archive duplicate":
+				assets[1] = assets[0]
+			case "missing asset":
+				archive["assets"] = assets[:len(assets)-1]
+			case "pypi without record":
+				pypi["status"] = "published"
+				pypi["publicationMode"] = "existing_byte_match"
+				delete(pypi, "nonClaims")
+			case "pypi wrong URL":
+				pypi["packages"].([]any)[0].(map[string]any)["url"] = "https://example.invalid/wrong.whl"
+			case "pypi wrong mode":
+				writeFile(t, filepath.Join(root, "artifacts/pypi-registry/pypi-publication-mode.txt"), "mixed\n")
+			case "pypi candidate notes":
+				change, err := releasechange.ReadFrom(root, releasechange.RecordPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(root, "artifacts/release/release-notes.md"), releasechange.RenderMarkdown(change, testNPMPackageName, testPythonPackageName, false))
+			case "npm stale registry":
+				manifest["registryInstallEvidence"].(map[string]any)["publishedArtifactSetSha256"] = strings.Repeat("0", 64)
+			}
+			// Refresh both outer bindings so a stale receipt cannot explain rejection.
+			writeReleaseManifest(t, root, manifest)
+			if kind == "stale checksum" {
+				writeFile(t, filepath.Join(root, "artifacts/release/metadata-checksums.sha256"), "outdated\n")
+			}
+			writeLocalSelfEvidence(t, root, writePackageArtifactExecutionFixture(t, root))
+			input, err := buildInput(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertCriterionStatus(t, input, "proofkit.release_closeout.self_evidence", "satisfied")
+			assertCriterionStatus(t, input, "proofkit.release_closeout.channel_scope", "satisfied")
+			if kind == "control" || kind == "reordered" {
+				assertCriterionStatus(t, input, "proofkit.release_closeout.manifest_and_sbom", "satisfied")
+				assertCloseoutOutcome(t, input, 0, "passed")
+			} else {
+				assertCriterionStatus(t, input, "proofkit.release_closeout.manifest_and_sbom", "missing_evidence")
+				assertCloseoutOutcome(t, input, 1, "failed")
+			}
+		})
+	}
+}
+
 func TestBuildInputAdmitsWorkflowPublicationTrustedPublisherIdentity(t *testing.T) {
 	root := completeFixture(t)
-	writeReleaseManifest(t, root, releaseManifestFixtureWithNpmPublication("published_by_workflow", trustedPublisherFixture("npm-production", "publish")))
+	writePublishedNPM(t, root, "published_by_workflow")
 	writeLocalSelfEvidence(t, root, writePackageArtifactExecutionFixture(t, root))
 
 	input, err := buildInput(root)
@@ -1352,7 +1666,7 @@ func TestBuildInputAdmitsWorkflowPublicationTrustedPublisherIdentity(t *testing.
 
 func TestBuildInputAdmitsMixedPublicationTrustedPublisherIdentity(t *testing.T) {
 	root := completeFixture(t)
-	writeReleaseManifest(t, root, releaseManifestFixtureWithNpmPublication("mixed", trustedPublisherFixture("npm-production", "publish")))
+	writePublishedNPM(t, root, "mixed")
 	writeLocalSelfEvidence(t, root, writePackageArtifactExecutionFixture(t, root))
 
 	input, err := buildInput(root)
@@ -1365,9 +1679,7 @@ func TestBuildInputAdmitsMixedPublicationTrustedPublisherIdentity(t *testing.T) 
 
 func TestBuildInputAdmitsPyPIExistingByteMatchWithWheelCandidate(t *testing.T) {
 	root := completeFixture(t)
-	manifest := releaseManifestFixtureWithPyPI("published", false)
-	manifest["channels"].([]any)[3].(map[string]any)["publicationMode"] = "existing_byte_match"
-	writeReleaseManifest(t, root, manifest)
+	writePublishedPyPI(t, root)
 	writeLocalSelfEvidence(t, root, writePackageArtifactExecutionFixture(t, root))
 
 	input, err := buildInput(root)
@@ -1730,6 +2042,15 @@ func (cache *completeFixtureCache) copy(t *testing.T, populate func(string)) str
 	return root
 }
 
+func buildManifestTool(t *testing.T) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "releasemanifest")
+	if output, err := exec.Command("go", "build", "-buildvcs=false", "-o", binary, "../releasemanifest").CombinedOutput(); err != nil {
+		t.Fatalf("build release manifest: %v: %s", err, output)
+	}
+	return binary
+}
+
 func populateCompleteFixture(t *testing.T, root string) {
 	t.Helper()
 	runFixtureGit(t, root, "init")
@@ -1747,6 +2068,7 @@ func populateCompleteFixture(t *testing.T, root string) {
 	writeFile(t, filepath.Join(root, "source.txt"), "source-v1\n")
 	writeJSON(t, filepath.Join(root, "package.json"), map[string]any{
 		"name":       testNPMPackageName,
+		"license":    "BSD-3-Clause",
 		"version":    "1.2.3",
 		"repository": map[string]any{"url": "git+https://github.com/research-engineering/agentic-proofkit.git"},
 	})
@@ -1756,14 +2078,25 @@ func populateCompleteFixture(t *testing.T, root string) {
 	npmBytes := npmArchive(t, npmArchiveHeaders())
 	writeNPMArtifact(t, root, testNPMTarballName, npmBytes)
 	wheels := writeCloseoutWheels(t, root)
-	changeRecord, err := releasechange.Read(filepath.Join(root, filepath.FromSlash(releasechange.RecordPath)))
-	if err != nil {
+	writeCloseoutSBOM(t, root, npmBytes, wheels.Packages)
+	// Materialize the real candidate projection once. Closeout independently
+	// derives the expected identities from the package, wheels and SBOM.
+	binary := buildManifestTool(t)
+	generate := exec.Command(binary)
+	generate.Dir = root
+	if output, err := generate.CombinedOutput(); err != nil {
+		t.Fatalf("generate release manifest: %v: %s", err, output)
+	}
+	// Snapshot modes are evidence. Materialize the synthetic metadata with
+	// the same modes os.CopyFS will give each isolated test copy.
+	releaseDir := filepath.Join(root, "artifacts/release")
+	metadata := filepath.Join(t.TempDir(), "metadata")
+	if err := os.Rename(releaseDir, metadata); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(root, "artifacts", "release", "release-notes.md"), releasechange.RenderMarkdown(changeRecord, testNPMPackageName, testPythonPackageName, false))
-	writeCloseoutSBOM(t, root, npmBytes, wheels.Packages)
-	writeReleaseManifest(t, root, releaseManifestFixture(true))
-	writeCloseoutArchiveChecksums(t, root)
+	if err := os.CopyFS(releaseDir, os.DirFS(metadata)); err != nil {
+		t.Fatal(err)
+	}
 	execution := writePackageArtifactExecutionFixture(t, root)
 	writeLocalSelfEvidence(t, root, execution)
 }

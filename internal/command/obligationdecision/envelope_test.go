@@ -2,8 +2,63 @@ package obligationdecision
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/proofvocab"
 )
+
+func TestAgentEnvelopeGuidanceMatchesObligationClassAndDecision(t *testing.T) {
+	for _, class := range proofvocab.ObligationClasses() {
+		for _, state := range proofvocab.ObligationDecisionStates() {
+			t.Run(class+"/"+state, func(t *testing.T) {
+				input := validObligationDecisionInput(state, "satisfied")
+				rows := input["obligations"].([]any)
+				rows[0].(map[string]any)["obligationClass"] = class
+				input["obligations"] = rows[:1]
+				result, err := Build(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				envelope := AgentEnvelope(result)
+				actionable := state != "satisfied" && state != "not_applicable"
+				blocks := class == "blocking" && actionable
+				wantState, fanout, code := "passed", "bounded", 0
+				if blocks {
+					wantState, fanout, code = "failed", "full-gate", 1
+				}
+				if result.ExitCode != code || result.Report.State != wantState || result.Decisions[0].BlocksProofSatisfaction != blocks ||
+					envelope["sourceReport"].(map[string]any)["state"] != wantState || envelope["bounds"].(map[string]any)["fanout"] != fanout {
+					t.Fatalf("exit=%d decision=%v source=%v bounds=%v", result.ExitCode, result.Decisions[0], envelope["sourceReport"], envelope["bounds"])
+				}
+				actions := envelope["actionPlan"].([]any)
+				questions := envelope["clarificationQuestions"].([]any)
+				if len(actions) > 1 || (len(actions) != 0) != actionable {
+					t.Fatalf("unexpected actions: %v", actions)
+				}
+				for _, raw := range questions {
+					if raw.(map[string]any)["blocking"] != blocks {
+						t.Fatalf("clarification contradicts decision: %v", raw)
+					}
+				}
+				if state != "advisory_skipped" && state != "deferred_admitted" {
+					return
+				}
+				instruction := actions[0].(map[string]any)["instruction"].(string)
+				expected := "non-blocking decision"
+				if blocks {
+					expected = "blocking obligation"
+				}
+				if !strings.Contains(instruction, expected) || (blocks && strings.Contains(instruction, "non-blocking")) {
+					t.Fatalf("incorrect instruction: %q", instruction)
+				}
+				if len(questions) != 1 || !strings.Contains(questions[0].(map[string]any)["question"].(string), class+" obligation") {
+					t.Fatalf("incorrect obligation class in question: %v", questions)
+				}
+			})
+		}
+	}
+}
 
 func TestAgentEnvelopeRoutesAdvisoryReceiptsAndBlockingClarifications(t *testing.T) {
 	result, err := Build(map[string]any{

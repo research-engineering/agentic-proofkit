@@ -257,7 +257,7 @@ func TestInputStructureAgreesWithNativeAdmission(t *testing.T) {
 			object(input, "proofContract")["bindings"] = []any{}
 		}, accepted: true},
 		{name: "surface id grammar", mutate: set("surface local", "surfaceId", "proofContract", "surfaces", 0)},
-		{name: "surface required empty", mutate: set([]any{}, "requiredEnvironmentClasses", "proofContract", "surfaces", 0)},
+		{name: "surface required empty", mutate: set([]any{}, "requiredEnvironmentClasses", "proofContract", "surfaces", 0), accepted: true},
 		{name: "surface duplicate classes", mutate: set([]any{"local-go", "local-go"}, "requiredEnvironmentClasses", "proofContract", "surfaces", 0), accepted: true},
 		{name: "surface foreign", mutate: set(true, "foreign", "proofContract", "surfaces", 0)},
 		{name: "binding foreign", mutate: set(true, "foreign", binding...)},
@@ -274,7 +274,7 @@ func TestInputStructureAgreesWithNativeAdmission(t *testing.T) {
 		{name: "binding scenario padded", mutate: set(" surface.local::scenario\t", "scenarioId", binding...), accepted: true},
 		{name: "binding scenario other surface", mutate: set("surface.other::scenario", "scenarioId", binding...), nativeOnly: true},
 		{name: "binding scenario long anchor", mutate: set("surface.local::a"+strings.Repeat("b", 256), "scenarioId", binding...)},
-		{name: "binding commands empty", mutate: set([]any{}, "verifyCommands", binding...)},
+		{name: "binding commands empty", mutate: set([]any{}, "verifyCommands", binding...), accepted: true},
 		{name: "binding command shell control", mutate: set([]any{"go test ./... && curl example.test"}, "verifyCommands", binding...), nativeOnly: true},
 		{name: "binding status grammar", mutate: set("blocking status", "blockingStatus", binding...)},
 		{name: "witness one", mutate: func(input map[string]any) {
@@ -297,7 +297,7 @@ func TestInputStructureAgreesWithNativeAdmission(t *testing.T) {
 				object(input, witness(index)...)["selector"] = "../outside.go::TestOutside"
 			}
 		}, nativeOnly: true},
-		{name: "witness environments empty", mutate: set([]any{}, "environmentClasses", witness(0)...)},
+		{name: "witness environments empty", mutate: set([]any{}, "environmentClasses", witness(0)...), accepted: true},
 		{name: "witness foreign", mutate: set(true, "foreign", witness(0)...)},
 	}
 	for _, key := range []string{"manifest", "policy", "proofContract", "schemaVersion"} {

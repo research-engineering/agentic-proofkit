@@ -53,6 +53,32 @@ func TestScenarioEvaluationBudgetMatchesIndependentInstantiation(t *testing.T) {
 	}
 }
 
+func TestScenarioReferenceValidationPreservesLiteralBoundaries(t *testing.T) {
+	const template = "Show $${surface}{USD}."
+	draft := validDraft()
+	scenario := &draft.Scenarios[0]
+	scenario.ExpectedObservations = []string{template}
+	scenario.Examples[0].Values["surface"] = "10"
+	if _, err := Normalize(draft); err != nil {
+		t.Fatalf("separated literal dollar and brace formed a reference: %v", err)
+	}
+	if got := instantiateScenarioObservation(template, scenario.Examples[0].Values); got != "Show $10{USD}." {
+		t.Fatalf("instantiated observation = %q", got)
+	}
+	for _, tc := range []struct{ text, code string }{
+		{"${broken ${surface}", "invalid_parameter_ref"},
+		{"${surface} ${broken ${surface}", "invalid_parameter_ref"},
+		{"${surface} ${", "invalid_parameter_ref"},
+		{"${unknown}", "unknown_parameter_ref"},
+		{"${broken ${unknown}", "unknown_parameter_ref"},
+	} {
+		scenario.ExpectedObservations = []string{tc.text}
+		if _, err := Normalize(draft); ErrorCode(err) != tc.code {
+			t.Fatalf("observation %q: got %v, want %s", tc.text, err, tc.code)
+		}
+	}
+}
+
 func TestScenarioParameterValuesAreSubstitutedOnce(t *testing.T) {
 	draft := validDraft()
 	scenario := &draft.Scenarios[0]

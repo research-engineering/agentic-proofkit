@@ -148,7 +148,7 @@ func (runtime engine) recover(ctx context.Context, rootPath, transactionID, acti
 		if err := discardTerminalReceipt(root); err != nil {
 			return Result{FailureClass: "terminal_replacement_failed", State: StateRecoveryRequired, TransactionID: transactionID}, nil
 		}
-		if removeCreatedDirectories(root, plan) != nil {
+		if removeCreatedDirectories(root, plan, false) != nil {
 			return Result{FailureClass: "rolled_back_state_mismatch", State: StateRecoveryRequired, TransactionID: transactionID}, nil
 		}
 		return runtime.cleanupRecovered(root, plan, StateRolledBack, RecoveryRollback)
@@ -170,7 +170,7 @@ func (runtime engine) recover(ctx context.Context, rootPath, transactionID, acti
 		if err := selectRecoveryAction(root, transactionID, action); err != nil {
 			return Result{FailureClass: "recovery_action_persistence_failed", State: StateRecoveryRequired, TransactionID: transactionID}, nil
 		}
-		if err := removeCreatedDirectories(root, plan); err != nil {
+		if err := removeCreatedDirectories(root, plan, false); err != nil {
 			return Result{FailureClass: "directory_cleanup_failed", State: StateRecoveryRequired, TransactionID: transactionID}, nil
 		}
 		if err := writeMarker(root, rolledBackMarker); err != nil {
@@ -187,6 +187,9 @@ func (runtime engine) recover(ctx context.Context, rootPath, transactionID, acti
 	}
 	prefix, err := classifyPrefix(root, plan)
 	if err != nil {
+		return recoveryObservationFailure(transactionID, "ambiguous_target_state", err)
+	}
+	if err := plan.verifyDirectoryProgress(root, prefix); err != nil {
 		return recoveryObservationFailure(transactionID, "ambiguous_target_state", err)
 	}
 	if action == RecoveryResume {
@@ -222,7 +225,7 @@ func (runtime engine) recover(ctx context.Context, rootPath, transactionID, acti
 	if err := removeInterruptedTemporary(root, plan); err != nil {
 		return Result{AppliedCountKnown: true, FailureClass: "temporary_cleanup_failed", RecoveredBy: action, State: StateRecoveryRequired, TransactionID: transactionID}, nil
 	}
-	if err := removeCreatedDirectories(root, plan); err != nil {
+	if err := removeCreatedDirectories(root, plan, true); err != nil {
 		return Result{AppliedCountKnown: true, FailureClass: "directory_cleanup_failed", RecoveredBy: action, State: StateRecoveryRequired, TransactionID: transactionID}, nil
 	}
 	if err := writeMarker(root, rolledBackMarker); err != nil {
@@ -282,11 +285,15 @@ func (runtime engine) recoverTerminalTombstone(root *os.Root, entries []fs.DirEn
 	if err != nil || receipt.TransactionID != transactionID || receipt.State != state {
 		return Result{FailureClass: "invalid_terminal_receipt", State: StateRecoveryRequired, TransactionID: transactionID}, true, nil
 	}
+	// Cleanup changes the outcome of this invocation. The validated
+	// receipt still establishes the historical count, including zero.
+	result := receipt.result()
+	result.RecoveredBy = action
 	if err := runtime.cleanupTerminalTombstone(root, path); err != nil {
+		result.State, result.FailureClass = StateCleanupRequired, "cleanup_failed"
 		if errors.Is(err, errCleanupDurabilityUnknown) {
-			return Result{FailureClass: state + "_cleanup_durability_unknown", RecoveredBy: action, State: StateDurabilityUnknown, TransactionID: transactionID}, true, nil
+			result.State, result.FailureClass = StateDurabilityUnknown, state+"_cleanup_durability_unknown"
 		}
-		return Result{FailureClass: "cleanup_failed", RecoveredBy: action, State: StateCleanupRequired, TransactionID: transactionID}, true, nil
 	}
-	return Result{AppliedCount: receipt.AppliedCount, AppliedCountKnown: true, FailureClass: receipt.FailureClass, RecoveredBy: action, State: state, TransactionID: transactionID}, true, nil
+	return result, true, nil
 }

@@ -238,7 +238,7 @@ func admitSurfaces(raw any, context string, ownerSet map[string]struct{}) ([]sur
 	}
 	result := make([]surface, 0, len(values))
 	ids := map[string]surface{}
-	pairs := map[string]string{}
+	pairs := map[[2]string]string{}
 	for index, value := range values {
 		record, ok := value.(map[string]any)
 		if !ok {
@@ -258,11 +258,7 @@ func admitSurfaces(raw any, context string, ownerSet map[string]struct{}) ([]sur
 		if _, ok := ownerSet[ownerID]; !ok {
 			return nil, fmt.Errorf("%s ownerId %s must reference coverageUniverse ownerIds", context, ownerID)
 		}
-		pathText, err := admit.NonEmptyText(record["path"], context+" path")
-		if err != nil {
-			return nil, err
-		}
-		pathValue, err := admit.SafeRepoRelativePath(pathText, context+" path")
+		pathValue, err := admit.RepoRelativePath(record["path"], context+" path")
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +266,7 @@ func admitSurfaces(raw any, context string, ownerSet map[string]struct{}) ([]sur
 		if previous, ok := ids[surfaceID]; ok {
 			return nil, fmt.Errorf("%s duplicate surfaceId %s for %s and %s", context, surfaceID, previous.Path, pathValue)
 		}
-		pairKey := ownerID + "\x00" + pathValue
+		pairKey := [2]string{ownerID, pathValue}
 		if previous, ok := pairs[pairKey]; ok {
 			return nil, fmt.Errorf("%s duplicate owner/path surface %s and %s", context, previous, surfaceID)
 		}
@@ -345,14 +341,14 @@ func mergeUniverse(base universe, entries []testevidenceinventory.Entry) (univer
 
 func mergeObservedTestSurfaces(declared []surface, entries []testevidenceinventory.Entry) ([]surface, error) {
 	result := append([]surface{}, declared...)
-	byPair := map[string]surface{}
+	byPair := map[[2]string]struct{}{}
 	byID := map[string]surface{}
 	for _, item := range result {
-		byPair[item.OwnerID+"\x00"+item.Path] = item
+		byPair[[2]string{item.OwnerID, item.Path}] = struct{}{}
 		byID[item.SurfaceID] = item
 	}
 	for _, entry := range entries {
-		pair := entry.OwnerID + "\x00" + entry.SourcePath
+		pair := [2]string{entry.OwnerID, entry.SourcePath}
 		if _, ok := byPair[pair]; ok {
 			continue
 		}
@@ -361,7 +357,7 @@ func mergeObservedTestSurfaces(declared []surface, entries []testevidenceinvento
 			return nil, fmt.Errorf("requirement coverage input compose observed test surface id collision: %s", surfaceID)
 		}
 		item := surface{OwnerID: entry.OwnerID, Path: entry.SourcePath, SurfaceID: surfaceID}
-		byPair[pair] = item
+		byPair[pair] = struct{}{}
 		byID[surfaceID] = item
 		result = append(result, item)
 	}

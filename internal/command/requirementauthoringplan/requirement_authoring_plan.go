@@ -89,7 +89,9 @@ func buildOutput(input input) (map[string]any, int) {
 	updates, changedPlanes, compositionFailures := compareCandidateSource(input)
 	transitionInput := map[string]any{
 		"schemaVersion": json.Number("2"),
-		"transitionId":  input.AuthoringPlanID + ".transition",
+		// This internal transition is scoped to the plan, whose ID can
+		// already occupy the full stable-identifier byte budget.
+		"transitionId": input.AuthoringPlanID,
 		"nonClaims": []any{
 			"Requirement authoring plan transition proof does not promote candidates to stable repository truth.",
 		},
@@ -570,11 +572,7 @@ func nonClaims(caller []string) []string {
 }
 
 func repoPath(raw any, context string) (string, error) {
-	_, err := admit.NonEmptyText(raw, context)
-	if err != nil {
-		return "", err
-	}
-	pathValue, err := admit.SafeRepoRelativePath(raw.(string), context)
+	pathValue, err := admit.RepoRelativePath(raw, context)
 	if err != nil {
 		return "", err
 	}

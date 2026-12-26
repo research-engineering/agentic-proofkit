@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admission"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
@@ -101,7 +103,14 @@ func AdmitOutput(raw any) (map[string]any, error) {
 	if err := coverageOutputShape.CheckGenerated(record, "requirement coverage output"); err != nil {
 		return nil, err
 	}
-	findings, err := secretjson.Scan(record, "requirement_coverage_output")
+	scan := maps.Clone(record)
+	for _, row := range coverageRowDescriptors {
+		scan[row.rowsKey] = coverageRowsForTextScan(row.rowsKey, record[row.rowsKey].([]any))
+	}
+	for _, key := range []string{"deadZones", "unmappedTests"} {
+		scan[key] = coverageRowsForTextScan(key, record[key].([]any))
+	}
+	findings, err := secretjson.Scan(scan, "requirement_coverage_output")
 	if err != nil || len(findings) > 0 {
 		return nil, fmt.Errorf("requirement coverage output contains secret-shaped data")
 	}
@@ -114,6 +123,38 @@ func AdmitOutput(raw any) (map[string]any, error) {
 		return nil, err
 	}
 	return decoded.(map[string]any), nil
+}
+
+// Only called after structural and semantic admission of every row. The path
+// owner already checked the filenames. Keep selector anchors, unstructured
+// commands and all other text visible to the scan without changing the report.
+func coverageRowsForTextScan(kind string, rows []any) []any {
+	result := make([]any, len(rows))
+	for i, raw := range rows {
+		row := maps.Clone(raw.(map[string]any))
+		switch kind {
+		case "deadZones":
+			delete(row, "path")
+		case "requirementCoverage":
+			delete(row, "specPath")
+		case "ownerInvariantCoverage":
+			delete(row, "sourcePath")
+		case "scenarios":
+			delete(row, "witnessPath")
+		case "tests", "unmappedTests", "declaredWitnessRoutes":
+			delete(row, "sourcePath")
+			if _, anchor, structured := strings.Cut(row["selector"].(string), "::"); structured {
+				row["selector"] = anchor
+			}
+		}
+		for _, child := range []string{"tests", "scenarios", "declaredWitnessRoutes"} {
+			if nested, ok := row[child].([]any); ok {
+				row[child] = coverageRowsForTextScan(child, nested)
+			}
+		}
+		result[i] = row
+	}
+	return result
 }
 
 // SelectRequirements returns a bounded lookup fragment. It is deliberately not

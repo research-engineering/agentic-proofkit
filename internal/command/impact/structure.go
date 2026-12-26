@@ -75,6 +75,8 @@ func InputStructure() map[string]any {
 		jsonshape.Optional("unboundProofChangeRationale", text),
 	)
 	schema := jsonshape.Object(fields...).JSONSchema()
+	failures := schema["properties"].(map[string]any)["preexistingFailures"].(map[string]any)
+	failures["description"] = "The exact prefix \"" + UncoveredGeneratedPathPrefix + "\" requires a canonical repository-relative path after it. Native admission preserves all path bytes, including surrounding spaces. Other failures use prose admission."
 	schema["description"] = "Native admission normalizes display text and digest whitespace, sorts selected scalar arrays and rejects normalized duplicates except preexistingFailures. It owns path/pattern/selector syntax, privacy, canonical numeric tokens, scenario scope, content-derived binding/route identities, unique catalogs, route-ID ordering, one declared route per role and command/environment inclusion. blockingStatus is an arbitrary admitted RuleID; requiredEnvironmentClasses contains nonempty text. headCommit is required and nullable; nonClaims admits absence/null/empty. Generated-rule source patterns may be empty. Native evaluation, not structural admission, owns unbound-proof and generated-mirror failures. No agent-envelope mode exists."
 	return schema
 }

@@ -47,6 +47,53 @@ func TestBuildComposesInputPreservesDeclaredUniverseAndAllowsDownstreamFailures(
 	}
 }
 
+func TestComposeRetainsDeclaredTestSurfaceIdentity(t *testing.T) {
+	const path = "internal/command/requirementcoverageinput/requirementcoverageinput_test.go"
+	for _, tc := range []struct {
+		owner, path, scope string
+	}{
+		{"proofkit.other", path, "selected_owner_surfaces"},
+		{"proofkit.other", path, "full_repository"},
+		{"proofkit.other", path, "selected_paths_advisory"},
+		{"proofkit.coverage", " " + path, "selected_owner_surfaces"},
+		{"proofkit.coverage", path + " ", "selected_owner_surfaces"},
+	} {
+		t.Run(fmt.Sprintf("%s/%s/%q", tc.scope, tc.owner, tc.path), func(t *testing.T) {
+			input := validComposeInput(t, baseInventoryEntries()).(map[string]any)
+			universe := input["coverageUniverse"].(map[string]any)
+			owners := []any{"proofkit.coverage", "proofkit.other"}
+			input["selectedOwnerIds"], universe["ownerIds"] = owners, owners
+			universe["completenessDeclaration"], universe["commandRefs"] = tc.scope, []any{}
+			declared := map[string]any{"ownerId": tc.owner, "path": tc.path, "surfaceId": "test.declared"}
+			universe["testSurfaces"] = []any{declared}
+			output, code, err := Build(input)
+			if err != nil || code != 0 {
+				t.Fatalf("compose: exit %d, %v", code, err)
+			}
+			surfaces := output["coverageUniverse"].(map[string]any)["testSurfaces"].([]any)
+			if len(surfaces) != 2 || !reflect.DeepEqual(surfaces[1], declared) {
+				t.Fatalf("expected separate observed and declared surfaces, got %v", surfaces)
+			}
+			view, code, err := requirementcoverageview.BuildJSON(output, requirementcoverageview.Options{})
+			wantCode, field, prefix := 1, "failures", "dead_zone"
+			if tc.scope == "selected_paths_advisory" {
+				wantCode, field, prefix = 0, "warnings", "dead_zone_advisory"
+			}
+			if err != nil || code != wantCode {
+				t.Fatalf("view: exit %d, %v, want exit %d", code, err, wantCode)
+			}
+			replayed, err := requirementcoverageview.AdmitOutput(view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []any{map[string]any{"ownerId": tc.owner, "path": tc.path, "surfaceId": "test.declared", "deadZoneKind": "unbound_test_surface"}}
+			if !reflect.DeepEqual(replayed["deadZones"], want) || !reflect.DeepEqual(replayed[field], []any{prefix + ":unbound_test_surface:test.declared"}) {
+				t.Fatalf("unexpected dead zones %v and %s %v", replayed["deadZones"], field, replayed[field])
+			}
+		})
+	}
+}
+
 func TestBuildReturnsAliasFreeComposedInput(t *testing.T) {
 	input := validComposeInput(t, baseInventoryEntries()).(map[string]any)
 	output, exitCode, err := Build(input)

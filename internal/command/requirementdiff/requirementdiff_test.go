@@ -181,6 +181,73 @@ func TestBuildOutputIsClosedUnderAdmissionForMultipleChanges(t *testing.T) {
 	}
 }
 
+func TestDiffOutputPreservesTypedPaths(t *testing.T) {
+	base := contextFixture(t, "The original requirement.")
+	current := cloneRequirementRecord(t, base)
+	group := diffSourceGroup(current)
+	member := group["members"].([]any)[0].(map[string]any)
+	fields := member["fields"].(map[string]any)
+	fields["proofBindingRefs"] = []any{"docs/risk-assessment.md", "inputs/task-validation.json"}
+	fields["lifecycle"] = map[string]any{"state": "active", "evidenceRefs": []any{"docs/risk-assessment.md"}}
+	fields["claimLevel"] = "deferred"
+	fields["deferral"] = map[string]any{
+		"ownerId": "consumer.owner", "riskAcceptedBy": "consumer.review", "reviewCondition": "Recheck the pilot.",
+		"expiryRef": "review.expiry", "mergePolicy": "review.merge", "evidenceRefs": []any{"inputs/task-validation.json"},
+	}
+	added := cloneRequirementRecord(t, member)
+	added["requirementId"] = "REQ-CONSUMER-002"
+	group["members"] = []any{member, added}
+	resignContextFixture(t, current)
+	for _, pair := range [][2]map[string]any{{base, current}, {current, base}} {
+		output, err := Build(map[string]any{
+			"baseContext": pair[0], "currentContext": pair[1], "diffId": "consumer.paths", "schemaVersion": json.Number("3"),
+		})
+		if err != nil || output["changeCount"] != 5 {
+			t.Fatalf("expected changed path fields and whole requirement: %v", err)
+		}
+		want := stableBytes(t, output)
+		for _, raw := range []map[string]any{output, cloneRequirementRecord(t, output)} {
+			got, err := AdmitOutput(raw, pair[1]["snapshotId"].(string))
+			if err != nil || !bytes.Equal(stableBytes(t, got), want) || !bytes.Equal(stableBytes(t, raw), want) {
+				t.Fatalf("diff output lost path identity: %v", err)
+			}
+		}
+	}
+}
+
+func TestDiffOutputKeepsTextAndPathsDistinct(t *testing.T) {
+	base := contextFixture(t, "The original requirement.")
+	current := contextFixture(t, "The revised requirement.")
+	output, err := Build(map[string]any{
+		"baseContext": base, "currentContext": current, "diffId": "consumer.paths", "schemaVersion": json.Number("3"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := requirementcontext.Snapshot{SnapshotID: base["snapshotId"].(string)}
+	right := requirementcontext.Snapshot{SnapshotID: current["snapshotId"].(string)}
+	for _, tc := range []struct {
+		field, class  string
+		before, after any
+	}{
+		{"proofBindingRefs", "set_membership_changed", []any{"docs/edit.md"}, []any{"../review.md"}},
+		{"lifecycle", "lifecycle_transition",
+			map[string]any{"state": "active", "replacementRequirementIds": []any{}, "evidenceRefs": []any{}},
+			map[string]any{"state": "active", "replacementRequirementIds": []any{}, "evidenceRefs": []any{"../review.md"}}},
+		{"nonClaims", "set_membership_changed", []any{"Prior note."}, []any{"docs/risk-assessment.md"}},
+		{"invariant", "scalar_changed", "Original.", "inputs/task-validation.json"},
+	} {
+		change, err := changeValue(left, right, "REQ-CONSUMER-001", tc.field, tc.class, requirementRecord{}, requirementRecord{}, tc.before, tc.after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output["changes"] = []any{change}
+		if _, err := AdmitOutput(output, right.SnapshotID); err == nil {
+			t.Fatalf("invalid %s admitted", tc.field)
+		}
+	}
+}
+
 func TestOwnerFilterPreservesStableIdentityAcrossOwnershipChange(t *testing.T) {
 	baseline := contextFixture(t, "The system preserves the same invariant.")
 	current := contextFixture(t, "The system preserves the same invariant.")

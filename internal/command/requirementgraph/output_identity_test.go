@@ -9,6 +9,29 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/stablejson"
 )
 
+func TestGraphReadmissionUsesBindingWitnessKinds(t *testing.T) {
+	for _, kind := range []string{"contract", "falsification", "technical", "not_a_witness_kind"} {
+		node := map[string]any{
+			"requirementId": "REQ-TEST", "scenarioId": "case.one",
+			"witnessId": "test.one", "witnessKind": kind, "witnessPath": "tests/one.go",
+		}
+		id, err := semanticGraphID("proof", node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node["nodeId"], node["sourceId"], node["label"] = id, node["witnessId"], node["scenarioId"]
+		node["evidencePlane"], node["kind"] = "proof_coverage", "scenario"
+		err = admitGraphNode(node)
+		if kind == "not_a_witness_kind" {
+			if err == nil || !strings.Contains(err.Error(), "witnessKind") {
+				t.Fatalf("unsupported witness kind with matching identity: %v", err)
+			}
+		} else if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+	}
+}
+
 func TestOutputAdmissionPreservesOptionalSymbolIdentity(t *testing.T) {
 	for _, level := range []string{"repository", "package", "module", "file", "symbol", "source_range"} {
 		t.Run(level, func(t *testing.T) {

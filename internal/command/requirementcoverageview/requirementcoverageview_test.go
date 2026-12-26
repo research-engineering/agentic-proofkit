@@ -991,6 +991,7 @@ func TestBuildJSONFailsMissingCommandDeclaredSemanticFalsifierRouteFromUniverse(
 }
 
 func TestBuildJSONProjectsOwnerInvariantCoverage(t *testing.T) {
+	const path = " docs/specs/proofkit-coverage/requirements.v2.json "
 	input := validCoverageInput(t)
 	record := input.(map[string]any)
 	record["ownerInvariantRegistry"] = map[string]any{
@@ -1000,7 +1001,7 @@ func TestBuildJSONProjectsOwnerInvariantCoverage(t *testing.T) {
 			map[string]any{
 				"ownerInvariantId": "invariant.coverage.semantic",
 				"ownerId":          "proofkit.coverage",
-				"sourcePath":       "docs/specs/proofkit-coverage/requirements.v2.json",
+				"sourcePath":       path,
 				"summary":          "Coverage owner invariant rows must render linked semantic tests.",
 				"nonClaims":        []any{"Owner invariant fixture does not claim native execution."},
 			},
@@ -1024,6 +1025,7 @@ func TestBuildJSONProjectsOwnerInvariantCoverage(t *testing.T) {
 	}
 	invariant := coverage[0].(map[string]any)
 	if invariant["ownerInvariantId"] != "invariant.coverage.semantic" ||
+		invariant["sourcePath"] != path ||
 		invariant["coverageState"] != "mapped_to_declared_semantic_falsifier_route" ||
 		invariant["evidenceClass"] != "declared_semantic_falsifier_route" {
 		t.Fatalf("unexpected owner invariant coverage: %#v", invariant)
@@ -1428,6 +1430,7 @@ func TestBuildJSONRejectsInventoryEntryOutsideOwnerScope(t *testing.T) {
 		t.Fatalf("inventory owner failure missing: %s", failures)
 	}
 	requireExactClassifications(t, view.(map[string]any), "failures", "failureClassifications", "failure", map[string]string{
+		"dead_zone:unbound_test_surface:proofkit.coverage.test":                     "declared_dead_zone",
 		"inventory_entry_owner_outside_scope:test.coverage.semantic:proofkit.other": "owner_scope_violation",
 	})
 }

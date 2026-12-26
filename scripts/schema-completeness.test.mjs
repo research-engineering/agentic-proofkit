@@ -519,6 +519,12 @@ function outsideDomain(domain, value) {
   return candidates.find((candidate) => !domain.some((item) => sameJSON(item, candidate)));
 }
 
+function compileLocation(node, resource, allErrors = false) {
+  const wrapper = {...node, $defs: {...(resource.$defs ?? {}), ...(node.$defs ?? {})}};
+  delete wrapper.$id;
+  return newAjv(allErrors).compile(wrapper);
+}
+
 class InstanceWalk {
   constructor(document) {
     this.document = document;
@@ -527,11 +533,7 @@ class InstanceWalk {
   }
   valid(node, resource, value) {
     if (typeof node === "boolean") return node;
-    if (!this.compiled.has(node)) {
-      const wrapper = {...node, $defs: {...(resource.$defs ?? {}), ...(node.$defs ?? {})}};
-      delete wrapper.$id;
-      this.compiled.set(node, newAjv(false).compile(wrapper));
-    }
+    if (!this.compiled.has(node)) this.compiled.set(node, compileLocation(node, resource));
     return this.compiled.get(node)(value);
   }
   // A location below a matching anyOf/oneOf alternative, a taken if branch
@@ -589,7 +591,29 @@ function wrongType(types, value) {
   });
 }
 
-function locationMutants(location, base) {
+// A branch may set the limit while its parent declares the items. Validate
+// the singleton against both. Workflow blockers have a variant made up of
+// constant members and an empty tuple. Ajv checks each proposed witness.
+function singletonAtZeroBound(location, locations) {
+  const {node, path, value} = location;
+  const checks = [];
+  const candidates = [["EXAMPLE"], [0], [true], [null], [{}], [[]]];
+  for (const other of locations) {
+    if (other.value !== value) continue;
+    checks.push(compileLocation(other === location ? {...node, maxItems: 1} : other.node, other.resource ?? other.node));
+    const first = other.node.prefixItems?.[0] ?? other.node.items;
+    for (const item of first?.oneOf ?? [first]) {
+      if (!item?.properties) continue;
+      const entries = Object.entries(item.properties).map(([name, field]) => [name, field.type === "array" ? [] : field.const]);
+      if (entries.every(([, member]) => member !== undefined)) candidates.push([Object.fromEntries(entries)]);
+    }
+  }
+  const singleton = candidates.find((candidate) => checks.every((check) => check(candidate)));
+  assert.ok(singleton, `missing a valid first item for the zero bound at ${pointerOf(path)}`);
+  return singleton;
+}
+
+function locationMutants(location, base, locations = [location]) {
   const {node, value, path} = location;
   const at = (replacement) => setAt(base, path, replacement);
   const rows = [];
@@ -606,9 +630,13 @@ function locationMutants(location, base) {
   }
   if (Array.isArray(value)) {
     if (Number.isInteger(node.minItems) && node.minItems >= 1 && value.length >= node.minItems) add("cardinality", "minItems", at(value.slice(0, node.minItems - 1)));
-    // Every maxItems bound is crossed, however large: the appended items
-    // share the last observed item.
+    // Repeat an observed element for positive bounds. A zero bound can
+    // never supply one. Require a singleton admitted after changing only
+    // that bound, except for closed tuples that forbid any first element.
     if (Number.isInteger(node.maxItems) && value.length > 0) add("cardinality", "maxItems", at([...value, ...new Array(node.maxItems + 1 - value.length).fill(value.at(-1))]));
+    if (node.maxItems === 0 && (node.prefixItems?.[0] ?? node.items) !== false) {
+      add("cardinality", "maxItems", at(singletonAtZeroBound(location, locations)));
+    }
     if (Object.hasOwn(node, "contains") && isObject(node.contains) && Object.hasOwn(node.contains, "const")) add("cardinality", "contains", at(value.filter((item) => !sameJSON(item, node.contains.const))));
     if (node.uniqueItems === true && value.length > 0) add("duplicate", "uniqueItems", at([value[0], structuredClone(value[0]), ...value.slice(1)]));
   }
@@ -706,9 +734,7 @@ function relationMutants(location, base) {
 }
 
 function defaultSatisfiesSchema(node, resource) {
-  const schema = {...node, $defs: {...(resource.$defs ?? {}), ...(node.$defs ?? {})}};
-  delete schema.$id;
-  return newAjv().compile(schema)(node.default);
+  return compileLocation(node, resource, true)(node.default);
 }
 
 function resolvePointer(document, pointer) {
@@ -742,32 +768,75 @@ function observationValue(row) {
   return value;
 }
 
-// A variant "when" condition is a prose list of flag requirements before
-// its first ";" or "(": "--flag value" must appear, a lone "--flag" or
-// "--flag naming <description>" must be present, and "without --flag" must
-// be absent.
-function argvSatisfies(argv, condition) {
-  const tokens = condition.split(/[;(]/)[0].trim().split(/\s+/);
-  let negated = false;
-  for (let position = 0; position < tokens.length; position++) {
-    const token = tokens[position];
-    if (token === "without") {
-      negated = true;
-      continue;
+// Parse the observed invocation independently of the CLI. A value is an
+// operand even when its spelling matches a switch. Repeated selectors are
+// tested for presence only; the native CLI owns their value semantics.
+function invocationFlags(argv) {
+  const {zeroOperandFlags, otherAllowedFlagsOperandCount} = contract.processContract.flagGrammar;
+  assert.equal(otherAllowedFlagsOperandCount, 1);
+  const flags = new Map();
+  for (let index = 0; index < argv.length; index++) {
+    const flag = argv[index];
+    if (!flag.startsWith("-")) continue;
+    if (zeroOperandFlags.includes(flag)) flags.set(flag, true);
+    else {
+      assert.ok(index + 1 < argv.length, `missing operand for ${flag}`);
+      flags.set(flag, argv[++index]);
     }
-    if (!token.startsWith("--")) continue;
-    const next = tokens[position + 1];
-    const valued = next !== undefined && !next.startsWith("--") && !["and", "or", "without", "naming"].includes(next);
-    const at = argv.indexOf(token);
-    if (negated) {
-      if (at >= 0) return false;
-    } else if (at < 0 || (valued && argv[at + 1] !== next)) {
-      return false;
-    }
-    if (valued && !negated) position++;
   }
-  return true;
+  return flags;
 }
+
+const guidanceOverrides = ["--guidance-mode", "--checked-scope", "--touched-rule-id"];
+function flagsSatisfy(flags, condition) {
+  return condition.split("; ").every((clause) => {
+    if (clause.includes(" override=")) {
+      return clause === guidanceOverrides.map((flag) => `${flag.slice(2)} override=${flags.has(flag)}`).join(", ");
+    }
+    if (clause.endsWith("or override flags") && guidanceOverrides.some((flag) => flags.has(flag))) return false;
+    // A clause describes flag presence, absence, or an exact operand.
+    // The remaining prose names a data shape checked by the variant schema.
+    const tokens = clause.split("(")[0].trim().split(/\s+/);
+    let negated = false;
+    for (let position = 0; position < tokens.length; position++) {
+      const token = tokens[position];
+      if (token === "without") negated = true;
+      if (!token.startsWith("--")) continue;
+      if (flags.has(token) === negated) return false;
+      const next = tokens[position + 1];
+      if (!negated && next && !next.startsWith("--") && !["and", "or", "without", "naming"].includes(next)) {
+        if (flags.get(token) !== next) return false;
+        position++;
+      }
+    }
+    return true;
+  });
+}
+
+function selectedByFlags(definition, argv) {
+  const flags = invocationFlags(argv);
+  return definition.fieldTree.variants.filter((variant) => variant.when.some((condition) => flagsSatisfy(flags, condition)));
+}
+
+test("guidance flags select exactly one override mask for direct and aggregate envelopes", () => {
+  const {rows} = publishedDirections(contract);
+  for (let mask = 0; mask < 8; mask++) {
+    const row = observations.observations[55 + mask];
+    assert.equal(row.route, "gradual-adoption-guidance");
+    assert.deepEqual(row.argv.slice(0, 4), [row.route, "--input", "-", "--contract-envelope"]);
+    const overrides = row.argv.slice(4);
+    const bits = mask.toString(2).padStart(3, "0");
+    for (const [argv, expected] of [
+      [row.argv, `${String(2 + mask).padStart(2, "0")}-contract-${bits}`],
+      [["adoption-contract-envelope", "--input", "-", "--mode", "guidance", ...overrides],
+        `${String(3 + mask).padStart(2, "0")}-guidance-${bits}`],
+    ]) {
+      const {definition} = rows.get(directionKey(argv[0], "input"));
+      const selected = selectedByFlags(definition, argv);
+      assert.deepEqual(selected.map((v) => v.variantId), [expected], argv.join(" "));
+    }
+  }
+});
 
 test("observation rows bind their command and the variant their argv selects", () => {
   const {rows} = publishedDirections(contract);
@@ -781,12 +850,13 @@ test("observation rows bind their command and the variant their argv selects", (
       const routeTokens = row.route.split(" ");
       const command = row.argv[0] === "--json-layout" ? row.argv.slice(2) : row.argv;
       assert.deepEqual(command.slice(0, routeTokens.length), routeTokens, `observation ${index} argv runs its route`);
-      assert.deepEqual(row.argv.slice(row.argv.indexOf("--input"), row.argv.indexOf("--input") + 2), ["--input", "-"], `observation ${index} argv reads stdin`);
+      const flags = invocationFlags(row.argv);
+      assert.equal(flags.get("--input"), "-", `observation ${index} argv reads stdin`);
       assert.equal(Object.hasOwn(row, "repoRootFiles"), row.argv.some(namesRepoRoot), `observation ${index} binds repoRootFiles to the ${repoRootToken} argv token`);
       if (row.direction === "input") {
         const variant = published.definition.fieldTree.variants.find((item) => item.variantId === row.variantIds[0]);
         if ((variant.when ?? []).length > 0) {
-          assert.ok(variant.when.some((condition) => argvSatisfies(row.argv, condition)), `observation ${index} argv selects ${row.variantIds[0]}`);
+          assert.ok(variant.when.some((condition) => flagsSatisfy(flags, condition)), `observation ${index} argv selects ${row.variantIds[0]}`);
         }
       } else {
         assert.equal(Object.hasOwn(row, "inputObservation") !== Object.hasOwn(row, "refusedInput"), true, `output observation ${index} names exactly one input`);
@@ -830,6 +900,48 @@ test("structural and multi-member not mutants are refused by their keyword", () 
   const bounded = {type: "array", maxItems: 20000};
   const [crossing] = locationMutants({node: bounded, value: [1], path: []}, [1]).filter((mutant) => mutant.keyword === "maxItems");
   assert.equal(crossing.document.edits[0].value.length, 20001, "maxItems above 8192 is crossed");
+});
+
+function assertZeroBoundCrossing(index, pointer) {
+  const row = observations.observations[index];
+  const base = observationValue(row);
+  assert.deepEqual(resolvePointer(base, pointer), []);
+  const {definition} = publishedDirections(contract).rows.get(directionKey(row.route, row.direction));
+  const schema = expandSharedDefinitions(definition.fieldTree.variants.find((v) => v.variantId === row.variantIds[0]).schema);
+  const walk = new InstanceWalk(schema);
+  walk.visit(schema, base, []);
+  const location = walk.locations.find(({node, path}) => pointerOf(path) === pointer && node.maxItems === 0);
+  assert.ok(location, `observation ${index} reaches a zero bound at ${pointer}`);
+  const crossing = locationMutants(location, base, walk.locations).find((mutant) => mutant.keyword === "maxItems");
+  assert.ok(crossing, "the corpus includes the zero bound");
+  assert.equal(crossing.parameter, "0");
+  assert.equal(crossing.document.edits[0].value.length, 1);
+  const changed = structuredClone(base);
+  resolvePointer(changed, pointer).push(...crossing.document.edits[0].value);
+  const check = newAjv().compile(schema);
+  assert.equal(check(base), true);
+  assert.equal(check(changed), false);
+  assert.ok(check.errors.some((e) => e.keyword === "maxItems" && e.instancePath === pointer));
+  location.node.maxItems = 1;
+  assert.equal(newAjv().compile(schema)(changed), true, "relaxing only maxItems admits the same item");
+  return {row, base, changed};
+}
+
+test("zero maxItems rejects one admissible item in the native empty allowlist", async () => {
+  const {row, base, changed} = assertZeroBoundCrossing(243, "/nativeWitnesses/commands/0/environment/allowlist");
+  assert.equal(row.route, "gradual-adoption");
+  const control = await runNative(row.argv, base);
+  assert.equal(control.code, 0, control.stderr);
+  const refusal = await runNative(row.argv, changed);
+  assert.equal(refusal.code, 1);
+  assert.equal(refusal.stdout, "");
+  assert.match(refusal.stderr, /inherit=none must declare an empty allowlist/);
+});
+
+test("zero maxItems in a conditional branch retains the parent item schema", () => {
+  assertZeroBoundCrossing(250, "/adoptionWorkflowPlan/blockers");
+  const tuple = {type: "array", items: false, maxItems: 0};
+  assert.equal(locationMutants({node: tuple, value: [], path: []}, []).some((m) => m.keyword === "maxItems"), false);
 });
 
 test("class-targeted mutants of recorded native observations are refused at every evaluated location", () => {
@@ -879,7 +991,7 @@ test("class-targeted mutants of recorded native observations are refused at ever
         walk.locations = [];
         walk.visit(expanded, base, []);
         for (const location of walk.locations) {
-          for (const mutant of [...locationMutants(location, base), ...relationMutants(location, base)]) {
+          for (const mutant of [...locationMutants(location, base, walk.locations), ...relationMutants(location, base)]) {
             const refused = !validateEdited(check, base, mutant.document);
             const errors = check.errors ?? [];
             if (mutant.keyword === "relation") {
@@ -929,7 +1041,7 @@ test("class-targeted mutants of recorded native observations are refused at ever
   // The committed corpus record pins, per direction and class, how many
   // refused mutants the observations produce and a digest of their
   // identities (observation, variant, keyword, instance path, keyword value).
-  // Removing, adding or changing any observed constraint changes it.
+  // An added, removed or changed mutant identity changes the record.
   const recorded = {};
   for (const key of [...identities.keys()].sort()) {
     recorded[key] = {};
@@ -1122,7 +1234,7 @@ function perturb(base, kind, pointer) {
 function argvObservation(index) {
   const row = observations.observations[index];
   assert.ok(row && row.direction === "input" && Array.isArray(row.argv), `residue observation ${index} is an argv input row`);
-  assert.deepEqual(row.argv.slice(row.argv.indexOf("--input"), row.argv.indexOf("--input") + 2), ["--input", "-"]);
+  assert.equal(invocationFlags(row.argv).get("--input"), "-");
   const {rows} = publishedDirections(contract);
   const variant = rows.get(directionKey(row.route, "input")).definition.fieldTree.variants.find((item) => item.variantId === row.variantIds[0]);
   return {row, base: observationValue(row), check: newAjv().compile(variant.schema)};
@@ -1151,21 +1263,26 @@ test("conversion selects exactly one published variant for plain and mirrored st
   assert.deepEqual(command.flagPresenceRequirements.find((item) => item.flag === "--mirror-output")?.requiredFlags, ["--output"]);
   const outputs = observations.observations.filter((row) => row.route === route && row.direction === "output");
   for (const target of ["flat", "grouped"]) {
-    const row = outputs.find((item) => item.argv[item.argv.indexOf("--to") + 1] === target);
+    const row = outputs.find((item) => invocationFlags(item.argv).get("--to") === target);
     const argv = observationArgv(row);
     const input = observationValue(observations.observations[row.inputObservation]);
     const expected = observationValue(row);
     const file = `${target}.json`, mirror = `${target}-mirror.json`;
-    for (const [flags, output, stdout] of [
-      [[], null, true],
-      [["--output", file], file, false],
-      [["--output", mirror, "--mirror-output"], mirror, true],
-    ]) {
-      const invocation = [...argv, ...flags];
-      const native = await runNative(invocation, input);
+    const cases = [
+      [argv, null, true],
+      [[...argv, "--output", file], file, false],
+      [[...argv, "--output", mirror, "--mirror-output"], mirror, true],
+    ];
+    if (target === "flat") {
+      writeFileSync(join(directory, "--output"), JSON.stringify(input));
+      cases.push([[...argv, "--output", "--mirror-output"], "--mirror-output", false],
+        [[route, "--input", "--output", "--to", target], null, true, {}]);
+    }
+    for (const [invocation, output, stdout, stdin = input] of cases) {
+      const native = await runNative(invocation, stdin);
       assert.equal(native.code, 0, native.stderr);
       assert.equal(native.stderr, "");
-      const selected = definition.fieldTree.variants.filter((variant) => variant.when.some((condition) => argvSatisfies(invocation, condition)));
+      const selected = selectedByFlags(definition, invocation);
       assert.deepEqual(selected.map((variant) => variant.variantId), stdout ? row.variantIds : [], invocation.join(" "));
       if (stdout) {
         assert.deepEqual(native.json, expected);

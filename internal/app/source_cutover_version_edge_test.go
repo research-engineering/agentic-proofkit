@@ -79,11 +79,11 @@ var nativeBoundaryDirectionDeltas = []string{
 	"migration-plan/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"workspace-registry/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"workspace-registry/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
-	"capability-map-admission/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
-	"capability-map-admission/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
+	"capability-map-admission/input:compatibilitySummary,contractId,rootDefinitionDigest,rootDefinitionRef",
+	"capability-map-admission/output:compatibilitySummary,contractId,rootDefinitionDigest,rootDefinitionRef",
 	"deployment-evidence-admission/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"deployment-evidence-admission/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
-	"repo-profile-admission/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
+	"repo-profile-admission/input:compatibilitySummary,contractId,rootDefinitionDigest,rootDefinitionRef",
 	"repo-profile-admission/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"spec-proof-bundle-admission/input:childDefinitionBindings,compatibilitySummary,contractId,rootDefinitionDigest,rootDefinitionRef",
 	"spec-proof-bundle-admission/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
@@ -173,7 +173,7 @@ var nativeBoundaryDirectionDeltas = []string{
 	"registry-consumer/input:compatibilitySummary,contractId,nativeSource,nativeSources,rootDefinitionDigest,rootDefinitionRef",
 	"registry-consumer/output:compatibilitySummary,nativeSource,nativeSources,rootDefinitionDigest,rootDefinitionRef",
 	"registry-consumer-proof-input-compose/input:compatibilitySummary,contractId,nativeSource,nativeSources,rootDefinitionDigest,rootDefinitionRef",
-	"registry-consumer-proof-input-compose/output:compatibilitySummary,nativeSource,nativeSources,rootDefinitionDigest,rootDefinitionRef",
+	"registry-consumer-proof-input-compose/output:compatibilitySummary,contractId,nativeSource,nativeSources,rootDefinitionDigest,rootDefinitionRef",
 	"typescript-public-api-surfaces/input:compatibilitySummary,nonClaims,rootDefinitionDigest,rootDefinitionRef,sourceGrammar",
 	"typescript-public-api-surfaces/output:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
 	"workspace-changed-package-plan/input:compatibilitySummary,rootDefinitionDigest,rootDefinitionRef",
@@ -210,8 +210,17 @@ func TestIntegrityInputSemanticVersionsPreserveWireShapes(t *testing.T) {
 			if prior["rootDefinitionRef"] != "proofkit."+name+".input.v1.root-shape" || next["rootDefinitionRef"] != "proofkit."+name+".input.v2.json-schema" {
 				t.Fatal("existing input semantic identity must retain truthful structural refinement")
 			}
-			if before[name]["outputContract"].(map[string]any)["contractId"] != after[name]["outputContract"].(map[string]any)["contractId"] {
-				t.Fatal("output identity changed without a wire-shape change")
+			oldOutput := before[name]["outputContract"].(map[string]any)
+			output := after[name]["outputContract"].(map[string]any)
+			version := "v1"
+			if name == "registry-consumer-proof-input-compose" {
+				// Only the composer changes the published meaning of acceptance.
+				version = "v2"
+			}
+			prefix := "proofkit." + name + ".output."
+			if oldOutput["contractId"] != prefix+"v1" || output["contractId"] != prefix+version ||
+				output["rootDefinitionRef"] != prefix+version+".json-schema" || oldOutput["schemaVersion"] != output["schemaVersion"] {
+				t.Fatal("unexpected output identity, definition or wire version")
 			}
 		})
 	}

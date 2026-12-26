@@ -66,6 +66,19 @@ test("a reader sees the coverage gap of a static coverage view with an uncovered
   const summary = page.getByRole("region", {name: "View summary"});
   await expect(summary.locator("dt", {hasText: "Coverage report state"}).locator("+ dd")).toHaveText("failed");
   await expect(summary.locator("dt", {hasText: "Failures"}).locator("+ dd")).toHaveText("1");
+  await summary.locator("summary", {hasText: "Report failures"}).click();
+  await expect(summary.getByText("missing_proof_binding_route:REQ-BROWSER-COVERAGE-002", {exact: true})).toBeVisible();
+  const evidence = page.getByLabel("Evidence class", {exact: true});
+  await expect(evidence.locator('option[value=""]')).toHaveText(["All"]);
+  await evidence.selectOption({label: "Unspecified"});
+  for (const mode of ["cards", "table", "cards"]) {
+    await page.getByLabel("View", {exact: true}).selectOption(mode);
+    await expect(page.locator("#proofkit-visible-count")).toHaveText("1");
+    const ids = page.locator(mode === "cards" ? "[data-proofkit-card]:visible .proofkit-id" : "[data-proofkit-table-row]:visible td:first-child");
+    await expect(ids).toHaveText(["REQ-BROWSER-COVERAGE-002"]);
+  }
+  await evidence.selectOption({label: "All"});
+  await expect(page.locator("#proofkit-visible-count")).toHaveText("2");
   await page.getByLabel("Coverage", {exact: true}).selectOption("missing_proof_binding_route");
   await expect(page.locator("#proofkit-visible-count")).toHaveText("1");
   const card = page.locator("[data-proofkit-card]:visible");
