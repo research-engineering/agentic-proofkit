@@ -42,7 +42,7 @@ func expectedNativeIntelCandidateJob() githubJob {
 			run("Verify native Intel architecture", nativeIntelArchitectureRun),
 			action("Checkout", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", map[string]any{"persist-credentials": false}),
 			action("Setup Node", "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", map[string]any{"node-version": "26.11.1", "package-manager-cache": false}),
-			action("Setup Go", "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e", map[string]any{"go-version-file": "go.mod", "cache": false}),
+			action("Setup Go", "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", map[string]any{"go-version-file": "go.mod", "cache": false}),
 			action("Setup Python", "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", map[string]any{"python-version": "3.15.0"}),
 			action("Install verified npm", "./.github/actions/setup-verified-npm", nil),
 			run("Verify native Intel toolchain", nativeIntelToolchainRun),

@@ -235,6 +235,14 @@ const redesignReplacedStyle = [
 ].join('\n');
 const searchListener = '  search.addEventListener("input", applyFilters);\n';
 const focusListener = '  document.addEventListener("focusin", (event) => {\n';
+const previousFocusListener = focusListener + String.raw`    const focused = event.target;
+    if (!(focused instanceof HTMLElement) || focused === document.body || focused === document.documentElement) return;
+    const box = focused.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > document.documentElement.clientHeight || box.left < 0 || box.right > document.documentElement.clientWidth) {
+      focused.scrollIntoView({block: "nearest", inline: "nearest"});
+    }
+  });
+`;
 const previousHierarchyLinks = String.raw`  for (const link of document.querySelectorAll('.hierarchy a[href^="#"]')) {
     link.addEventListener("click", () => {
       const target = document.getElementById((link.getAttribute("href") || "").slice(1));
@@ -294,14 +302,7 @@ const declaredStreamDeltas = Object.freeze([Object.freeze({
   reason: 'Hierarchy navigation reveals its card-group target, and keyboard focus scrolls into the viewport only when outside it.',
   rows: Object.freeze(['compact-html', 'maliciousCompact-html', 'structured-html']),
   scriptAnchor: searchListener,
-  scriptInsertion: previousHierarchyLinks + focusListener + String.raw`    const focused = event.target;
-    if (!(focused instanceof HTMLElement) || focused === document.body || focused === document.documentElement) return;
-    const box = focused.getBoundingClientRect();
-    if (box.top < 0 || box.bottom > document.documentElement.clientHeight || box.left < 0 || box.right > document.documentElement.clientWidth) {
-      focused.scrollIntoView({block: "nearest", inline: "nearest"});
-    }
-  });
-`,
+  scriptInsertion: previousHierarchyLinks + previousFocusListener,
 }), Object.freeze({
   id: 'UI-FILTER-ARRAYS',
   reason: 'The embedded matcher reads exact membership from the escaped array attribute.',
@@ -350,6 +351,16 @@ const declaredStreamDeltas = Object.freeze([Object.freeze({
     Object.freeze({inside: false, from: '<thead>\n<tr>\n<th scope="col">', to: '<thead>\n<tr>\n<th scope="col" data-proofkit-record-id>'}),
     Object.freeze({inside: false, from: '">\n<td>', to: '">\n<td data-proofkit-record-id>'}),
   ]),
+}), Object.freeze({
+  id: 'UI-SEARCH-FOCUS',
+  reason: 'Keyboard focus leaving search survives a delayed scroll of the previous field before paint.',
+  rows: Object.freeze(['compact-html', 'maliciousCompact-html', 'structured-html']),
+  scriptChange: Object.freeze({
+    sha256: 'b0ea19f10ece5ef83b812efec384b9ae04e100cf3a7d42574a15ea486794e801',
+    start: focusListener,
+    end: '  showIds.addEventListener("change", applyFilters);\n',
+    predecessor: previousFocusListener,
+  }),
 })]);
 const count = (text, needle) => text.split(needle).length - 1;
 // tableBreaks mirrors browserdoc's table cell break opportunities: in the text
@@ -502,17 +513,24 @@ test('lookup contracts conserve73actual predecessor process and rendered streams
 });
 
 test('the declared stream deltas are exact, positioned and limited to their rows', () => {
-  const [kernel, tokens, accessibility, redesign, hierarchy, arrays, compact, structured, history, recordID] = declaredStreamDeltas;
-  assert.deepEqual(declaredStreamDeltas.map(delta => delta.id), ['KERNEL-02', 'UI-DESIGN-01', 'UI-DESIGN-01-ACCESSIBILITY', 'UI-DESIGN-01-REDESIGN', 'UI-DESIGN-01-NAVIGATION', 'UI-FILTER-ARRAYS', 'UI-FILTER-COMPACT', 'UI-FILTER-STRUCTURED', 'UI-HIERARCHY-HISTORY', 'UI-TABLE-RECORD-ID']);
+  const [kernel, tokens, accessibility, redesign, hierarchy, arrays, compact, structured, history, recordID, focus] = declaredStreamDeltas;
+  assert.deepEqual(declaredStreamDeltas.map(delta => delta.id), ['KERNEL-02', 'UI-DESIGN-01', 'UI-DESIGN-01-ACCESSIBILITY', 'UI-DESIGN-01-REDESIGN', 'UI-DESIGN-01-NAVIGATION', 'UI-FILTER-ARRAYS', 'UI-FILTER-COMPACT', 'UI-FILTER-STRUCTURED', 'UI-HIERARCHY-HISTORY', 'UI-TABLE-RECORD-ID', 'UI-SEARCH-FOCUS']);
   const rows = baseline.observations.filter(row => row.format === 'html');
-  for (const delta of [kernel, tokens, accessibility, redesign, hierarchy, arrays, history, recordID]) assert.deepEqual(rows.map(row => row.name), [...delta.rows]);
+  for (const delta of [kernel, tokens, accessibility, redesign, hierarchy, arrays, history, recordID, focus]) assert.deepEqual(rows.map(row => row.name), [...delta.rows]);
   assert.deepEqual([...compact.rows], ['compact-html', 'maliciousCompact-html']);
   assert.deepEqual([...structured.rows], ['structured-html']);
   const row = rows[0];
-  const withRecordID = assertCLITransport(spawnWithInputFile(binary, row.argv, {input: row.input, encoding: 'utf8', timeout: 10000,
+  const withFocus = assertCLITransport(spawnWithInputFile(binary, row.argv, {input: row.input, encoding: 'utf8', timeout: 10000,
     maxBuffer: 2 << 20}), row.name).stdout;
-  assert.ok(conservesPredecessor(row, withRecordID), 'current stdout must carry every declared delta');
-  const beforeRecordID = declaredStreamDeltas.slice(0, -1);
+  assert.ok(conservesPredecessor(row, withFocus), 'current stdout must carry every declared delta');
+  const beforeFocus = declaredStreamDeltas.slice(0, -1);
+  assert.equal(conservesPredecessor(row, withFocus, beforeFocus), false, 'the focus correction must be declared');
+  const staleFocus = withFocus.replace('document.activeElement === focused', 'true');
+  assert.notEqual(staleFocus, withFocus);
+  assert.equal(conservesPredecessor(row, staleFocus), false, 'the correction must retain its focus guard');
+  const withRecordID = invertDelta(focus, withFocus);
+  assert.ok(withRecordID !== null && conservesPredecessor(row, withRecordID, beforeFocus), 'inversion restores the previous focus handler');
+  const beforeRecordID = beforeFocus.slice(0, -1);
   assert.equal(conservesPredecessor(row, withRecordID, beforeRecordID), false, 'the record column must be declared');
   const withHistory = invertDelta(recordID, withRecordID);
   assert.ok(withHistory !== null && conservesPredecessor(row, withHistory, beforeRecordID), 'the record column restores the preceding stream');
@@ -539,7 +557,7 @@ test('the declared stream deltas are exact, positioned and limited to their rows
       assert.notEqual(moved, rendered);
       assert.equal(conservesPredecessor(candidate, moved), false, 'the marker cannot move to the next column');
     }
-    const text = invertDelta(history, invertDelta(recordID, rendered));
+    const text = invertDelta(history, invertDelta(recordID, invertDelta(focus, rendered)));
     assert.notEqual(text, null);
     for (const delta of [arrays, candidate.name === 'structured-html' ? structured : compact]) {
       for (const replacement of delta.replacements) {

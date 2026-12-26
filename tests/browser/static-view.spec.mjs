@@ -351,6 +351,46 @@ test("static search keys are lowercased only once per rendered record", async ({
   for (const count of counts) expect(count.lowerCalls).toBe(count.records);
 });
 
+test("a delayed search scroll respects subsequent keyboard focus and reader input", async ({staticCoverageURL, page}) => {
+  await page.setViewportSize({width: 320, height: 900});
+  await openWorkspace(page, staticCoverageURL, "Requirement Coverage View: proofkit.browser.coverage.view", "static-view");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.getByLabel("View", {exact: true}).selectOption("table");
+  await page.keyboard.press("Tab");
+  for (const action of ["recover", "visible", "move-focus", "wheel", "pointerdown", "touchstart", "keydown", "click"]) {
+    const result = await page.evaluate(async action => {
+      const search = document.querySelector("#proofkit-search");
+      const link = document.querySelector(".hierarchy a");
+      const next = document.querySelector("#proofkit-view-mode");
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      search.focus();
+      await frame();
+      link.scrollIntoView({block: "center"});
+      link.focus();
+      const initial = link.getBoundingClientRect();
+      // Replay a pending caret scroll after focusin, before the next paint.
+      if (action !== "visible") window.scrollTo(0, Math.floor(scrollY + search.getBoundingClientRect().top) - 200);
+      const displaced = link.getBoundingClientRect().bottom < 0;
+      if (action === "move-focus") next.focus({preventScroll: true});
+      else if (action !== "recover" && action !== "visible") document.dispatchEvent(new Event(action));
+      const position = scrollY;
+      await frame();
+      await frame();
+      const box = link.getBoundingClientRect();
+      return {
+        startedInside: initial.top >= 0 && initial.bottom <= innerHeight,
+        displaced, inside: box.top >= 0 && box.bottom <= innerHeight,
+        moved: position !== scrollY,
+        retained: document.activeElement === (action === "move-focus" ? next : link),
+      };
+    }, action);
+    expect(result, action).toEqual({
+      startedInside: true, displaced: action !== "visible", inside: action === "recover" || action === "visible",
+      moved: action === "recover", retained: true,
+    });
+  }
+});
+
 test("static consumers retain unique hierarchy targets and interactive records", async ({staticTreeURL, staticProofURL, staticCoverageURL, page}) => {
   const consumers = [
     [staticTreeURL, treeHeading],
