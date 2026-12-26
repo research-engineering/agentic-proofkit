@@ -12,8 +12,8 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/contractenv"
 )
 
-// The envelope wire stays v2; bootstrap payload admission is now secret-free.
-const InputContractID = "proofkit.adoption-contract-envelope.input.v4"
+// Wire v2 now delegates touched selection to guidance input v3.
+const InputContractID = "proofkit.adoption-contract-envelope.input.v5"
 
 const (
 	aggregateEnvelopeSchema = "proofkit.adoption-contract-envelope.v2"

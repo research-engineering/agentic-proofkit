@@ -11,6 +11,10 @@ import (
 )
 
 const (
+	// UncoveredGeneratedPathPrefix introduces an exact repository path in
+	// preexistingFailures. Other messages are caller-authored prose.
+	UncoveredGeneratedPathPrefix = "uncovered generated artifact path: "
+
 	stateOK            = "ok"
 	stateFailed        = "failed"
 	requirementChanged = "requirement_changed"
@@ -482,11 +486,7 @@ func admitDeclaredWitnessRoutes(raw any, bindingRecordID string) ([]declaredWitn
 			return nil, fmt.Errorf("proof impact %s declaredWitnessRoutes must contain one route per role", bindingRecordID)
 		}
 		roles[role] = struct{}{}
-		selectorText, err := nonEmptyText(record["selector"], context+" selector")
-		if err != nil {
-			return nil, err
-		}
-		selector, err := compactproofcontract.AdmitWitnessSelector(selectorText, context+" selector")
+		selector, err := compactproofcontract.AdmitWitnessSelector(record["selector"], context+" selector")
 		if err != nil {
 			return nil, err
 		}
@@ -586,11 +586,7 @@ func admitWitnessRoutes(raw any, witnessPath string, catalog map[string]obligati
 		if err != nil {
 			return nil, err
 		}
-		selectorText, err := nonEmptyText(record["selector"], context+" selector")
-		if err != nil {
-			return nil, err
-		}
-		selector, err := compactproofcontract.AdmitWitnessSelector(selectorText, context+" selector")
+		selector, err := compactproofcontract.AdmitWitnessSelector(record["selector"], context+" selector")
 		if err != nil {
 			return nil, err
 		}
@@ -879,6 +875,14 @@ func failureText(raw any) ([]string, error) {
 	}
 	result := make([]string, 0, len(values))
 	for _, value := range values {
+		if suffix, ok := strings.CutPrefix(value, UncoveredGeneratedPathPrefix); ok {
+			path, err := admit.RepoRelativePath(suffix, "proof impact uncovered generated artifact path")
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, UncoveredGeneratedPathPrefix+path)
+			continue
+		}
 		text, err := admit.NonEmptyText(value, "proof impact preexisting failure")
 		if err != nil {
 			return nil, err

@@ -341,7 +341,7 @@ test("delimiter-bearing duplicate keys retain command text and only repair the d
       validates(names[1], "output", output);
       const expected = {command, id: "scan.one", sourcePath};
       assert.deepEqual(diagnostic(output, "coverage").duplicateReceipts, [expected]);
-      const message = `duplicate receipt for required command: scan.one :: ${command}` + (sourcePath === null ? "" : ` :: ${sourcePath}`);
+      const message = `duplicate receipt for unplanned command: scan.one :: ${command}` + (sourcePath === null ? "" : ` :: ${sourcePath}`);
       const ruleId = "proofkit.selective-gate-evidence.failure.001";
       assert.equal(output.ruleResults.find(row => row.ruleId === ruleId).message, message);
       if (process.env.PROOFKIT_SELECTIVE_BASELINE) {
@@ -368,12 +368,13 @@ test("delimiter-bearing duplicate keys retain command text and only repair the d
   validates(names[1], "output", output);
   assert.deepEqual(diagnostic(output, "coverage").duplicateReceipts, expected);
   assert.equal(output.summary.duplicateReceiptCount, 2);
+  const messages = ["duplicate receipt for unplanned command: scan.one :: go\u0000test", "duplicate receipt for unplanned command: scan.one :: go :: test"];
+  assert.deepEqual(output.ruleResults.map(row => row.message).filter(message => message.startsWith("duplicate receipt for ")), messages);
   if (process.env.PROOFKIT_SELECTIVE_BASELINE) {
     const previous = invoke(process.env.PROOFKIT_SELECTIVE_BASELINE, input);
     const corrected = JSON.parse(previous.stdout);
     assert.deepEqual(diagnostic(corrected, "coverage").duplicateReceipts, [expected[0], expected[0]]);
     diagnostic(corrected, "coverage").duplicateReceipts = expected;
-    const messages = ["duplicate receipt for required command: scan.one :: go\u0000test", "duplicate receipt for required command: scan.one :: go :: test"];
     for (const [index, message] of messages.entries()) {
       corrected.ruleResults.find(row => row.ruleId === `proofkit.selective-gate-evidence.failure.00${index + 1}`).message = message;
     }

@@ -269,6 +269,20 @@ func TestRegistryArtifactOutputCarriesPyPIAuthorityMetadata(t *testing.T) {
 }
 
 func TestRequireCandidatePlatformCompletenessUsesReleasePlatformOwner(t *testing.T) {
+	check := func(rows []wheelRecord) error {
+		t.Helper()
+		root := t.TempDir()
+		doc := pythonPackageSet{ArtifactKind: packageKind, SchemaVersion: schemaVersion, PackageName: packageName, PackageVersion: "1.2.3", Packages: rows}
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "python-packages.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = readPythonPackageSet(root, "python-packages.json")
+		return err
+	}
 	cases := []struct {
 		name   string
 		mutate func([]wheelRecord) []wheelRecord
@@ -312,14 +326,14 @@ func TestRequireCandidatePlatformCompletenessUsesReleasePlatformOwner(t *testing
 		t.Run(item.name, func(t *testing.T) {
 			records := item.mutate(completeReleasePlatformCandidates())
 
-			err := requireCandidatePlatformCompleteness(records)
+			err := check(records)
 			if err == nil || !strings.Contains(err.Error(), item.want) {
-				t.Fatalf("requireCandidatePlatformCompleteness() error=%v, want %q", err, item.want)
+				t.Fatalf("readPythonPackageSet() error=%v, want %q", err, item.want)
 			}
 		})
 	}
-	if err := requireCandidatePlatformCompleteness(completeReleasePlatformCandidates()); err != nil {
-		t.Fatalf("requireCandidatePlatformCompleteness() error=%v, want complete release platform set", err)
+	if err := check(completeReleasePlatformCandidates()); err != nil {
+		t.Fatalf("readPythonPackageSet() error=%v, want complete release platform set", err)
 	}
 }
 
@@ -394,14 +408,14 @@ func matchingCandidateAndRegistry() (pythonPackageSet, pypiResponse) {
 			{
 				AbiTag:         "none",
 				BinarySha256:   "binary",
-				Filename:       "agentic_proofkit-1.2.3-py3-none-any.whl",
+				Filename:       "agentic_proofkit-1.2.3-py3-none-manylinux_2_17_x86_64.whl",
 				Name:           "agentic-proofkit",
-				PlatformSuffix: "any",
-				PlatformTag:    "any",
+				PlatformSuffix: "linux-x64",
+				PlatformTag:    "manylinux_2_17_x86_64",
 				PythonTag:      "py3",
 				Sha256:         "wheel",
 				Version:        "1.2.3",
-				WheelTag:       "py3-none-any",
+				WheelTag:       "py3-none-manylinux_2_17_x86_64",
 			},
 		},
 	}
@@ -410,7 +424,7 @@ func matchingCandidateAndRegistry() (pythonPackageSet, pypiResponse) {
 	registry.Info.Version = "1.2.3"
 	registry.URLs = []pypiFile{
 		{
-			Filename:      "agentic_proofkit-1.2.3-py3-none-any.whl",
+			Filename:      "agentic_proofkit-1.2.3-py3-none-manylinux_2_17_x86_64.whl",
 			PackageType:   "bdist_wheel",
 			PythonVersion: "py3",
 			URL:           "https://files.pythonhosted.org/packages/example.whl",

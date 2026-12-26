@@ -221,3 +221,55 @@ func testReplayAggregateByteBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyRequiresReceiptForPreviouslyChangedTargets(t *testing.T) {
+	for _, scenario := range []string{"absent", "legacy", "applied", "replaced"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, root := t.Context(), t.TempDir()
+			targets := []Target{{Path: "a", Content: []byte("current"), Mode: 0o644}}
+			plan, err := BuildPlan(ctx, root, targets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "absent" {
+				mustWriteTestFile(t, root, "a", "current", 0o644)
+			} else {
+				if result, err := Apply(ctx, root, plan); err != nil || result.State != StateApplied {
+					t.Fatalf("first apply: %#v %v", result, err)
+				}
+				switch scenario {
+				case "legacy":
+					rewriteTerminalAsLegacy(t, root, terminalTombstonePath(plan.TransactionID, StateApplied))
+				case "replaced":
+					other, err := BuildPlan(ctx, root, []Target{{Path: "other", Mode: 0o644}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if result, err := Apply(ctx, root, other); err != nil || result.State != StateApplied {
+						t.Fatalf("other apply: %#v %v", result, err)
+					}
+				}
+			}
+			before := snapshotTestTree(t, root)
+			result, err := Apply(ctx, root, plan)
+			if scenario == "applied" {
+				want := Result{State: StateAlreadySatisfied, AppliedCountKnown: true, TransactionID: plan.TransactionID}
+				if result != want || err != nil {
+					t.Fatalf("lost acknowledgement: %#v %v", result, err)
+				}
+			} else if !errors.Is(err, ErrReplayMismatch) || result != (Result{}) {
+				t.Errorf("acknowledged without matching receipt: %#v %v", result, err)
+			}
+			if !reflect.DeepEqual(before, snapshotTestTree(t, root)) {
+				t.Fatal("retry changed repository")
+			}
+			current, err := BuildPlan(ctx, root, targets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result, err := Apply(ctx, root, current); err != nil || result.State != StateAlreadySatisfied || result.TransactionID != current.TransactionID {
+				t.Fatalf("fresh no-op: %#v %v", result, err)
+			}
+		})
+	}
+}

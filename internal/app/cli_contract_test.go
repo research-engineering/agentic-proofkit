@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	cliContractPublicABISHA256               = "5704ce356b176f08e4db3b66044d3a42904cd8f573fe386f1695eddc9e714adf"
+	cliContractPublicABISHA256               = "7c75c1a3e112dd97b0d1e3454d81d31f393805afa89313f4484d2a3c906e8841"
 	maxAggregateFileReadBytesForContractTest = 64 << 20
 	maxPackageManifestBytesForContractTest   = 256 << 10
 	maxSourceFileBytesForContractTest        = 8 << 20
@@ -549,11 +549,11 @@ func assertRootShapeDefinition(t *testing.T, id string, definition map[string]an
 			"proofkit.requirement-browser-server.input.v4.json-schema":                {},
 			"proofkit.requirement-browser-server.output.v2.json-schema":               {},
 			"proofkit.view.output.v2.json-schema":                                     {},
-			"proofkit.capability-map-admission.input.v1.json-schema":                  {},
-			"proofkit.capability-map-admission.output.v1.json-schema":                 {},
+			"proofkit.capability-map-admission.input.v2.json-schema":                  {},
+			"proofkit.capability-map-admission.output.v2.json-schema":                 {},
 			"proofkit.deployment-evidence-admission.input.v1.json-schema":             {},
 			"proofkit.deployment-evidence-admission.output.v1.json-schema":            {},
-			"proofkit.repo-profile-admission.input.v1.json-schema":                    {},
+			"proofkit.repo-profile-admission.input.v2.json-schema":                    {},
 			"proofkit.repo-profile-admission.output.v1.json-schema":                   {},
 			"proofkit.spec-proof-bundle-admission.input.v2.json-schema":               {},
 			"proofkit.spec-proof-bundle-admission.output.v1.json-schema":              {},
@@ -562,7 +562,7 @@ func assertRootShapeDefinition(t *testing.T, id string, definition map[string]an
 			"proofkit.change-workflow-plan.input.v1.json-schema":                      {},
 			"proofkit.change-workflow-plan.output.v1.json-schema":                     {},
 			"proofkit.native-evidence-guidance.output.v1.json-schema":                 {},
-			"proofkit.adoption-contract-envelope.input.v4.json-schema":                {},
+			"proofkit.adoption-contract-envelope.input.v5.json-schema":                {},
 			"proofkit.adoption-contract-envelope.output.v2.json-schema":               {},
 			"proofkit.adoption-workflow-plan.input.v1.json-schema":                    {},
 			"proofkit.adoption-workflow-plan.output.v2.json-schema":                   {},
@@ -572,7 +572,7 @@ func assertRootShapeDefinition(t *testing.T, id string, definition map[string]an
 			"proofkit.requirement-source-conversion.output.v1.json-schema":            {},
 			"proofkit.gradual-adoption.input.v1.json-schema":                          {},
 			"proofkit.gradual-adoption.output.v1.json-schema":                         {},
-			"proofkit.gradual-adoption-guidance.input.v2.json-schema":                 {},
+			"proofkit.gradual-adoption-guidance.input.v3.json-schema":                 {},
 			"proofkit.gradual-adoption-guidance.output.v2.json-schema":                {},
 			"proofkit.gradual-adoption-bootstrap.input.v2.json-schema":                {},
 			"proofkit.gradual-adoption-bootstrap.output.v2.json-schema":               {},
@@ -633,7 +633,7 @@ func assertRootShapeDefinition(t *testing.T, id string, definition map[string]an
 			"proofkit.registry-consumer.input.v2.json-schema":                         {},
 			"proofkit.registry-consumer.output.v1.json-schema":                        {},
 			"proofkit.registry-consumer-proof-input-compose.input.v2.json-schema":     {},
-			"proofkit.registry-consumer-proof-input-compose.output.v1.json-schema":    {},
+			"proofkit.registry-consumer-proof-input-compose.output.v2.json-schema":    {},
 			"proofkit.requirement-coverage-view.input.v3.json-schema":                 {},
 			"proofkit.test-evidence-inventory.input.v3.json-schema":                   {},
 			"proofkit.test-evidence-inventory.output.v2.json-schema":                  {},

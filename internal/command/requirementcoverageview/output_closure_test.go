@@ -2,9 +2,222 @@ package requirementcoverageview
 
 import (
 	"encoding/json"
+	"maps"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestCoverageReadmissionUsesBindingWitnessKinds(t *testing.T) {
+	for _, kind := range []string{"contract", "falsification", "technical"} {
+		input := validCoverageInput(t).(map[string]any)
+		proof := input["requirementProofBinding"].(map[string]any)
+		proof["bindings"].([]any)[0].(map[string]any)["witnessKind"] = kind
+		view, code, err := BuildJSON(input, Options{})
+		if err != nil || code != 0 {
+			t.Fatalf("%s: exit %d, %v", kind, code, err)
+		}
+		report, err := AdmitOutput(view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := report["requirementCoverage"].([]any)[0].(map[string]any)
+		scenario := row["scenarios"].([]any)[0].(map[string]any)
+		if scenario["witnessKind"] != kind {
+			t.Fatalf("witnessKind = %v, want %s", scenario["witnessKind"], kind)
+		}
+		scenario["witnessKind"] = "not_a_witness_kind"
+		if _, err := AdmitOutput(report); err == nil || !strings.Contains(err.Error(), "witnessKind") {
+			t.Fatalf("unsupported witness kind: %v", err)
+		}
+	}
+}
+
+func TestStructuredCoverageRequiresReportWideSharedCommandEnvironment(t *testing.T) {
+	input := validCoverageInput(t).(map[string]any)
+	proof := input["requirementProofBinding"].(map[string]any)
+	const otherID = "REQ-PROOFKIT-COVERAGE-002"
+	group := coverageSourceGroup(input["requirementSource"].(map[string]any))
+	member := maps.Clone(group["members"].([]any)[0].(map[string]any))
+	member["requirementId"], member["statementCompletion"] = otherID, "A second requirement uses the same command."
+	group["members"] = append(group["members"].([]any), member)
+	requirement := maps.Clone(proof["requirements"].([]any)[0].(map[string]any))
+	requirement["requirementId"] = otherID
+	proof["requirements"] = append(proof["requirements"].([]any), requirement)
+
+	// All three share local-go, but the sets are unequal. The unrelated
+	// command need not have anything in common with the shared command.
+	first := proof["bindings"].([]any)[0].(map[string]any)
+	second, third, separate := maps.Clone(first), maps.Clone(first), maps.Clone(first)
+	first["environmentClasses"] = []any{"alpha", "local-go"}
+	second["scenarioId"], second["environmentClasses"] = "case.second", []any{"beta", "local-go"}
+	third["requirementId"], third["environmentClasses"] = otherID, []any{"alpha", "beta", "local-go"}
+	separate["scenarioId"], separate["environmentClasses"] = "case.separate", []any{"other"}
+	separate["commandIds"] = []any{"separate"}
+	proof["bindings"] = []any{first, second, third, separate}
+	proof["witnessCommands"] = append(proof["witnessCommands"].([]any), map[string]any{
+		"commandId": "separate", "command": "go test ./other", "environmentClass": "other",
+	})
+	entry := inventoryEntry(input)
+	entry["requirementRefs"] = []any{first["requirementId"], otherID}
+	entry["commandRefs"] = []any{"proofkit.coverage.command", "separate"}
+	view, code, err := BuildJSON(input, Options{})
+	if err != nil || code != 0 {
+		t.Fatalf("valid shared command: exit %d, %v", code, err)
+	}
+	report, err := AdmitOutput(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each pair still intersects, but no nonempty command environment set
+	// is contained in all three. Keep the affected requirement union exact.
+	split := []any{"alpha", "beta"}
+	third["environmentClasses"] = split
+	if _, code, err = BuildJSON(input, Options{}); code != 1 || err == nil {
+		t.Fatal("the binding owner accepted the split")
+	}
+	row := report["requirementCoverage"].([]any)[1].(map[string]any)
+	row["environmentClasses"] = split
+	row["scenarios"].([]any)[0].(map[string]any)["environmentClasses"] = split
+	if _, err := AdmitOutput(report); err == nil || !strings.Contains(err.Error(), "common environment") {
+		t.Fatalf("expected shared-command environment refusal: %v", err)
+	}
+}
+
+func TestStructuredCoverageReadmissionRequiresCommandRoutes(t *testing.T) {
+	input := validCoverageInput(t).(map[string]any)
+	universe := input["coverageUniverse"].(map[string]any)
+	universe["completenessDeclaration"] = "selected_paths_advisory"
+	universe["commandRefs"] = []any{"proofkit.coverage.command", "proofkit.coverage.extra"}
+	view, code, err := BuildJSON(input, Options{})
+	if err != nil || code != 0 {
+		t.Fatalf("additional declared command: exit %d, %v", code, err)
+	}
+	report, err := AdmitOutput(view)
+	if err != nil || len(report["commandCoverage"].([]any)) != 2 {
+		t.Fatalf("valid command superset rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		field string
+		value []any
+		want  string
+	}{
+		{"commandIds", []any{}, "commandIds"},
+		{"environmentClasses", []any{}, "environmentClasses"},
+		{"commandIds", []any{"absent"}, "commandCoverage"},
+	} {
+		changed := cloneCoverageJSONValue(report).(map[string]any)
+		row := changed["requirementCoverage"].([]any)[0].(map[string]any)
+		scenario := row["scenarios"].([]any)[0].(map[string]any)
+		scenario[tc.field], row[tc.field] = tc.value, tc.value
+		if _, err := AdmitOutput(changed); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s = %v: got %v, want %s refusal", tc.field, tc.value, err, tc.want)
+		}
+		if len(tc.value) == 0 && OutputShape().CheckGenerated(changed, "coverage") == nil {
+			t.Errorf("schema admitted an empty structured %s", tc.field)
+		}
+	}
+}
+
+func TestCompactCoverageReadmissionRequiresExactRouteIDs(t *testing.T) {
+	input := validCoverageInput(t).(map[string]any)
+	binding := compactCoverageBinding("proofkit.coverage::scenario")
+	binding[6] = []any{}
+	for _, index := range []int{7, 8} {
+		binding[index].([]any)[1] = []any{}
+	}
+	input["requirementProofBinding"] = nil
+	input["compactProofContract"] = validCompactCoverageContract(binding)
+	input["localEnvironmentPolicy"] = map[string]any{"authority": "caller_provided", "localEnvironmentClasses": []any{}}
+	inventoryEntry(input)["witnessRefs"] = []any{}
+	view, code, err := BuildJSON(input, Options{})
+	if err != nil || code != 0 {
+		t.Fatalf("compact view with empty environment lists: exit %d, %v", code, err)
+	}
+	report, err := AdmitOutput(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := report["requirementCoverage"].([]any)[0].(map[string]any)
+	scenario := row["scenarios"].([]any)[0].(map[string]any)
+	check := func(target map[string]any, key string) {
+		t.Helper()
+		exact := target[key].(string)
+		defer func() { target[key] = exact }()
+		for _, invalid := range []string{" " + exact + " ", strings.Replace(exact, ":", ": ", 1)} {
+			target[key] = invalid
+			if _, err := AdmitOutput(report); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("noncanonical %s: %v", key, err)
+			}
+			if OutputShape().CheckGenerated(report, "coverage") == nil {
+				t.Errorf("schema admitted noncanonical %s", key)
+			}
+		}
+	}
+	check(scenario, "bindingRecordId")
+	for _, parent := range []map[string]any{scenario, row} {
+		for _, raw := range parent["declaredWitnessRoutes"].([]any) {
+			route := raw.(map[string]any)
+			check(route, "bindingRecordId")
+			check(route, "witnessRouteId")
+		}
+	}
+	// Compact commands are inventory references. An unknown reference must
+	// remain reportable even though it has no commandCoverage parent.
+	inventoryEntry(input)["commandRefs"] = []any{"absent"}
+	failed, code, err := BuildJSON(input, Options{})
+	if err != nil || code != 1 {
+		t.Fatalf("unknown compact command: exit %d, %v", code, err)
+	}
+	if _, err := AdmitOutput(failed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStructuredCoveragePreservesScenarioWitnessPairs(t *testing.T) {
+	input := validCoverageInput(t).(map[string]any)
+	proof := input["requirementProofBinding"].(map[string]any)
+	first := proof["bindings"].([]any)[0].(map[string]any)
+	second := maps.Clone(first)
+	second["witnessId"], second["witnessPath"] = "proofkit.coverage.witness.extra", "tests/second.go"
+	third := maps.Clone(first)
+	third["scenarioId"] = "proofkit.coverage.scenario.next"
+	proof["bindings"] = []any{third, second, first}
+	inventoryEntry(input)["witnessRefs"] = []any{first["witnessId"], second["witnessId"]}
+
+	view, code, err := BuildJSON(input, Options{})
+	if err != nil || code != 0 {
+		t.Fatalf("structured view: exit %d, %v", code, err)
+	}
+	output, err := AdmitOutput(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := output["requirementCoverage"].([]any)[0].(map[string]any)
+	rows := row["scenarios"].([]any)
+	if row["scenarioCount"] != json.Number("3") || len(rows) != 3 {
+		t.Fatalf("scenarioCount must count all scenario/witness rows: %v", rows)
+	}
+	for i, want := range []map[string]any{first, second, third} {
+		got := rows[i].(map[string]any)
+		for _, key := range []string{"scenarioId", "witnessId", "witnessPath"} {
+			if got[key] != want[key] {
+				t.Fatalf("scenario row %d %s = %v, want %v", i, key, got[key], want[key])
+			}
+		}
+	}
+	for _, invalid := range [][]any{{rows[1], rows[0], rows[2]}, {rows[0], rows[0], rows[2]}, {rows[2], rows[0], rows[1]}} {
+		row["scenarios"] = invalid
+		if _, err := AdmitOutput(output); err == nil || !strings.Contains(err.Error(), "sorted and unique") {
+			t.Fatalf("invalid scenario/witness order or duplicate: %v", err)
+		}
+	}
+	proof["bindings"] = []any{first, first}
+	if _, _, err := BuildJSON(input, Options{}); err == nil {
+		t.Fatal("duplicate binding was accepted")
+	}
+}
 
 func TestAdmitOutputRejectsRequirementProofProjectionDrift(t *testing.T) {
 	tests := []struct {
@@ -64,6 +277,195 @@ func TestAdmitOutputRejectsRequirementProofProjectionDrift(t *testing.T) {
 	}
 }
 
+func TestCoverageReadmissionReplaysDeadZoneRelations(t *testing.T) {
+	for _, scope := range []string{"selected_owner_surfaces", "full_repository", "selected_paths_advisory"} {
+		t.Run(scope, func(t *testing.T) {
+			input := validCoverageInput(t).(map[string]any)
+			universe := input["coverageUniverse"].(map[string]any)
+			universe["completenessDeclaration"] = scope
+			universe["ownerIds"] = []any{"proofkit.coverage", "proofkit.other"}
+			path := inventoryEntry(input)["sourcePath"].(string)
+			// A code and spec surface may share both the same owner and path.
+			for _, key := range []string{"codeSurfaces", "specSurfaces", "testSurfaces"} {
+				item := universe[key].([]any)[0].(map[string]any)
+				item["ownerId"], item["path"] = "proofkit.other", path
+			}
+			universe["testSurfaces"] = append(universe["testSurfaces"].([]any),
+				map[string]any{"ownerId": "proofkit.coverage", "path": path + " ", "surfaceId": "test.distinct"},
+				map[string]any{"ownerId": "proofkit.other", "path": "tests/second.go", "surfaceId": "test.second"})
+			view, code, err := BuildJSON(input, Options{})
+			if err != nil || (code == 0) != (scope == "selected_paths_advisory") {
+				t.Fatalf("dead-zone report: exit %d, %v", code, err)
+			}
+			output, err := AdmitOutput(view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zones := output["deadZones"].([]any)
+			if len(zones) != 5 {
+				t.Fatalf("got %d dead zones, want 5", len(zones))
+			}
+			for _, raw := range zones {
+				zone := raw.(map[string]any)
+				check := func(field, value string) {
+					t.Helper()
+					original := zone[field]
+					zone[field] = value
+					if _, err := AdmitOutput(output); err == nil || !strings.Contains(err.Error(), "deadZones") {
+						t.Errorf("%s accepted inconsistent %s %q: %v", zone["surfaceId"], field, value, err)
+					}
+					zone[field] = original
+				}
+				check("ownerId", "proofkit.outside")
+				switch zone["surfaceId"] {
+				case "test.distinct": // Exact match to the retained inventory.
+					check("path", path)
+				case "test.second": // Duplicate owner/path under another ID.
+					check("path", path)
+				default:
+					check("ownerId", "proofkit.coverage")
+				}
+			}
+		})
+	}
+}
+
+func TestCoverageDeadZonesAccountForUnmappedTests(t *testing.T) {
+	input := validCoverageInput(t).(map[string]any)
+	universe := input["coverageUniverse"].(map[string]any)
+	surface := universe["testSurfaces"].([]any)[0].(map[string]any)
+	surface["path"] = "tests/another.go"
+	entry := inventoryEntry(input)
+	entry["evidenceClass"] = "helper_or_testkit"
+	for _, field := range []string{"requirementRefs", "commandRefs", "witnessRefs", "ownerInvariantRefs"} {
+		entry[field] = []any{}
+	}
+	delete(entry, "falsifier")
+	delete(entry, "oracle")
+	view, _, err := BuildJSON(input, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := AdmitOutput(view)
+	if err != nil || len(output["unmappedTests"].([]any)) != 1 || len(output["deadZones"].([]any)) != 1 {
+		t.Fatalf("expected one unmapped test and one distinct unbound surface: %v", err)
+	}
+	output["deadZones"].([]any)[0].(map[string]any)["path"] = entry["sourcePath"]
+	if _, err := AdmitOutput(output); err == nil || !strings.Contains(err.Error(), "deadZones") {
+		t.Fatalf("retained unmapped test was ignored: %v", err)
+	}
+}
+
+func TestCoverageDeadZonesKeepSurfaceKind(t *testing.T) {
+	input := validCoverageInput(t).(map[string]any)
+	universe := input["coverageUniverse"].(map[string]any)
+	universe["ownerIds"] = []any{"proofkit.coverage", "proofkit.other"}
+	lists := []string{"codeSurfaces", "specSurfaces", "testSurfaces"}
+	for _, list := range lists {
+		universe[list].([]any)[0].(map[string]any)["surfaceId"] = "shared"
+	}
+	if _, code, err := BuildJSON(input, Options{}); err != nil || code != 0 {
+		t.Fatalf("covered surfaces: exit %d, %v", code, err)
+	}
+	for _, list := range lists {
+		universe[list].([]any)[0].(map[string]any)["ownerId"] = "proofkit.other"
+	}
+	view, code, err := BuildJSON(input, Options{})
+	if err != nil || code != 1 {
+		t.Fatalf("uncovered surfaces: exit %d, %v", code, err)
+	}
+	output, err := AdmitOutput(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zones := output["deadZones"].([]any)
+	if len(zones) != 3 || len(output["failures"].([]any)) != 3 {
+		t.Fatalf("lost dead zones or diagnostics: %v, %v", zones, output["failures"])
+	}
+	for i, kind := range []string{"unbound_code_surface", "unbound_spec_surface", "unbound_test_surface"} {
+		zone := zones[i].(map[string]any)
+		if zone["surfaceId"] != "shared" || zone["deadZoneKind"] != kind ||
+			!stringArrayContains(output["failures"], "dead_zone:"+kind+":shared") {
+			t.Fatalf("dead zone %d or its diagnostic lost %s", i, kind)
+		}
+	}
+	for _, invalid := range [][]any{{zones[1], zones[0], zones[2]}, {zones[0], zones[0], zones[2]}} {
+		output["deadZones"] = invalid
+		if _, err := AdmitOutput(output); err == nil || !strings.Contains(err.Error(), "sorted and unique") {
+			t.Fatalf("invalid dead-zone order or duplicate: %v", err)
+		}
+	}
+	codes := universe["codeSurfaces"].([]any)
+	universe["codeSurfaces"] = append(codes, codes[0])
+	if _, _, err := BuildJSON(input, Options{}); err == nil || !strings.Contains(err.Error(), "duplicate surfaceId") {
+		t.Fatalf("duplicate within a single surface kind: %v", err)
+	}
+}
+
+func TestCoverageReadmissionUsesTypedPaths(t *testing.T) {
+	const path = "docs/risk-assessment.md"
+	for _, mode := range []string{"structured", "compact"} {
+		t.Run(mode, func(t *testing.T) {
+			input := validCoverageInput(t).(map[string]any)
+			entry := inventoryEntry(input)
+			entry["sourcePath"], entry["selector"] = path, path+"::Check"
+			const spec = "docs/specs/risk-assessment"
+			input["requirementSource"].(map[string]any)["specPackagePath"] = spec
+			universe := input["coverageUniverse"].(map[string]any)
+			universe["specSurfaces"].([]any)[0].(map[string]any)["path"] = spec + "/requirements.v2.json"
+			universe["testSurfaces"].([]any)[0].(map[string]any)["path"] = path
+			if mode == "compact" {
+				row := compactCoverageBinding("proofkit.coverage::scenario")
+				row[7].([]any)[0] = path + "::Positive"
+				row[8].([]any)[0] = path + "::Negative"
+				input["compactProofContract"] = validCompactCoverageContract(row)
+				input["requirementProofBinding"] = nil
+				input["localEnvironmentPolicy"] = map[string]any{"authority": "caller_provided", "localEnvironmentClasses": []any{"local-go"}}
+				entry["witnessRefs"] = []any{}
+			} else {
+				proof := input["requirementProofBinding"].(map[string]any)
+				proof["requirements"].([]any)[0].(map[string]any)["specPath"] = spec + "/requirements.v2.json"
+				proof["bindings"].([]any)[0].(map[string]any)["witnessPath"] = path
+			}
+			view, code, err := BuildJSON(input, Options{})
+			if err != nil || code != 0 {
+				t.Fatalf("view: exit %d, %v", code, err)
+			}
+			before := cloneCoverageJSONValue(view)
+			output, err := AdmitOutput(view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(before, view) {
+				t.Fatal("typed path validation changed the view")
+			}
+			row := output["requirementCoverage"].([]any)[0].(map[string]any)
+			test := row["tests"].([]any)[0].(map[string]any)
+			if test["sourcePath"] != path || test["selector"] != path+"::Check" {
+				t.Fatal("test path or selector lost during re-admission")
+			}
+			if mode == "compact" {
+				route := row["declaredWitnessRoutes"].([]any)[0].(map[string]any)
+				original := route["selector"].(string)
+				route["selector"] = original + " "
+				if _, err := AdmitOutput(output); err == nil {
+					t.Fatal("noncanonical selector accepted")
+				}
+				route["selector"] = original
+			}
+			output["nonClaims"] = append(output["nonClaims"].([]any), path)
+			if _, err := AdmitOutput(output); err == nil {
+				t.Fatal("free text was treated as a path")
+			}
+		})
+	}
+	output := coverageRecordWithOwnerInvariant(t)
+	output["ownerInvariantCoverage"].([]any)[0].(map[string]any)["sourcePath"] = path
+	if _, err := AdmitOutput(output); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAdmitOutputRejectsIncompleteProjectedTestFields(t *testing.T) {
 	for _, field := range projectedTestKeys {
 		t.Run(field, func(t *testing.T) {
@@ -116,6 +518,10 @@ func TestAdmitOutputRejectsCompactProjectionDrift(t *testing.T) {
 		mutate func(map[string]any)
 		want   string
 	}{
+		{name: "duplicate compact scenario", mutate: func(row map[string]any) {
+			scenario := row["scenarios"].([]any)[0]
+			row["scenarios"], row["scenarioCount"] = []any{scenario, scenario}, 2
+		}, want: "sorted and unique by scenarioId"},
 		{name: "command ids", mutate: func(row map[string]any) { row["commandIds"] = []any{"proofkit.coverage.other"} }, want: "commandIds are not derived from projected tests"},
 		{name: "witness selector", mutate: func(row map[string]any) {
 			row["declaredWitnessRoutes"].([]any)[0].(map[string]any)["selector"] = "not-a-selector"
@@ -436,13 +842,16 @@ func TestAdmitOutputRequiresEveryCoverageBasisField(t *testing.T) {
 }
 
 func TestAdmitOutputRequiresModeOwnedIdentity(t *testing.T) {
+	const contractID = "requirement-proof-route-declarations/v2"
 	structured, _, err := BuildJSON(validCoverageInput(t), Options{})
 	if err != nil {
 		t.Fatalf("BuildJSON(structured) error=%v", err)
 	}
 	compactInput := validCoverageInput(t).(map[string]any)
 	compactInput["requirementProofBinding"] = nil
-	compactInput["compactProofContract"] = validCompactCoverageContract()
+	contract := validCompactCoverageContract()
+	contract["contract_id"] = contractID
+	compactInput["compactProofContract"] = contract
 	compactInput["localEnvironmentPolicy"] = map[string]any{
 		"authority": "caller_provided", "localEnvironmentClasses": []any{"local-go"},
 	}
@@ -451,6 +860,9 @@ func TestAdmitOutputRequiresModeOwnedIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildJSON(compact) error=%v", err)
 	}
+	if replayed, err := AdmitOutput(compact); err != nil || replayed["contractId"] != contractID {
+		t.Fatalf("compact contract identity changed: got %v, error %v", replayed["contractId"], err)
+	}
 	for _, item := range []struct {
 		name   string
 		record map[string]any
@@ -458,9 +870,11 @@ func TestAdmitOutputRequiresModeOwnedIdentity(t *testing.T) {
 		want   string
 	}{
 		{name: "structured binding id", record: structured.(map[string]any), mutate: func(record map[string]any) { record["bindingId"] = "" }, want: "bindingId"},
+		{name: "structured binding grammar", record: structured.(map[string]any), mutate: func(record map[string]any) { record["bindingId"] = contractID }, want: "bindingId"},
 		{name: "structured contract id", record: structured.(map[string]any), mutate: func(record map[string]any) { record["contractId"] = "proofkit.coverage.contract" }, want: "contractId must be empty"},
 		{name: "compact binding id", record: compact.(map[string]any), mutate: func(record map[string]any) { record["bindingId"] = "proofkit.coverage.binding" }, want: "bindingId must be empty"},
 		{name: "compact contract id", record: compact.(map[string]any), mutate: func(record map[string]any) { record["contractId"] = "" }, want: "contractId"},
+		{name: "noncanonical compact id", record: compact.(map[string]any), mutate: func(record map[string]any) { record["contractId"] = contractID + " " }, want: "contractId"},
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			encoded, err := json.Marshal(item.record)

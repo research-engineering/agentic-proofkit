@@ -16,8 +16,8 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admission"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/diagnostic"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/releasechannel"
-	"github.com/research-engineering/agentic-proofkit/internal/kernel/releaseplatform"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/artifactfile"
+	"github.com/research-engineering/agentic-proofkit/internal/tools/releaseevidence"
 )
 
 const (
@@ -39,26 +39,8 @@ type packageJSON struct {
 	Version string `json:"version"`
 }
 
-type pythonPackageSet struct {
-	ArtifactKind   string        `json:"artifactKind"`
-	PackageName    string        `json:"packageName"`
-	PackageVersion string        `json:"packageVersion"`
-	Packages       []wheelRecord `json:"packages"`
-	SchemaVersion  int           `json:"schemaVersion"`
-}
-
-type wheelRecord struct {
-	AbiTag         string `json:"abiTag"`
-	BinarySha256   string `json:"binarySha256"`
-	Filename       string `json:"filename"`
-	Name           string `json:"name"`
-	PlatformSuffix string `json:"platformSuffix"`
-	PlatformTag    string `json:"platformTag"`
-	PythonTag      string `json:"pythonTag"`
-	Sha256         string `json:"sha256"`
-	Version        string `json:"version"`
-	WheelTag       string `json:"wheelTag"`
-}
+type pythonPackageSet = releaseevidence.CandidateSet
+type wheelRecord = releaseevidence.Wheel
 
 type pypiResponse struct {
 	Info struct {
@@ -109,20 +91,7 @@ type registryArtifactSet struct {
 	NonClaims          []string                `json:"nonClaims"`
 }
 
-type registryWheelEvidence struct {
-	AbiTag         string `json:"abiTag"`
-	BinarySha256   string `json:"binarySha256"`
-	Filename       string `json:"filename"`
-	Name           string `json:"name"`
-	PackageType    string `json:"packageType"`
-	PlatformSuffix string `json:"platformSuffix"`
-	PlatformTag    string `json:"platformTag"`
-	PythonTag      string `json:"pythonTag"`
-	Sha256         string `json:"sha256"`
-	URL            string `json:"url"`
-	Version        string `json:"version"`
-	WheelTag       string `json:"wheelTag"`
-}
+type registryWheelEvidence = releaseevidence.Wheel
 
 func main() {
 	if err := run(); err != nil {
@@ -142,9 +111,6 @@ func run() error {
 	}
 	if candidates.PackageName != packageName || candidates.PackageVersion != manifest.Version {
 		return fmt.Errorf("python package candidates do not match package.json identity")
-	}
-	if err := requireCandidatePlatformCompleteness(candidates.Packages); err != nil {
-		return err
 	}
 	evidence, err := fetchPyPIRegistryEvidence(candidates, packageName, manifest.Version, pypiRegistryAttemptLimit, pypiRegistryRetryDelay, fetchPyPIRelease)
 	if err != nil {
@@ -185,17 +151,7 @@ func readPackageJSON(root, path string) (packageJSON, error) {
 }
 
 func readPythonPackageSet(root, path string) (pythonPackageSet, error) {
-	out, err := readAdmittedJSON[pythonPackageSet](root, path)
-	if err != nil {
-		return pythonPackageSet{}, err
-	}
-	if out.ArtifactKind != packageKind || out.SchemaVersion != schemaVersion {
-		return pythonPackageSet{}, fmt.Errorf("%s has unexpected artifact kind or schema version", path)
-	}
-	if out.PackageName == "" || out.PackageVersion == "" || len(out.Packages) == 0 {
-		return pythonPackageSet{}, fmt.Errorf("%s must include package identity and wheels", path)
-	}
-	return out, nil
+	return releaseevidence.ReadCandidateSet(root, path)
 }
 
 func fetchPyPIRegistryEvidence(candidates pythonPackageSet, name string, version string, attempts int, delay time.Duration, fetch func(string, string) (pypiResponse, error)) ([]registryWheelEvidence, error) {
@@ -276,38 +232,6 @@ func retryableRegistryEvidenceError(err error) bool {
 	return errors.As(err, &missing)
 }
 
-func requireCandidatePlatformCompleteness(records []wheelRecord) error {
-	bySuffix := map[string]wheelRecord{}
-	for _, record := range records {
-		if err := validateCandidateWheel(record); err != nil {
-			return err
-		}
-		if _, exists := bySuffix[record.PlatformSuffix]; exists {
-			return fmt.Errorf("candidate package set contains duplicate platform suffix %s", record.PlatformSuffix)
-		}
-		bySuffix[record.PlatformSuffix] = record
-	}
-	for _, target := range releaseplatform.Targets() {
-		record, ok := bySuffix[target.PlatformSuffix]
-		if !ok {
-			return fmt.Errorf("candidate package set is missing wheel for release platform %s", target.PlatformSuffix)
-		}
-		if record.PlatformTag != target.PlatformTag || record.WheelTag != target.WheelTag {
-			return fmt.Errorf("candidate package set wheel metadata for %s does not match release platform owner", target.PlatformSuffix)
-		}
-		delete(bySuffix, target.PlatformSuffix)
-	}
-	if len(bySuffix) > 0 {
-		extra := make([]string, 0, len(bySuffix))
-		for suffix := range bySuffix {
-			extra = append(extra, suffix)
-		}
-		sort.Strings(extra)
-		return fmt.Errorf("candidate package set contains unmanaged release platform suffixes: %s", strings.Join(extra, ", "))
-	}
-	return nil
-}
-
 func readAdmittedJSON[T any](root, path string) (T, error) {
 	var out T
 	content, err := artifactfile.ReadBounded(root, path, 16<<20)
@@ -337,8 +261,8 @@ func compareRegistryFiles(candidates pythonPackageSet, registry pypiResponse) ([
 	}
 	expectedFiles := make(map[string]struct{}, len(candidates.Packages))
 	for _, candidate := range candidates.Packages {
-		if err := validateCandidateWheel(candidate); err != nil {
-			return nil, err
+		if err := releaseevidence.ValidateWheelIdentity(candidate, candidates.PackageName, candidates.PackageVersion); err != nil {
+			return nil, fmt.Errorf("candidate package set %w", err)
 		}
 		if _, exists := expectedFiles[candidate.Filename]; exists {
 			return nil, fmt.Errorf("candidate package set contains duplicate filename %s", candidate.Filename)
@@ -371,41 +295,17 @@ func compareRegistryFiles(candidates pythonPackageSet, registry pypiResponse) ([
 		if file.Digests.SHA256 != candidate.Sha256 {
 			return nil, fmt.Errorf("pypi file %s sha256 mismatch", file.Filename)
 		}
-		out = append(out, registryWheelEvidence{
-			AbiTag:         candidate.AbiTag,
-			BinarySha256:   candidate.BinarySha256,
-			Filename:       candidate.Filename,
-			Name:           candidate.Name,
-			PackageType:    file.PackageType,
-			PlatformSuffix: candidate.PlatformSuffix,
-			PlatformTag:    candidate.PlatformTag,
-			PythonTag:      candidate.PythonTag,
-			Sha256:         candidate.Sha256,
-			URL:            file.URL,
-			Version:        candidate.Version,
-			WheelTag:       candidate.WheelTag,
-		})
+		wheel := candidate
+		wheel.PackageType, wheel.URL = file.PackageType, file.URL
+		if err := releaseevidence.ValidatePyPIWheel("PyPI response", wheel, candidates.PackageName, candidates.PackageVersion); err != nil {
+			return nil, err
+		}
+		out = append(out, wheel)
 	}
 	sort.Slice(out, func(left int, right int) bool {
 		return out[left].Filename < out[right].Filename
 	})
 	return out, nil
-}
-
-func validateCandidateWheel(record wheelRecord) error {
-	if record.Filename == "" ||
-		record.Name == "" ||
-		record.Version == "" ||
-		record.PythonTag == "" ||
-		record.AbiTag == "" ||
-		record.PlatformTag == "" ||
-		record.PlatformSuffix == "" ||
-		record.WheelTag == "" ||
-		record.Sha256 == "" ||
-		record.BinarySha256 == "" {
-		return fmt.Errorf("candidate package set contains incomplete wheel evidence")
-	}
-	return nil
 }
 
 func writeJSON(path string, value any) error {

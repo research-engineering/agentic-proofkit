@@ -101,6 +101,39 @@ func TestBuildRetainsCommandsTriggeredByUnicodePaths(t *testing.T) {
 	}
 }
 
+func TestArtifactIntegritySkipRequiresNoApplicablePaths(t *testing.T) {
+	for _, tc := range []struct {
+		path    string
+		skipped bool
+		exit    int
+	}{
+		{"data/first.zip", false, 1},
+		{"published/second.zip", false, 0},
+		{"data/readme.md", true, 0},
+		{"private/third.zip", true, 0},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			input := validPlanInput()
+			input["archiveOrBinaryPathPatterns"] = []any{"**/*.zip"}
+			input["privatePathPrefixes"] = []any{"private/"}
+			input["changedPaths"] = []any{tc.path}
+			input["artifactIntegrityPolicies"] = []any{map[string]any{
+				"pathPattern": "published/*.zip", "command": "npm run verify", "policy": "archive.hash",
+			}}
+			plan, code, err := Build(input)
+			if err != nil || code != tc.exit {
+				t.Fatalf("plan: %d, %v", code, err)
+			}
+			if skipped := commandIDExists(plan["skippedGates"], "artifact-integrity"); skipped != tc.skipped {
+				t.Fatalf("contradictory skip: %v, failures: %v", plan["skippedGates"], plan["failures"])
+			}
+			if code != 0 && !stringArrayContains(plan["failures"], "changed archive or binary path has no artifact integrity policy: "+tc.path) {
+				t.Fatalf("missing policy failure: %v", plan["failures"])
+			}
+		})
+	}
+}
+
 func TestPrivatePrefixDoesNotExcludeADifferentDirectory(t *testing.T) {
 	input := validPlanInput()
 	input["changedPaths"] = []any{" docs/a.zip", "docs/a.zip"}

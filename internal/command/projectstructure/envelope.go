@@ -20,7 +20,7 @@ func BuildEnvelopeFromResult(scaffold Result) (map[string]any, int, error) {
 	contextRefs := takeMaps(allContextRefs, envelopeContextLimit)
 	allCommands, bindings := commandRefs(scaffold.commands, files)
 	commands := takeMaps(allCommands, envelopeCommandLimit)
-	allBlocked := blockedPreconditions(anyArray(manifest["files"]))
+	allBlocked := blockedPreconditions(files)
 	blocked := takeMaps(allBlocked, envelopeBlockedLimit)
 	contextOmitted := len(allContextRefs) - len(contextRefs)
 	commandOmitted := len(allCommands) - len(commands)
@@ -164,12 +164,12 @@ func fileContextID(index int) string {
 
 func blockedPreconditions(files []any) []map[string]any {
 	blocked := []map[string]any{}
-	for _, rawFile := range files {
+	for index, rawFile := range files {
 		file := mapValue(rawFile)
 		if file["materializationStatus"] == "caller_content_required" {
 			blocked = append(blocked, map[string]any{
 				"description":    fmt.Sprintf("%s requires caller-authored or caller-reviewed content before materialization.", file["path"]),
-				"evidenceRefs":   []any{file["path"]},
+				"evidenceRefs":   []any{fileContextID(index)},
 				"nonClaim":       "Caller-content preconditions identify required repository-owned content and do not authorize generated content.",
 				"owner":          "consumer_repository",
 				"preconditionId": fmt.Sprintf("proofkit.project-structure.blocked.%d.caller-content", len(blocked)+1),
@@ -178,7 +178,7 @@ func blockedPreconditions(files []any) []map[string]any {
 		if file["source"] == "repo_profile_scaffold" {
 			blocked = append(blocked, map[string]any{
 				"description":    fmt.Sprintf("%s is a starter repository profile draft and requires caller review before it becomes repository policy.", file["path"]),
-				"evidenceRefs":   []any{file["path"]},
+				"evidenceRefs":   []any{fileContextID(index)},
 				"nonClaim":       "Profile-review preconditions identify caller-owned policy review and do not admit final profile correctness.",
 				"owner":          "consumer_repository",
 				"preconditionId": fmt.Sprintf("proofkit.project-structure.blocked.%d.profile-review", len(blocked)+1),

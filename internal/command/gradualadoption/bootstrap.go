@@ -465,7 +465,11 @@ func admitBootstrapOwnerRoute(raw map[string]any, failures *[]string) map[string
 }
 
 func bootstrapWitnessCommands(raw map[string]any, failures *[]string) ([]witnesscommand.Command, map[string]any, error) {
-	commands, plan, err := admitWitnessCommands(raw, failures)
+	var witnessFailures adoptionFailures
+	commands, plan, err := admitWitnessCommands(raw, &witnessFailures)
+	for _, failure := range witnessFailures {
+		*failures = append(*failures, failure.Message)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

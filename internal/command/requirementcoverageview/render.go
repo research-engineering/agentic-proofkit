@@ -39,7 +39,11 @@ func markdown(view map[string]any) string {
 			"- Owner: "+markdownfmt.Text(stringValue(requirement["ownerId"])),
 			"- Coverage: "+markdownfmt.Text(stringValue(requirement["coverageState"])),
 			"- Evidence class: "+markdownfmt.Text(stringValue(requirement["evidenceClass"])),
-			"- Proof state: "+markdownfmt.Text(stringValue(requirement["proofState"])),
+		)
+		if state, present := requirement["proofState"]; present {
+			lines = append(lines, "- Proof state: "+markdownfmt.Text(coverageLabel(state)))
+		}
+		lines = append(lines,
 			"- Tests: "+markdownfmt.CodeListOrNone(stringArray(requirement["testIds"])),
 			"- Commands: "+markdownfmt.CodeListOrNone(stringArray(requirement["commandIds"])),
 		)
@@ -111,6 +115,16 @@ func markdown(view map[string]any) string {
 	lines = append(lines, "")
 	return strings.Join(lines, "\n")
 }
+
+// An explicit empty class or state has no declared label. The display value
+// is outside both closed vocabularies and keeps "" reserved for the All filter.
+func coverageLabel(raw any) string {
+	if label := stringValue(raw); label != "" {
+		return label
+	}
+	return "Unspecified"
+}
+
 func html(view map[string]any) string {
 	requirements := anyArray(view["requirementCoverage"])
 	cards := make([]browserdoc.Card, 0, len(requirements))
@@ -122,7 +136,7 @@ func html(view map[string]any) string {
 		requirement := raw.(map[string]any)
 		owner := stringValue(requirement["ownerId"])
 		state := stringValue(requirement["coverageState"])
-		class := stringValue(requirement["evidenceClass"])
+		class := coverageLabel(requirement["evidenceClass"])
 		owners = append(owners, owner)
 		states = append(states, state)
 		classes = append(classes, class)
@@ -169,7 +183,7 @@ func html(view map[string]any) string {
 	return browserdoc.HTML(browserdoc.Document{
 		Title:     "Requirement Coverage View: " + stringValue(view["viewInputId"]),
 		Authority: stringValue(view["authority"]),
-		SummaryItems: []browserdoc.SummaryItem{
+		SummaryItems: append([]browserdoc.SummaryItem{
 			{Label: "Coverage report state", Value: browserdoc.Status(stringValue(view["state"]))},
 			browserdoc.Summary("Caller-declared completeness scope", stringValue(view["completenessDeclaration"]), false),
 			browserdoc.Summary("Requirements", fmt.Sprint(intValue(view["requirementCoverageCount"])), false),
@@ -178,7 +192,7 @@ func html(view map[string]any) string {
 			browserdoc.Summary("Failures", fmt.Sprint(intValue(view["failureCount"])), false),
 			browserdoc.Summary("Warnings", fmt.Sprint(intValue(view["warningCount"])), false),
 			{Label: "Source-local definitions", Value: browserdoc.Details("Non-claim definitions", browserdoc.DefinitionList(definitions...))},
-		},
+		}, reportDiagnostics(view)...),
 		HierarchySections: []browserdoc.HierarchySection{
 			{Title: "Owners", Items: ownerHierarchy(requirements)},
 			{Title: "Owner invariants", Items: ownerInvariantHierarchy(anyArray(view["ownerInvariantCoverage"]))},
@@ -205,16 +219,34 @@ func html(view map[string]any) string {
 		NonClaims: stringArray(view["nonClaims"]),
 	})
 }
+
+func reportDiagnostics(view map[string]any) []browserdoc.SummaryItem {
+	var items []browserdoc.SummaryItem
+	for _, field := range []struct{ key, label string }{{"failures", "Failure details"}, {"warnings", "Warning details"}} {
+		if diagnostics := stringArray(view[field.key]); len(diagnostics) > 0 {
+			items = append(items, browserdoc.SummaryItem{
+				Label: field.label,
+				Value: browserdoc.Details("Report "+field.key, browserdoc.ListOrNone(diagnostics, true)),
+			})
+		}
+	}
+	return items
+}
+
 func requirementBody(requirement map[string]any) browserdoc.Fragment {
 	definitions := []browserdoc.DefinitionItem{
 		browserdoc.Definition("Shared premises", browserdoc.ListOrNone(stringArray(requirement["sharedPremises"]), false)),
 		browserdoc.Definition("Owner", browserdoc.Text(stringValue(requirement["ownerId"]))),
 		browserdoc.Definition("Coverage state", browserdoc.Text(stringValue(requirement["coverageState"]))),
-		browserdoc.Definition("Evidence class", browserdoc.Text(stringValue(requirement["evidenceClass"]))),
-		browserdoc.Definition("Proof state", browserdoc.Text(stringValue(requirement["proofState"]))),
+		browserdoc.Definition("Evidence class", browserdoc.Text(coverageLabel(requirement["evidenceClass"]))),
+	}
+	if state, present := requirement["proofState"]; present {
+		definitions = append(definitions, browserdoc.Definition("Proof state", browserdoc.Text(coverageLabel(state))))
+	}
+	definitions = append(definitions,
 		browserdoc.Definition("Tests", browserdoc.ListOrNone(stringArray(requirement["testIds"]), true)),
 		browserdoc.Definition("Commands", browserdoc.ListOrNone(stringArray(requirement["commandIds"]), true)),
-	}
+	)
 	if routes, compact := requirement["declaredWitnessRoutes"]; compact {
 		definitions = append(definitions, browserdoc.Definition("Declared witness routes", declaredWitnessRoutesHTML(anyArray(routes))))
 	} else {
@@ -247,7 +279,7 @@ func testsHTML(tests []any) browserdoc.Fragment {
 	parts := []browserdoc.Fragment{}
 	for _, raw := range tests {
 		item := raw.(map[string]any)
-		parts = append(parts, browserdoc.Section(stringValue(item["testId"]), browserdoc.DefinitionList(
+		fields := []browserdoc.DefinitionItem{
 			browserdoc.Definition("Evidence class", browserdoc.Text(stringValue(item["evidenceClass"]))),
 			browserdoc.Definition("Selector", browserdoc.Code(stringValue(item["selector"]))),
 			browserdoc.Definition("Source path", browserdoc.Code(stringValue(item["sourcePath"]))),
@@ -256,7 +288,11 @@ func testsHTML(tests []any) browserdoc.Fragment {
 			browserdoc.Definition("Quality findings", browserdoc.ListOrNone(qualityFindingLabels(anyArray(item["qualityFindings"])), true)),
 			browserdoc.Definition("Commands", browserdoc.ListOrNone(stringArray(item["commandRefs"]), true)),
 			browserdoc.Definition("Witnesses", browserdoc.ListOrNone(stringArray(item["witnessRefs"]), true)),
-		)))
+		}
+		if limits := stringArray(item["nonClaims"]); len(limits) > 0 {
+			fields = append(fields, browserdoc.Definition("Test non-claims", browserdoc.ListOrNone(limits, false)))
+		}
+		parts = append(parts, browserdoc.Section(stringValue(item["testId"]), browserdoc.DefinitionList(fields...)))
 	}
 	return browserdoc.Concat(parts...)
 }

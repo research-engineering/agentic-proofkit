@@ -327,7 +327,10 @@ func validateCoreFields(evidence map[string]any, policy policy, blockedReasons *
 		*failures = append(*failures, "evidence.deploymentClaim must be "+policy.ExpectedDeploymentClaim)
 	}
 	nonClaims := stringArrayField(evidence, "nonClaims", "evidence", blockedReasons)
-	nonClaimSet := toSet(nonClaims)
+	nonClaimSet := make(map[string]struct{}, len(nonClaims))
+	for _, claim := range nonClaims {
+		nonClaimSet[claim.value] = struct{}{}
+	}
 	for _, claim := range policy.RequiredNonClaims {
 		if _, exists := nonClaimSet[claim]; !exists {
 			*blockedReasons = append(*blockedReasons, "evidence.nonClaims must include: "+claim)
@@ -386,14 +389,14 @@ func validateFacts(facts []evidenceObject, policy policy, blockedReasons *[]stri
 		if len(refs)+len(imageRefs)+len(sourceCommits)+len(urls) == 0 {
 			*blockedReasons = append(*blockedReasons, context+" must include at least one refs, urls, imageRefs, or sourceCommits entry")
 		}
-		for refIndex, ref := range refs {
-			requireNonLocalRef(&ref, fmt.Sprintf("%s.refs[%d]", context, refIndex), policy, failures)
+		for _, ref := range refs {
+			requireNonLocalRef(&ref.value, ref.path, policy, failures)
 		}
-		for imageIndex, ref := range imageRefs {
-			validateImageRef(ref, fmt.Sprintf("%s.imageRefs[%d]", context, imageIndex), policy, failures)
+		for _, ref := range imageRefs {
+			validateImageRef(ref.value, ref.path, policy, failures)
 		}
-		for commitIndex, commit := range sourceCommits {
-			validateSourceCommit(commit, fmt.Sprintf("%s.sourceCommits[%d]", context, commitIndex), policy, failures)
+		for _, commit := range sourceCommits {
+			validateSourceCommit(commit.value, commit.path, policy, failures)
 		}
 		for _, endpoint := range urls {
 			validateEndpoint(endpoint.fields, endpoint.path, policy, blockedReasons, failures)
@@ -436,33 +439,11 @@ func optionalEndpointArrayField(fact map[string]any, context string, blockedReas
 func validateEndpoint(endpoint map[string]any, context string, policy policy, blockedReasons *[]string, failures *[]string) {
 	ruleIDField(endpoint, "endpointId", context, blockedReasons)
 	endpointKind := enumField(endpoint, "endpointKind", endpointKindSet, endpointKinds, context, blockedReasons)
-	rawURL := stringField(endpoint, "url", context, blockedReasons)
-	if rawURL == nil {
-		return
+	stable := endpointKind != nil && *endpointKind == "stable"
+	if rawURL := stringField(endpoint, "url", context, blockedReasons); rawURL != nil {
+		validateEndpointURL(*rawURL, context, stable, policy, failures)
 	}
-	parsed, err := url.Parse(*rawURL)
-	if err != nil || parsed.Host == "" {
-		*failures = append(*failures, context+".url must be a valid URL")
-		return
-	}
-	if parsed.Scheme != "https" {
-		*failures = append(*failures, context+".url must use https")
-	}
-	if parsed.User != nil {
-		*failures = append(*failures, context+".url must not contain URL credentials")
-	}
-	hostname, err := canonicalEndpointHost(parsed.Hostname())
-	if err != nil {
-		*failures = append(*failures, context+".url must have a valid DNS or IP host")
-		return
-	}
-	if isLocalEndpointHost(hostname, policy) {
-		*failures = append(*failures, context+".url must not be local or loopback")
-	}
-	if endpointKind != nil && *endpointKind == "stable" && hasTemporaryEndpointSuffix(hostname, policy) {
-		*failures = append(*failures, context+".url stable endpoint must not use a temporary endpoint host")
-	}
-	if endpointKind != nil && *endpointKind == "stable" {
+	if stable {
 		for _, field := range []string{"temporaryEndpointApprovalRef", "replacementPlanRef", "expiresAt"} {
 			if _, exists := endpoint[field]; exists {
 				*failures = append(*failures, fmt.Sprintf("%s.%s must be omitted for stable endpoints", context, field))
@@ -482,6 +463,31 @@ func validateEndpoint(endpoint map[string]any, context string, policy policy, bl
 		case utcOrderKey(*expiresAt) <= utcOrderKey(policy.EndpointEvaluationTime):
 			*failures = append(*failures, context+".expiresAt must be after policy.endpointEvaluationTime")
 		}
+	}
+}
+
+func validateEndpointURL(rawURL, context string, stable bool, policy policy, failures *[]string) {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" {
+		*failures = append(*failures, context+".url must be a valid URL")
+		return
+	}
+	if parsed.Scheme != "https" {
+		*failures = append(*failures, context+".url must use https")
+	}
+	if parsed.User != nil {
+		*failures = append(*failures, context+".url must not contain URL credentials")
+	}
+	hostname, err := canonicalEndpointHost(parsed.Hostname())
+	if err != nil {
+		*failures = append(*failures, context+".url must have a valid DNS or IP host")
+		return
+	}
+	if isLocalEndpointHost(hostname, policy) {
+		*failures = append(*failures, context+".url must not be local or loopback")
+	}
+	if stable && hasTemporaryEndpointSuffix(hostname, policy) {
+		*failures = append(*failures, context+".url stable endpoint must not use a temporary endpoint host")
 	}
 }
 
@@ -591,24 +597,44 @@ func enumField(record map[string]any, field string, values map[string]struct{}, 
 	return value
 }
 
-func stringArrayField(record map[string]any, field string, context string, blockedReasons *[]string) []string {
-	raw, ok := record[field]
+type evidenceText struct {
+	path  string
+	value string
+}
+
+func stringArrayField(record map[string]any, field string, context string, blockedReasons *[]string) []evidenceText {
+	path := context + "." + field
+	raw, exists := record[field]
+	if !exists {
+		*blockedReasons = append(*blockedReasons, path+" must be a non-empty string array")
+		return nil
+	}
+	items, ok := raw.([]any)
 	if !ok {
-		*blockedReasons = append(*blockedReasons, fmt.Sprintf("%s.%s must be a non-empty string array", context, field))
-		return []string{}
+		*blockedReasons = append(*blockedReasons, path+" must be an array")
+		return nil
 	}
-	values, err := admit.TextArray(raw, context+"."+field, false)
-	if err != nil {
-		*blockedReasons = append(*blockedReasons, err.Error())
-		return []string{}
+	if len(items) == 0 {
+		*blockedReasons = append(*blockedReasons, path+" must be non-empty")
+		return nil
 	}
-	// Positional diagnostics refer to the caller's order, including duplicates.
+	// Malformed siblings block completeness but cannot erase a policy failure.
+	values := make([]evidenceText, 0, len(items))
+	for index, item := range items {
+		position := fmt.Sprintf("%s[%d]", path, index)
+		value, err := admit.NonEmptyText(item, position)
+		if err != nil {
+			*blockedReasons = append(*blockedReasons, err.Error())
+			continue
+		}
+		values = append(values, evidenceText{path: position, value: value})
+	}
 	return values
 }
 
-func optionalStringArrayField(record map[string]any, field string, context string, blockedReasons *[]string) []string {
+func optionalStringArrayField(record map[string]any, field string, context string, blockedReasons *[]string) []evidenceText {
 	if _, exists := record[field]; !exists {
-		return []string{}
+		return nil
 	}
 	return stringArrayField(record, field, context, blockedReasons)
 }

@@ -59,11 +59,11 @@ func closeoutNPMSubjects(t *testing.T, root string) (packageJSON, map[string]str
 	t.Helper()
 	manifest := packageJSON{Name: testNPMPackageName, Version: "1.2.3"}
 	writeNPMArtifact(t, root, testNPMTarballName, npmArchive(t, npmArchiveHeaders()))
-	result, subjects := packageArtifactCriterion(root, manifest)
+	result, npm := packageArtifactCriterion(root, manifest)
 	if result.Status != "satisfied" {
 		t.Fatal("expected a complete npm fixture")
 	}
-	return manifest, subjects
+	return manifest, npm.subjects
 }
 
 func TestWheelCriterionRequiresCompletePlatformAndBinaryIdentity(t *testing.T) {
@@ -125,6 +125,29 @@ func TestWheelCriterionRequiresCompletePlatformAndBinaryIdentity(t *testing.T) {
 				t.Fatalf("accepted %s with matching declared digests", edit)
 			}
 		})
+	}
+}
+
+func TestLocalWheelCriterionRefusesRegistryFieldsEvenWithoutValues(t *testing.T) {
+	root := t.TempDir()
+	manifest, subjects := closeoutNPMSubjects(t, root)
+	writeCloseoutWheels(t, root)
+	path := filepath.Join(root, "artifacts/pypi/python-packages.json")
+	set := readJSONMap(t, path)
+	record := set["packages"].([]any)[0].(map[string]any)
+	for _, field := range []string{"url", "packageType"} {
+		for _, value := range []any{nil, ""} {
+			record[field] = value
+			writeJSON(t, path, set)
+			if criterion, _ := pythonArtifactCriterion(root, manifest, subjects); criterion.Status != "missing_evidence" {
+				t.Fatalf("local evidence admitted %s=%#v", field, value)
+			}
+		}
+		delete(record, field)
+	}
+	writeJSON(t, path, set)
+	if criterion, _ := pythonArtifactCriterion(root, manifest, subjects); criterion.Status != "satisfied" {
+		t.Fatal("local evidence without registry fields must pass")
 	}
 }
 

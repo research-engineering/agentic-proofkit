@@ -61,6 +61,7 @@ func OutputStructure() map[string]any {
 	count := jsonshape.IntegerMinimum(0)
 	id := jsonshape.BoundedStringGrammar(admit.RuleIDPatternBody, admit.MaxRuleIDBytes)
 	precondition := report.RuleStructure(jsonshape.StringLiteral(preconditionRuleID), jsonshape.Enum(map[string]struct{}{"passed": {}, "failed": {}, "blocked": {}}), text, jsonshape.Tuple())
+	available := report.RuleStructure(jsonshape.StringLiteral(preconditionRuleID), jsonshape.StringLiteral("passed"), text, jsonshape.Tuple())
 	accepted := report.RuleStructure(jsonshape.StringLiteral(acceptedRuleID), jsonshape.StringLiteral("passed"), jsonshape.StringLiteral(acceptedMessage), jsonshape.Tuple())
 	failure := report.RuleStructure(jsonshape.StringGrammar(regexp.QuoteMeta(failureRulePrefix)+`[0-9]{3,}`), jsonshape.StringLiteral("failed"), text, jsonshape.Tuple())
 	rules := jsonshape.Array(failure, 1).JSONSchema()
@@ -74,9 +75,9 @@ func OutputStructure() map[string]any {
 			jsonshape.Required("failureCount", count), jsonshape.Required("packageName", text), jsonshape.Required("packageVersion", text), jsonshape.Required("registryUrl", text))),
 	).JSONSchema()
 	properties := schema["properties"].(map[string]any)
-	properties["ruleResults"] = map[string]any{"oneOf": []any{jsonshape.Tuple(precondition, accepted).JSONSchema(), rules}}
+	properties["ruleResults"] = map[string]any{"oneOf": []any{jsonshape.Tuple(available, accepted).JSONSchema(), rules}}
 	properties["registryConsumerInput"] = map[string]any{"oneOf": []any{jsonshape.Null().JSONSchema(), MaterializedInputStructure()}}
-	schema["description"] = "Fixed composition identity/header1 and all eight root fields, six summary fields. Rules begin with the fixed preconditions rule. With no blockers and no failures outside the precondition class, a fixed accepted rule follows, even when missing preconditions make overall state failed. Otherwise sequential non-precondition failure rules follow (possibly none). Accepted-rule presence alone proves neither passed composition nor final child admission. registryConsumerInput is required nullable; when materialized it uses the registry consumer owner's input structure with releaseAuthorityInput required and refined to the admitted release-authority input that a passed composition carries. Native Build materializes it only for passed composition after registryconsumer.Build passes, prioritizes blocked over failed, and owns counter/rule/state relations. Builtin/caller nonClaims are sorted and deduplicated. No consumer execution, registry access, freshness or merge/release/readiness approval."
+	schema["description"] = "Fixed composition identity/header1 and all eight root fields, six summary fields. Rules begin with the fixed preconditions rule. Only a successful registry-consumer evaluation produces the accepted rule, preceded by passed preconditions. Missing or unavailable preconditions suppress the child evaluation and its accepted rule. Blocked preconditions report both unavailable and missing facts. Sequential failure rules report non-precondition failures. registryConsumerInput is required nullable; when materialized it uses the registry consumer owner's input structure with releaseAuthorityInput required and refined to the admitted release-authority input that a passed composition carries. Native Build materializes it only for passed composition after registryconsumer.Build passes, prioritizes blocked over failed, and owns counter/rule/state relations. Builtin/caller nonClaims are sorted and deduplicated. No consumer execution, registry access, freshness or merge/release/readiness approval."
 	return schema
 }
 

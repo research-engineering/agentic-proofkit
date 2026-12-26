@@ -32,6 +32,31 @@ func TestBuildRejectsUnknownImpactFields(t *testing.T) {
 	}
 }
 
+func TestImpactFailurePathDomainIsLimitedToUncoveredOutputs(t *testing.T) {
+	const prefix = "uncovered generated artifact path: "
+	for _, message := range []string{
+		prefix, prefix + "../outside", prefix + "/absolute", prefix + "docs//output.md",
+		"docs/risk-assessment.md", "other failure: docs/risk-assessment.md",
+		" " + prefix + "docs/risk-assessment.md",
+	} {
+		input := validImpactInput()
+		input["preexistingFailures"] = []any{message}
+		if report, code, err := Build(input); err == nil || code != 1 || report != nil {
+			t.Errorf("unexpected admission of %q: %v, %d, %v", message, report, code, err)
+		}
+	}
+	input := validImpactInput()
+	input["preexistingFailures"] = []any{" Prior failure. ", "Prior failure.", prefix + "out.md ", prefix + "out.md "}
+	report, code, err := Build(input)
+	if err != nil || code != 1 || report["impactState"] != "failed" {
+		t.Fatalf("expected a failed report: %d, %v", code, err)
+	}
+	failures := report["failures"].([]any)
+	if len(failures) != 2 || failures[0] != "Prior failure." || failures[1] != prefix+"out.md " {
+		t.Fatalf("wrong failure identity or duplicate policy: %q", failures)
+	}
+}
+
 func TestBuildRejectsSecretShapedReportText(t *testing.T) {
 	cases := []struct {
 		name   string
