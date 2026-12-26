@@ -696,6 +696,13 @@ export function tabKey(browserName, backward = false) {
   return `${browserName === "webkit" ? "Alt+" : ""}${backward ? "Shift+" : ""}Tab`;
 }
 
+export function focusBoxReady(box, previous) {
+  const {left, right, top, bottom, width, height} = box;
+  if (!(left < right && top < bottom && left < width && right > 0 && top < height && bottom > 0)) return false;
+  if (left >= 0 && top >= 0 && right <= width && bottom <= height) return true;
+  return previous != null && ["left", "right", "top", "bottom", "width", "height"].every(key => previous[key] === box[key]);
+}
+
 export async function observeKeyboard(page, browserName) {
   const expected = await page.evaluate(() => {
     const elements = globalThis.proofkitMatrix.tabStops();
@@ -713,26 +720,37 @@ export async function observeKeyboard(page, browserName) {
     return {count: elements.length, modal, focused: document.activeElement?.getAttribute("data-proofkit-matrix-stop") ?? null};
   });
   const describeFocus = async () => {
-    // WebKit can acknowledge a key before its focus-induced scroll commits.
-    // Wait for that semantic readiness, never repeat the key or ignore clipping.
+    const focused = await page.evaluateHandle(() => document.activeElement);
+    try {
+      return await inspectFocus(focused);
+    } finally {
+      await focused.dispose();
+    }
+  };
+  const inspectFocus = async (focused) => {
+    // WebKit can acknowledge a key while the focused control is still
+    // partially outside the viewport. A large scroll container can stay
+    // partially visible. Require stable geometry across frames in that case.
+    // The paint checks still run once, on exactly the original focus target.
     let readiness;
     try {
       await expect.poll(async () => {
-        readiness = await page.evaluate(() => {
-          const element = document.activeElement;
-          if (!document.hasFocus() || !(element instanceof Element) || element === document.body || element === document.documentElement) return {visible: true};
-          const box = element.getBoundingClientRect();
-          return {visible: box.bottom > 0 && box.top < document.documentElement.clientHeight && box.right > 0 && box.left < document.documentElement.clientWidth,
-            tagName: element.tagName, id: element.id, top: box.top, left: box.left, bottom: box.bottom, right: box.right};
-        });
-        return readiness;
-      }).toMatchObject({visible: true});
+        const previous = readiness;
+        readiness = await focused.evaluate(async (element, waitForFrame) => {
+          if (waitForFrame) await new Promise(resolve => requestAnimationFrame(resolve));
+          if (element !== document.activeElement) throw new Error("focus changed during scroll");
+          if (!document.hasFocus() || !(element instanceof Element) || element === document.body || element === document.documentElement) return null;
+          const {top, left, bottom, right} = element.getBoundingClientRect();
+          return {top, left, bottom, right, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight};
+        }, previous !== undefined);
+        return readiness === null || focusBoxReady(readiness, previous);
+      }).toBe(true);
     } catch {
       throw new OracleFailure("keyboard", "the focused control did not reach the viewport", readiness);
     }
-    const observation = await page.evaluate(() => {
+    const observation = await focused.evaluate(element => {
+      if (element !== document.activeElement) throw new Error("focus changed before paint inspection");
       const helpers = globalThis.proofkitMatrix;
-      const element = document.activeElement;
       // Focus that left the document for the browser leaves either the body
       // focused or the document unfocused.
       if (!document.hasFocus() || !(element instanceof Element) || element === document.body || element === document.documentElement) return {stop: null, outside: true, tagName: element?.tagName ?? null};
