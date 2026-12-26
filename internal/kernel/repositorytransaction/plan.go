@@ -230,6 +230,12 @@ func registerPortablePrefixesIn(spellings map[string]string, value string, diale
 	return nil
 }
 
+// ValidateTargetPrefixes requires one exact spelling per portable path
+// prefix under the current transaction dialect. It performs no repository I/O.
+func ValidateTargetPrefixes(paths []string) error {
+	return validatePortablePathSet(paths, pathidentity.CanonicalCaseless)
+}
+
 func validatePortablePathSet(paths []string, dialect pathidentity.Dialect) error {
 	spellings := map[string]string{}
 	for _, value := range paths {

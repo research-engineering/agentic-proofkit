@@ -22,7 +22,7 @@ type input struct {
 	BaseCompactProofContract    *compactproofcontract.Contract
 	BaseRef                     string
 	BaseRequirements            map[string]requirementsourceadmission.Requirement
-	ChangedPathSources          []changedpathset.SourceInput
+	ChangedPaths                []string
 	CurrentCompactProofContract compactproofcontract.Contract
 	CurrentRequirements         map[string]requirementsourceadmission.Requirement
 	GeneratedArtifactPolicy     generatedArtifactPolicy
@@ -152,7 +152,7 @@ func admitInput(raw any) (input, error) {
 	if baseSourcesPresent != (baseContract != nil) {
 		return input{}, fmt.Errorf("requirement impact input compose baseRequirementSources and baseCompactProofContract must both be present or both be null for new-adoption baselines")
 	}
-	changedPathSources, err := changedPathSources(record["changedPathSources"])
+	changedPaths, err := admitChangedPaths(record["changedPathSources"])
 	if err != nil {
 		return input{}, err
 	}
@@ -196,7 +196,7 @@ func admitInput(raw any) (input, error) {
 		BaseCompactProofContract:    baseContract,
 		BaseRef:                     baseRef,
 		BaseRequirements:            baseRequirements,
-		ChangedPathSources:          changedPathSources,
+		ChangedPaths:                changedPaths,
 		CurrentCompactProofContract: currentContract,
 		CurrentRequirements:         currentRequirements,
 		GeneratedArtifactPolicy:     generatedPolicy,
@@ -213,19 +213,6 @@ func admitInput(raw any) (input, error) {
 }
 
 func compose(input input) (map[string]any, error) {
-	changed, err := changedpathset.Build(map[string]any{
-		"schemaVersion":       json.Number("1"),
-		"reportId":            "proofkit.requirement-impact-input.changed-path-set",
-		"preexistingFailures": []any{},
-		"nonClaims":           []any{"Requirement impact input composition uses changed-path admission as route input only."},
-		"sources":             changedPathSourceValues(input.ChangedPathSources),
-	})
-	if err != nil {
-		return nil, err
-	}
-	if changed.ExitCode != 0 {
-		return nil, fmt.Errorf("requirement impact input compose requires passed changed-path source admission")
-	}
 	failures := append([]string{}, input.PreexistingFailures...)
 	failures = append(failures, generatedPolicyFailures(input.GeneratedArtifactPolicy)...)
 	currentByRequirement, currentByIdentity, err := impactBindings(input.CurrentCompactProofContract, input.LocalEnvironmentClasses)
@@ -261,13 +248,13 @@ func compose(input input) (map[string]any, error) {
 		}
 		changedRequirementIDs = append(changedRequirementIDs, requirementID)
 	}
-	changedBindingIDs, bindingFailures := changedBindingRecordIDs(input.BaseCompactProofContract != nil, baseByIdentity, currentByIdentity, input.CurrentRequirements, changed.ChangedPaths, input.ProofBindingSourcePaths)
+	changedBindingIDs, bindingFailures := changedBindingRecordIDs(input.BaseCompactProofContract != nil, baseByIdentity, currentByIdentity, input.CurrentRequirements, input.ChangedPaths, input.ProofBindingSourcePaths)
 	failures = append(failures, bindingFailures...)
-	changedWitnessCoverage, err := changedWitnessPathCoverage(input.CurrentCompactProofContract, changed.ChangedPaths)
+	changedWitnessCoverage, err := changedWitnessPathCoverage(input.CurrentCompactProofContract, input.ChangedPaths)
 	if err != nil {
 		return nil, err
 	}
-	proofLikePaths := proofLikeChangedPaths(changed.ChangedPaths, input.ProofLikePolicy.ProofLikePathPatterns, input.ProofLikePolicy.IgnoredProofLikePaths)
+	proofLikePaths := proofLikeChangedPaths(input.ChangedPaths, input.ProofLikePolicy.ProofLikePathPatterns, input.ProofLikePolicy.IgnoredProofLikePaths)
 	impactedBindingIDs := sortedUnion(bindingIDsForRequirements(changedRequirementIDs, currentByRequirement), changedBindingIDs, witnessCoverageBindingIDs(changedWitnessCoverage))
 	obligations := []any{}
 	for _, bindingRecordID := range impactedBindingIDs {
@@ -297,7 +284,7 @@ func compose(input input) (map[string]any, error) {
 		"baseCommit":                 input.BaseCommit,
 		"headRef":                    input.HeadRef,
 		"headCommit":                 nullableTextValue(input.HeadCommit),
-		"changedPaths":               admit.StringSliceToAny(changed.ChangedPaths),
+		"changedPaths":               admit.StringSliceToAny(input.ChangedPaths),
 		"changedRequirementIds":      admit.StringSliceToAny(uniqueSorted(changedRequirementIDs)),
 		"changedBindingRecordIds":    admit.StringSliceToAny(uniqueSorted(changedBindingIDs)),
 		"changedWitnessPathCoverage": witnessCoverageValues(changedWitnessCoverage),
@@ -357,31 +344,25 @@ func impactScenarioLinks(contract compactproofcontract.Contract, requirements ma
 	return links
 }
 
-func changedPathSources(raw any) ([]changedpathset.SourceInput, error) {
+func admitChangedPaths(raw any) ([]string, error) {
 	values, ok := raw.([]any)
 	if !ok || len(values) == 0 {
 		return nil, fmt.Errorf("requirement impact input compose changedPathSources must be a non-empty array")
 	}
-	result := make([]changedpathset.SourceInput, 0, len(values))
-	for index, value := range values {
-		record, ok := value.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("requirement impact input compose changedPathSources item %d must be an object", index+1)
-		}
-		if err := admit.KnownKeys(record, []string{"paths", "sourceId"}, "requirement impact input compose changedPathSources item"); err != nil {
-			return nil, err
-		}
-		sourceID, err := admit.RuleID(record["sourceId"], "requirement impact input compose changedPathSources sourceId")
-		if err != nil {
-			return nil, err
-		}
-		paths, err := admit.TextArray(record["paths"], "requirement impact input compose changedPathSources paths", true)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, changedpathset.SourceInput{Paths: paths, SourceID: sourceID})
+	changed, err := changedpathset.Build(map[string]any{
+		"schemaVersion":       json.Number("1"),
+		"reportId":            "proofkit.requirement-impact-input.changed-path-set",
+		"preexistingFailures": []any{},
+		"nonClaims":           []any{"Requirement impact input composition uses changed-path admission as route input only."},
+		"sources":             values,
+	})
+	if err != nil {
+		return nil, err
 	}
-	return result, nil
+	if changed.ExitCode != 0 {
+		return nil, fmt.Errorf("requirement impact input compose requires passed changed-path source admission")
+	}
+	return changed.ChangedPaths, nil
 }
 
 func localEnvironmentClasses(raw any) ([]string, error) {
@@ -460,7 +441,7 @@ func admitGeneratedArtifactRules(raw any) ([]generatedArtifactRule, error) {
 		if err := admit.KnownKeys(record, []string{"generatedPath", "sourcePathPatterns"}, "requirement impact input compose generatedArtifactRules item"); err != nil {
 			return nil, err
 		}
-		path, err := safePath(record["generatedPath"], "requirement impact input compose generatedArtifactRules generatedPath")
+		path, err := admit.RepoRelativePath(record["generatedPath"], "requirement impact input compose generatedArtifactRules generatedPath")
 		if err != nil {
 			return nil, err
 		}
@@ -650,7 +631,7 @@ func generatedPolicyFailures(policy generatedArtifactPolicy) []string {
 		failures = append(failures, "generated artifact policy is not complete: "+policy.State)
 	}
 	for _, path := range policy.UncoveredGeneratedPaths {
-		failures = append(failures, "uncovered generated artifact path: "+path)
+		failures = append(failures, impact.UncoveredGeneratedPathPrefix+path)
 	}
 	return failures
 }
@@ -740,22 +721,6 @@ func sortedRuleIDs(raw any, context string, allowEmpty bool) ([]string, error) {
 		}
 	}
 	return admit.PreserveSortedText(values, context, allowEmpty)
-}
-
-func safePath(raw any, context string) (string, error) {
-	text, err := admit.NonEmptyText(raw, context)
-	if err != nil {
-		return "", err
-	}
-	return admit.SafeRepoRelativePath(text, context)
-}
-
-func changedPathSourceValues(sources []changedpathset.SourceInput) []any {
-	result := make([]any, 0, len(sources))
-	for _, source := range sources {
-		result = append(result, map[string]any{"sourceId": source.SourceID, "paths": admit.StringSliceToAny(source.Paths)})
-	}
-	return result
 }
 
 func generatedArtifactRuleValues(rules []generatedArtifactRule) []any {

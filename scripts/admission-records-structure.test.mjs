@@ -273,15 +273,18 @@ function reportPredicates(command, output, label) {
   }
 }
 
-test('published directions are exact native structural owners with conserved public identities', () => {
+test('published directions bind exact native structural owners and preserve wire versions', () => {
+  const semanticV2 = new Set([
+    'capability-map-admission/input', 'capability-map-admission/output',
+    'repo-profile-admission/input', 'spec-proof-bundle-admission/input',
+  ]);
   for (const command of commands) {
     const row = contract.commands.find(item => item.command === command);
     assert.deepEqual(row.outputModes, ['json'], command + ' claims no text variant');
     assert.deepEqual(row.allowedFlags, ['--input', '--input-pointer']);
     for (const direction of ['input', 'output']) {
       const {record, definition, variant, schema: shape} = checks.get(command + '/' + direction);
-      // Bundle input v2 binds receipts to plan nodes; its wire stays version 1.
-      const version = command === 'spec-proof-bundle-admission' && direction === 'input' ? 2 : 1;
+      const version = semanticV2.has(command + '/' + direction) ? 2 : 1;
       assert.equal(record.contractId, `proofkit.${command}.${direction}.v${version}`);
       assert.equal(record.schemaVersion, 1);
       assert.equal(record.rootDefinitionRef, `proofkit.${command}.${direction}.v${version}.json-schema`);
@@ -337,7 +340,7 @@ test('capability map variants select their exact trust-mode and state branch', (
   for (const kinds of [[], ['falsification', 'positive'], ['negative'], ['positive', 'positive']]) {
     rejected('capability-map-admission', 'output', replace(baseline, ['diagnostics', 4, 'value', 0, 'witnessKinds'], kinds), 'witness-kinds');
   }
-  for (const [key, value] of [['evidenceAuthority', 'untrusted_code_observation'], ['executableEvidenceState', 'foreign'], ['state', 'admitted'], ['commandRefs', []], ['sourcePath', ' padded']]) {
+  for (const [key, value] of [['evidenceAuthority', 'untrusted_code_observation'], ['executableEvidenceState', 'foreign'], ['state', 'admitted'], ['commandRefs', []], ['sourcePath', ''], ['selector', 'path::anchor ']]) {
     rejected('capability-map-admission', 'output', replace(baseline, ['diagnostics', 4, 'value', 0, key], value), 'binding/' + key);
   }
   const audit = invoke('capability-map-admission', {...capability('audit_from_code'), scenarioAnchors: []});
@@ -349,6 +352,18 @@ test('capability map variants select their exact trust-mode and state branch', (
   }
   refused('capability-map-admission', '{}');
   refused('capability-map-admission', '{"schemaVersion":1,"schemaVersion":1}');
+});
+
+test('capability map binding seeds preserve literal paths and reject mismatched selectors', () => {
+  const command = 'capability-map-admission', base = capability();
+  const paths = [' ', ' service/tests/auth_test.py', 'docs/risk-assessment.md', 'service/tests/auth_test.py', 'service/tests/auth_test.py '];
+  const scenarioAnchors = paths.map(sourcePath => ({...base.scenarioAnchors[0], sourcePath, selector: sourcePath + '::TestRequest'}));
+  const output = invoke(command, {...base, scenarioAnchors});
+  const seeds = output.diagnostics.find(item => item.key === 'candidateProofBindingSeeds').value;
+  assert.deepEqual(seeds.map(({sourcePath, selector}) => [sourcePath, selector]), paths.map(path => [path, path + '::TestRequest']));
+  for (const sourcePath of [' service/tests/auth_test.py', 'service/tests/auth_test.py ']) {
+    refused(command, replace(base, ['scenarioAnchors', 0, 'sourcePath'], sourcePath), false, 'native/selector-path-whitespace');
+  }
 });
 
 test('capability map input clauses agree with native admission at every closed record and bound', () => {
@@ -411,7 +426,7 @@ test('capability map input clauses agree with native admission at every closed r
     [['requiredVerification', 0, 'command'], '\t' + 'c'.repeat(240), 'c'.repeat(241)],
     [['repository', 'primaryLanguages'], ids(16), ids(17)],
     [['mapId'], 'm' + 'a'.repeat(255), 'm' + 'a'.repeat(256)],
-    [['scenarioAnchors', 0, 'selector'], ' service/tests/auth_test.py::a' + 'b'.repeat(255) + '\u0085', 'service/tests/auth_test.py::a' + 'b'.repeat(256)],
+    [['scenarioAnchors', 0, 'selector'], 'service/tests/auth_test.py::a' + 'b'.repeat(255), 'service/tests/auth_test.py::a' + 'b'.repeat(256)],
   ];
   for (const [path, limit, beyond] of bounds) {
     const accepted = replace(base, path, limit);
@@ -422,10 +437,10 @@ test('capability map input clauses agree with native admission at every closed r
   }
   invoke(command, {...base, nonClaims: []});
   for (const value of [[''], [' padded claim'], ['claim', 'claim'], [false]]) refused(command, {...base, nonClaims: value}, true, 'claims');
-  for (const selector of ['service/tests/auth_test.py', 'a::b::c', 'a:::b', '::anchor', 'path::', 'path::1anchor', ' ']) {
+  for (const selector of ['service/tests/auth_test.py', 'a::b::c', 'a:::b', '::anchor', 'path::', 'path::1anchor', ' ', 'service/tests/auth_test.py::a\u0085']) {
     refused(command, replace(base, ['scenarioAnchors', 0, 'selector'], selector), true, 'selector/' + selector);
   }
-  invoke(command, replace(replace(base, ['scenarioAnchors', 0, 'selector'], 'x/a:b/:c::anchor:part'), ['scenarioAnchors', 0, 'sourcePath'], ' x/a:b/:c'));
+  invoke(command, replace(replace(base, ['scenarioAnchors', 0, 'selector'], ' x/a:b/:c::anchor:part'), ['scenarioAnchors', 0, 'sourcePath'], ' x/a:b/:c'));
   for (const [label, input] of [
     ['selector-path-drift', replace(base, ['scenarioAnchors', 0, 'selector'], 'service/tests/other_test.py::test_missing_header')],
     ['unsafe-source-path', replace(base, ['capabilities', 0, 'sourcePaths'], ['../backend'])],

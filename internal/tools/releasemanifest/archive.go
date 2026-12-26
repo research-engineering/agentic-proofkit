@@ -181,8 +181,10 @@ func admitOriginalManifest(root string, current releaseManifest, notes []byte, r
 		if channel.AuthorityChannel == string(releasechannel.PyPIRegistryRelease) {
 			originalMode = pypiMode
 		}
-		if originalMode == "" || (channel.PublicationMode != trustedpublisher.ExistingByteMatch && channel.PublicationMode != originalMode) {
-			return releaseManifest{}, fmt.Errorf("current publication cannot supply the original release channel")
+		// Historical publisher attribution is reconstructed below. The replay
+		// itself can only verify bytes that already exist in every registry.
+		if originalMode == "" || channel.PublicationMode != trustedpublisher.ExistingByteMatch {
+			return releaseManifest{}, fmt.Errorf("archive replay requires an original channel and current existing_byte_match")
 		}
 	}
 	expected := current

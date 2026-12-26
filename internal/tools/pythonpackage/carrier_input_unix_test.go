@@ -18,7 +18,7 @@ func TestWheelCarrierConsumersRejectFIFO(t *testing.T) {
 	const packageSetPath = "artifacts/pypi/python-packages.json"
 	manifest := testPackageManifest("1.2.3")
 	native := releaseTargets()[0]
-	build := func() error { _, err := buildWheel(".", manifest, native); return err }
+	build := func() error { _, err := buildWheel(".", manifest, native, []byte("binary fixture")); return err }
 	const wrapperPath = "python/agentic_proofkit/__init__.py"
 	wheelPath := filepath.Join("artifacts/pypi", wheelFilename(manifest.Version, native))
 	wheel := []byte("wheel bytes bound before archive inspection")

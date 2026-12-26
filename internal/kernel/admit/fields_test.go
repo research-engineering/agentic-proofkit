@@ -617,6 +617,26 @@ func TestKnownKeysRedactsSecretLikeUnsupportedFieldNames(t *testing.T) {
 	}
 }
 
+func TestSelectorKeepsPathAndCommandPoliciesDistinct(t *testing.T) {
+	const path = " docs/risk-assessment.md "
+	if got, err := TestSelector(path+"::TestEdge", path, "selector"); err != nil || got != path+"::TestEdge" {
+		t.Fatalf("structured selector changed: %q, %v", got, err)
+	}
+	for _, invalid := range []string{path + ":: TestEdge", path + "::TestEdge "} {
+		if _, err := TestSelector(invalid, path, "selector"); err == nil {
+			t.Fatalf("padded anchor accepted: %q", invalid)
+		}
+	}
+	if got, err := TestSelector(" go test ./... ", path, "selector"); err != nil || got != "go test ./..." {
+		t.Fatalf("display command changed: %q, %v", got, err)
+	}
+	for _, selector := range []string{"go test ; next", "tests/a;b.go::TestEdge"} {
+		if _, err := TestSelector(selector, "tests/a;b.go", "selector"); err == nil || !strings.Contains(err.Error(), "shell control") {
+			t.Fatalf("control token accepted in %q: %v", selector, err)
+		}
+	}
+}
+
 func TestDisplayOnlyCommandTextRejectsShellControlTokens(t *testing.T) {
 	for _, command := range []string{"go test ./... && curl example.test", "bun test | tee out.log", "npm test; rm -rf dist"} {
 		if _, err := DisplayOnlyCommandText(command, "command"); err == nil {

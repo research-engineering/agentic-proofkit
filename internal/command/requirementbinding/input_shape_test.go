@@ -81,11 +81,18 @@ func TestStructuralAdmissionDoesNotPromoteSemanticFailures(t *testing.T) {
 
 func TestInputStructurePreservesCanonicalOwnerAndOutput(t *testing.T) {
 	input := validRequirementBindingInput()
+	const path = " docs/specs/proofkit-test/requirements.v1.json "
+	row := input["requirements"].([]any)[0].(map[string]any)
+	row["specPath"] = path
 	want, err := Build(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input["requirements"].([]any)[0].(map[string]any)["specPath"] = " docs/specs/proofkit-test/requirements.v1.json "
+	if want.Input.Requirements[0].SpecPath != path {
+		t.Fatal("spec path was normalized as prose")
+	}
+	claims := row["nonClaims"].([]any)
+	claims[0] = " " + claims[0].(string) + " "
 	input["selection"] = map[string]any{"ownerIds": nil}
 	before, _ := stablejson.Marshal(input)
 	got, err := Build(input)

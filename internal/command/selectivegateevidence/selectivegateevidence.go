@@ -58,6 +58,7 @@ type Result struct {
 	producerReceipts          []receiptproduceradmission.ReceiptProjection
 	// Detached canonical strings are sealed at Build and never mutated afterwards.
 	plannedCommandKeys map[string]struct{}
+	planFailures       []string
 }
 
 func Build(raw any) (Result, error) {
@@ -168,9 +169,19 @@ func buildEvidence(input evidenceInput) (Result, error) {
 	failed := []receiptSummary{}
 	blocked := []receiptSummary{}
 	notRun := []receiptSummary{}
+	failures := append([]string{}, input.PreexistingFailures...)
+	matchedStatus := "passed"
 	for _, receipt := range input.Receipts {
-		if _, ok := expected[keyString(receipt.commandKey)]; !ok {
+		// Counts include every observation. Only a complete tuple match can
+		// establish the outcome of a planned command.
+		_, planned := expected[keyString(receipt.commandKey)]
+		if !planned {
 			unexpected = append(unexpected, receipt)
+		} else if receipt.Status == "failed" || receipt.Status == "not_run" {
+			matchedStatus = "failed"
+			failures = append(failures, receipt.Status+" receipt for planned command: "+describeKey(receipt.commandKey))
+		} else if receipt.Status == "blocked" && matchedStatus == "passed" {
+			matchedStatus = "skipped"
 		}
 		switch receipt.Status {
 		case "failed":
@@ -204,8 +215,6 @@ func buildEvidence(input evidenceInput) (Result, error) {
 	if input.EvidenceClass == "merge_satisfying" && input.ProducerAdmissionRaw == nil {
 		producerFailures = append(producerFailures, "merge_satisfying evidence requires producerAdmission")
 	}
-	failures := []string{}
-	failures = append(failures, input.PreexistingFailures...)
 	for _, failure := range input.Plan.Failures {
 		failures = append(failures, "selective gate plan failed closed: "+failure)
 	}
@@ -213,23 +222,21 @@ func buildEvidence(input evidenceInput) (Result, error) {
 		failures = append(failures, "missing receipt for required command: "+describeKey(item))
 	}
 	for _, item := range duplicates {
-		failures = append(failures, "duplicate receipt for required command: "+describeKey(item))
+		kind := "unplanned"
+		if _, planned := expected[keyString(item)]; planned {
+			kind = "required"
+		}
+		failures = append(failures, "duplicate receipt for "+kind+" command: "+describeKey(item))
 	}
 	for _, item := range unexpected {
 		failures = append(failures, "unexpected receipt without planned command: "+describeKey(item.commandKey))
-	}
-	for _, item := range failed {
-		failures = append(failures, "failed receipt for planned command: "+describeKey(item.commandKey))
-	}
-	for _, item := range notRun {
-		failures = append(failures, "not_run receipt for planned command: "+describeKey(item.commandKey))
 	}
 	failures = append(failures, producerFailures...)
 	sort.Strings(failures)
 	state := "passed"
 	if len(failures) > 0 {
 		state = "failed"
-	} else if len(blocked) > 0 || input.Plan.PlanState == "fail_closed" {
+	} else if matchedStatus == "skipped" || input.Plan.PlanState == "fail_closed" {
 		state = "blocked"
 	}
 	record := report.Record{
@@ -272,14 +279,20 @@ func buildEvidence(input evidenceInput) (Result, error) {
 			}},
 			{Key: "producerAdmission", Value: map[string]any{"state": producerState}},
 		},
-		RuleResults: evidenceRuleResults(input.EvidenceClass, input.Plan, missing, duplicates, unexpected, failed, blocked, notRun, producerFailures, input.ProducerAdmissionRaw != nil, failures),
+		RuleResults: evidenceRuleResults(input.EvidenceClass, input.Plan, missing, duplicates, unexpected, matchedStatus, producerFailures, input.ProducerAdmissionRaw != nil, failures),
 		NonClaims:   admit.StringSliceToAny(sortedUniqueText(append(append([]string{}, boundaryNonClaims...), input.NonClaims...))),
 	}
 	exitCode := 1
 	if state == "passed" {
 		exitCode = 0
 	}
-	return Result{Report: record, PlanHash: planHash, MissingReceipts: missing, FailedReceipts: failed, BlockedReceipts: blocked, NotRunReceipts: notRun, UnexpectedReceipts: unexpected, DuplicateReceipts: duplicates, ProducerAdmissionFailures: producerFailures, ExitCode: exitCode, producerReceipts: producerReceipts, plannedCommandKeys: plannedCommandKeys}, nil
+	return Result{
+		Report: record, PlanHash: planHash, ExitCode: exitCode,
+		MissingReceipts: missing, FailedReceipts: failed, BlockedReceipts: blocked,
+		NotRunReceipts: notRun, UnexpectedReceipts: unexpected, DuplicateReceipts: duplicates,
+		ProducerAdmissionFailures: producerFailures, producerReceipts: producerReceipts,
+		plannedCommandKeys: plannedCommandKeys, planFailures: input.Plan.Failures,
+	}, nil
 }
 
 func mergeEvidenceSummary(evidenceClass string, producerState string, producerProvided bool, producerFailuresAbsent bool) map[string]any {
@@ -295,14 +308,11 @@ func mergeEvidenceSummary(evidenceClass string, producerState string, producerPr
 	}
 }
 
-func evidenceRuleResults(evidenceClass string, plan plan, missing []commandKey, duplicates []commandKey, unexpected []receiptSummary, failed []receiptSummary, blocked []receiptSummary, notRun []receiptSummary, producerFailures []string, producerProvided bool, failures []string) []report.RuleResult {
-	statusRuleStatus := "passed"
+func evidenceRuleResults(evidenceClass string, plan plan, missing []commandKey, duplicates []commandKey, unexpected []receiptSummary, matchedStatus string, producerFailures []string, producerProvided bool, failures []string) []report.RuleResult {
 	statusMessage := "all matched receipts passed"
-	if len(failed) > 0 || len(notRun) > 0 {
-		statusRuleStatus = "failed"
+	if matchedStatus == "failed" {
 		statusMessage = "one or more matched receipts failed or were not run"
-	} else if len(blocked) > 0 {
-		statusRuleStatus = "skipped"
+	} else if matchedStatus == "skipped" {
 		statusMessage = "one or more matched receipts were blocked"
 	}
 	producerStatus := "skipped"
@@ -324,7 +334,7 @@ func evidenceRuleResults(evidenceClass string, plan plan, missing []commandKey, 
 		{RuleID: "proofkit.selective-gate-evidence.coverage", Status: passFail(len(missing) == 0), Message: choose(len(missing) == 0, "every planned command has a receipt", "planned commands are missing receipts")},
 		{RuleID: "proofkit.selective-gate-evidence.duplicates", Status: passFail(len(duplicates) == 0), Message: choose(len(duplicates) == 0, "receipts are unique by planned command", "duplicate receipts were supplied")},
 		{RuleID: "proofkit.selective-gate-evidence.unexpected", Status: passFail(len(unexpected) == 0), Message: choose(len(unexpected) == 0, "every receipt maps to a planned command", "unexpected receipts were supplied")},
-		{RuleID: "proofkit.selective-gate-evidence.status", Status: statusRuleStatus, Message: statusMessage},
+		{RuleID: "proofkit.selective-gate-evidence.status", Status: matchedStatus, Message: statusMessage},
 		{RuleID: "proofkit.selective-gate-evidence.producer-admission", Status: producerStatus, Message: producerMessage, Diagnostics: failureDiagnostics(producerFailures)},
 	}
 	for index, failure := range failures {

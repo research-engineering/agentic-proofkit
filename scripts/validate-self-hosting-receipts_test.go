@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1037,5 +1038,26 @@ func TestRequirementIDsForCommandReturnsShapeErrors(t *testing.T) {
 	_, err := requirementIDsForCommand(map[string]any{"bindings": []any{"not-an-object"}}, "proofkit.package-gate")
 	if err == nil || !strings.Contains(err.Error(), "requirement binding must be an object") {
 		t.Fatalf("requirementIDsForCommand() error = %v, want object-shape error", err)
+	}
+}
+
+func TestWitnessSelectorsIncludeWorkflowAndWheelSources(t *testing.T) {
+	plan := readRepoJSON(t, "proofkit/witness-plan.json").(map[string]any)
+	for id, paths := range map[string][]string{
+		"proofkit.actionlint":     {".github/workflows"},
+		"proofkit.python-package": {"LICENSE", "cmd", "go.mod", "go.sum", "internal", "proofkit/cli-contract.v2.json", "python"},
+		"proofkit.python-verify":  {"LICENSE", "proofkit/cli-contract.v2.json", "python"},
+		"proofkit.platform-smoke": {"LICENSE", "proofkit/cli-contract.v2.json", "python"},
+	} {
+		policy, err := legacyNamedRecord(plan["policies"], "commandId", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selectors := anyStrings(policy["inputSelectors"])
+		for _, path := range paths {
+			if !slices.Contains(selectors, path) {
+				t.Errorf("%s missing selector %q", id, path)
+			}
+		}
 	}
 }

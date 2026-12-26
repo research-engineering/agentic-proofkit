@@ -827,6 +827,95 @@ func TestBuildAdmitsStructuredSelectorMatchingSourcePath(t *testing.T) {
 	}
 }
 
+func TestInventoryPreservesExactSelectorPaths(t *testing.T) {
+	const base = "tests/edge.go"
+	for _, path := range []string{base, " " + base, base + " ", " " + base + " ", "docs/risk-assessment.md", "inputs/task-validation.json"} {
+		t.Run(path, func(t *testing.T) {
+			selector := path + "::TestEdge"
+			input := validInventory(t).(map[string]any)
+			entry := input["entries"].([]any)[0].(map[string]any)
+			entry["sourcePath"], entry["selector"] = path, selector
+			output, code, err := BuildNormalized(input)
+			if err != nil || code != 0 {
+				t.Fatalf("normalize %q: exit=%d, err=%v", path, code, err)
+			}
+			projection, err := AdmitNormalizedProjection(output, nil, "inventory")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := projection.Result.Inventory.Entries[0]
+			if got.SourcePath != path || got.Selector != selector {
+				t.Fatalf("normalized source identity changed: %q, %q", got.SourcePath, got.Selector)
+			}
+			draft := validDiscoveryDraft()
+			test := firstDiscoveryTest(draft)
+			test["sourcePath"], test["selector"] = path, selector
+			report, code, err := BuildDiscoveryDraft(draft)
+			if err != nil || code != 0 {
+				t.Fatalf("discover %q: exit=%d, err=%v", path, code, err)
+			}
+			candidate := diagnosticValue(report.JSONValue(), "candidateInventory").(map[string]any)
+			row := candidate["entries"].([]any)[0].(map[string]any)
+			if row["sourcePath"] != path || row["selector"] != selector {
+				t.Fatalf("discovery source identity changed: %v", row)
+			}
+			entry["sourcePath"], test["sourcePath"] = path+" ", path+" "
+			if _, _, err := BuildNormalized(input); err == nil {
+				t.Fatal("normalized inventory admitted another filename")
+			}
+			if _, _, err := BuildDiscoveryDraft(draft); err == nil {
+				t.Fatal("discovery admitted another filename")
+			}
+		})
+	}
+}
+
+func TestInventoryPreservesPathBeforeTrimmingSelectorSuffix(t *testing.T) {
+	const path = " tests/edge.go "
+	const selector = path + "::TestEdge"
+	for _, suffix := range []string{" ", "\t\u2003"} {
+		input := validInventory(t).(map[string]any)
+		entry := input["entries"].([]any)[0].(map[string]any)
+		entry["sourcePath"], entry["selector"] = path, selector+suffix
+		result, err := EvaluateDirect(input)
+		if err != nil || result.Inventory.Entries[0].Selector != selector {
+			t.Fatalf("direct selector changed: %v, %v", result.Inventory.Entries, err)
+		}
+		draft := validDiscoveryDraft()
+		test := firstDiscoveryTest(draft)
+		test["sourcePath"], test["selector"] = path, selector+suffix
+		admitted, err := admitDiscoveryDraftInput(draft)
+		if err != nil || admitted.DiscoveredTests[0].Selector != selector {
+			t.Fatalf("discovered selector changed: %v, %v", admitted.DiscoveredTests, err)
+		}
+	}
+}
+
+func TestInventorySourceSetPathIdentity(t *testing.T) {
+	input := multiSourceSetInventory(t).(map[string]any)
+	paths := []any{" inventory.json", " inventory.json "}
+	for index, path := range paths {
+		input["sources"].([]any)[index].([]any)[1] = path
+		input["sourceTexts"].([]any)[index].(map[string]any)["path"] = path
+	}
+	output, code, err := BuildNormalized(input)
+	if err != nil || code != 0 || !reflect.DeepEqual(output["inputPaths"], paths) {
+		t.Fatalf("source paths changed: paths=%v exit=%d err=%v", output["inputPaths"], code, err)
+	}
+	projection, err := AdmitNormalizedProjection(output, nil, "inventory")
+	if err != nil || !reflect.DeepEqual(projection.Envelope, output) {
+		t.Fatalf("source identity did not round trip: %v", err)
+	}
+	output["entrySources"].([]any)[0].(map[string]any)["path"] = paths[1]
+	if _, err := AdmitNormalizedProjection(output, nil, "inventory"); err == nil {
+		t.Fatal("another source supplied the entry path")
+	}
+	input["sourceTexts"].([]any)[0].(map[string]any)["path"] = "inventory.json"
+	if _, _, err := BuildNormalized(input); err == nil {
+		t.Fatal("another source supplied the source text")
+	}
+}
+
 func TestBuildRejectsStructuredSelectorSourcePathDrift(t *testing.T) {
 	cases := []struct {
 		name     string

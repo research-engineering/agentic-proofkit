@@ -343,7 +343,7 @@ func admitSurfaces(raw any, context string) ([]surface, error) {
 	}
 	result := make([]surface, 0, len(values))
 	ids := map[string]struct{}{}
-	pairs := map[string]string{}
+	pairs := map[[2]string]string{}
 	for _, value := range values {
 		record, ok := value.(map[string]any)
 		if !ok {
@@ -360,18 +360,14 @@ func admitSurfaces(raw any, context string) ([]surface, error) {
 		if err != nil {
 			return nil, err
 		}
-		pathText, err := admit.NonEmptyText(record["path"], context+" path")
-		if err != nil {
-			return nil, err
-		}
-		pathValue, err := admit.SafeRepoRelativePath(pathText, context+" path")
+		pathValue, err := admit.RepoRelativePath(record["path"], context+" path")
 		if err != nil {
 			return nil, err
 		}
 		if _, exists := ids[surfaceID]; exists {
 			return nil, fmt.Errorf("%s duplicate surfaceId %s", context, surfaceID)
 		}
-		pairKey := ownerID + "\x00" + pathValue
+		pairKey := [2]string{ownerID, pathValue}
 		if previous, exists := pairs[pairKey]; exists {
 			return nil, fmt.Errorf("%s duplicate owner/path surface %s and %s", context, previous, surfaceID)
 		}
@@ -432,11 +428,7 @@ func admitOwnerInvariants(raw any) ([]ownerInvariant, error) {
 		if err != nil {
 			return nil, err
 		}
-		sourceText, err := admit.NonEmptyText(record["sourcePath"], "ownerInvariantRegistry sourcePath")
-		if err != nil {
-			return nil, err
-		}
-		sourcePath, err := admit.SafeRepoRelativePath(sourceText, "ownerInvariantRegistry sourcePath")
+		sourcePath, err := admit.RepoRelativePath(record["sourcePath"], "ownerInvariantRegistry sourcePath")
 		if err != nil {
 			return nil, err
 		}

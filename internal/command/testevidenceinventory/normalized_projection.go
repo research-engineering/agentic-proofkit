@@ -276,11 +276,7 @@ func admitRouteEntryMappings(raw any, entriesByID map[string]Entry, routeOrders 
 		if err != nil {
 			return nil, err
 		}
-		selectorText, err := admit.NonEmptyText(record["selector"], mappingContext+" selector")
-		if err != nil {
-			return nil, err
-		}
-		selector, err := compactproofcontract.AdmitWitnessSelector(selectorText, mappingContext+" selector")
+		selector, err := compactproofcontract.AdmitWitnessSelector(record["selector"], mappingContext+" selector")
 		if err != nil {
 			return nil, err
 		}
@@ -361,11 +357,7 @@ func admitNormalizedSources(raw any, context string) ([]SourceMetadata, error) {
 		if err != nil {
 			return nil, err
 		}
-		pathText, err := admit.NonEmptyText(row[1], context+" source path")
-		if err != nil {
-			return nil, err
-		}
-		pathValue, err := admit.SafeRepoRelativePath(pathText, context+" source path")
+		pathValue, err := admit.RepoRelativePath(row[1], context+" source path")
 		if err != nil {
 			return nil, err
 		}
@@ -388,7 +380,7 @@ func admitNormalizedSources(raw any, context string) ([]SourceMetadata, error) {
 	if _, err := admit.PreserveSortedText(ids, context+" source ids", true); err != nil {
 		return nil, err
 	}
-	if _, err := admit.SortedText(paths, context+" source paths", true); err != nil {
+	if _, err := admit.NormalizeSortedPaths(paths, context+" source paths", true); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -409,11 +401,7 @@ func admitNormalizedEntrySources(raw any, context string) ([]EntrySourceMetadata
 		if err := admit.KnownKeys(record, []string{"path", "sourceId", "testId"}, context+" entrySources item"); err != nil {
 			return nil, err
 		}
-		pathText, err := admit.NonEmptyText(record["path"], context+" entrySources path")
-		if err != nil {
-			return nil, err
-		}
-		pathValue, err := admit.SafeRepoRelativePath(pathText, context+" entrySources path")
+		pathValue, err := admit.RepoRelativePath(record["path"], context+" entrySources path")
 		if err != nil {
 			return nil, err
 		}

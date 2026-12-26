@@ -89,3 +89,47 @@ func TestScaffoldPreparedCommandsPreserveManifestContextAndActualRenderer(t *tes
 		})
 	}
 }
+
+func TestScaffoldBlockersAddressTheirOwnFileContexts(t *testing.T) {
+	for _, path := range []string{"docs/spec.json", "proofkit.project-structure.context.file.002", "proofkit.project-structure.command.001"} {
+		t.Run(path, func(t *testing.T) {
+			input := validProjectStructureInput()
+			bootstrap := input["bootstrap"].(map[string]any)
+			bootstrap["module"].(map[string]any)["specPath"] = path
+			bootstrap["ownerRoute"].(map[string]any)["specPaths"] = []any{path}
+			paths := input["repoProfileScaffold"].(map[string]any)["paths"].(map[string]any)
+			paths["specGlobs"], paths["proofLikePaths"] = []any{path}, []any{path}
+			envelope, code, err := BuildEnvelope(input)
+			if err != nil || code != 0 {
+				t.Fatalf("scaffold refused: code=%d err=%v", code, err)
+			}
+			files := map[any]map[string]any{}
+			for _, raw := range envelope["contextRefs"].([]any) {
+				context := raw.(map[string]any)
+				files[context["refId"]] = context
+			}
+			for field, description := range map[string]string{"blockedPreconditions": "description", "clarificationQuestions": "askWhen"} {
+				want := map[string]string{
+					path: "spec_source", "proofkit/requirement-proof-bindings.v1.json": "proof_binding",
+					"proofkit/repo-profile.v1.json": "owner_surface",
+				}
+				for _, raw := range envelope[field].([]any) {
+					row := raw.(map[string]any)
+					refs := row["evidenceRefs"].([]any)
+					if len(refs) != 1 || files[refs[0]] == nil {
+						t.Fatalf("%s missing local file context: %v", field, refs)
+					}
+					file := files[refs[0]]
+					target := file["ref"].(string)
+					if want[target] != file["role"] || !strings.HasPrefix(row[description].(string), target+" ") {
+						t.Fatalf("%s references a different subject: %v -> %v", field, row, file)
+					}
+					delete(want, target)
+				}
+				if len(want) != 0 {
+					t.Fatalf("%s lost subjects: %v", field, want)
+				}
+			}
+		})
+	}
+}

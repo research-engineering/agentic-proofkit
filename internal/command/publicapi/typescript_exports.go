@@ -8,6 +8,7 @@ import (
 // CollectExports inventories compiler-valid sources in the declared lexical
 // profile. Balanced private regions are not a claim of TypeScript validity.
 func CollectExports(source string) ([]string, []string, error) {
+	source = strings.TrimPrefix(source, "\ufeff")
 	p := tsInventory{tokens: tsTokens{source: source}, runtime: map[string]struct{}{}, types: map[string]struct{}{}}
 	hashbangEnd := 0
 	if strings.HasPrefix(source, "#!") {
@@ -56,6 +57,17 @@ func unsupportedTypeScriptSourceGrammar(reason string) error {
 
 func (p *tsInventory) export() error {
 	s := &p.tokens
+	if s.at("@") {
+		if err := tsDecorators(s); err != nil {
+			return err
+		}
+		if s.at("abstract") {
+			s.take()
+		}
+		if !s.at("class") {
+			return unsupportedTypeScriptSourceGrammar("decorated exports require a named class")
+		}
+	}
 	kind := s.text(s.take())
 	switch kind {
 	case "*":
@@ -80,7 +92,7 @@ func (p *tsInventory) export() error {
 		if kind == "const" && s.at("enum") {
 			return unsupportedTypeScriptSourceGrammar("const enum exports are not admitted")
 		}
-		return p.variables()
+		return p.variables(kind)
 	case "abstract", "async":
 		if kind == "abstract" && s.at("async") {
 			s.take()
@@ -167,7 +179,7 @@ func (p *tsInventory) end() error {
 	return fmt.Errorf("unsupported public export statement boundary")
 }
 
-func (p *tsInventory) variables() error {
+func (p *tsInventory) variables(kind string) error {
 	s := &p.tokens
 	for s.err == nil {
 		name := s.take()
@@ -175,6 +187,15 @@ func (p *tsInventory) variables() error {
 			return fmt.Errorf("TypeScript public API variable exports must use identifier declarations")
 		}
 		p.runtime[s.text(name)] = struct{}{}
+		// In let/var declarations, the assertion belongs to the binding
+		// only before a type annotation and without a preceding line break.
+		// A new statement starting with logical negation remains private.
+		if s.at("!") && s.text(s.peek(1)) == ":" {
+			if kind == "const" || s.peek(0).lineBefore {
+				return unsupportedTypeScriptSourceGrammar("definite assignment requires a same-line let or var binding")
+			}
+			s.take()
+		}
 		if s.at(":") {
 			s.take()
 			if err := tsTypeOutline(s); err != nil {

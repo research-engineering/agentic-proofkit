@@ -7,7 +7,9 @@ import (
 )
 
 func OutputStructure() map[string]any {
-	return outputDescription(adoptionReportShape().JSONSchema())
+	schema := outputDescription(adoptionReportShape().JSONSchema())
+	schema["description"] = schema["description"].(string) + " Failure rule IDs identify checks by name under proofkit.gradual-adoption.failure., independent of other failures. Earlier numbered IDs identify positions in a single report only."
+	return schema
 }
 
 func GuidanceOutputStructure() map[string]any {

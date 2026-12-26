@@ -161,7 +161,7 @@ func Build(raw any) (report.Record, int, error) {
 }
 
 func buildReport(input closeoutInput) (report.Record, int, error) {
-	parsed, err := parseRows(input.MarkdownText)
+	parsed, err := parseRows(input.MarkdownText, input.ReadinessSections)
 	if err != nil {
 		return report.Record{}, 1, err
 	}
@@ -229,7 +229,7 @@ func buildReport(input closeoutInput) (report.Record, int, error) {
 
 	scopeFailures := []string{}
 	for _, row := range parsed.Rows {
-		if !contains(input.ReadinessSections, row.Section) || row.RowID == input.Frontier.RowID {
+		if row.Section == "" || row.RowID == input.Frontier.RowID {
 			continue
 		}
 		if _, ok := classified[row.RowID]; ok {
@@ -329,7 +329,7 @@ func frontierChecks(input closeoutInput, rows []backlogRow, rowsByID map[string]
 			}
 		}
 		for _, row := range rows {
-			if contains(input.ReadinessSections, row.Section) && row.Status == input.Frontier.OpenStatus {
+			if row.Section != "" && row.Status == input.Frontier.OpenStatus {
 				failures = append(failures, fmt.Sprintf("%s must not remain %s in readiness sections after %s closure", row.RowID, input.Frontier.OpenStatus, input.Frontier.RowID))
 			}
 		}
@@ -957,15 +957,6 @@ func countClassifications(classifications []classification, value string) int {
 		}
 	}
 	return count
-}
-
-func contains(values []string, expected string) bool {
-	for _, value := range values {
-		if value == expected {
-			return true
-		}
-	}
-	return false
 }
 
 func hasPrefix(value string, prefixes []string) bool {

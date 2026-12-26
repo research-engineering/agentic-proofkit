@@ -229,8 +229,7 @@ are the configured Ubuntu 24.04 (x86_64), ubuntu-24.04-arm (arm64) and macos-15
 host/API qualification. Darwin x86_64 remains a cross-built package target
 without native Intel macOS CI qualification. A CI label, cross-build
 or one local run is not native qualification of another host. macOS 13 and 14
-are not executed: no hosted macOS 13 image exists, and GitHub retires
-`macos-14` on 2026-11-02 after failing brownouts (actions/runner-images#13518).
+are outside the execution matrix.
 This package is outside the CLI dependency closure on all four shipped targets;
 consumer wheel tags and platform minima are unchanged. Import or payload changes
 require a fresh closure proof, and unsupported hosts fail before child Start.

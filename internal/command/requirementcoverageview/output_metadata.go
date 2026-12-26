@@ -111,7 +111,7 @@ func admitCoveragePath(raw any, context string) error {
 	if !ok {
 		return fmt.Errorf("%s must be text", context)
 	}
-	canonical, err := admit.SafeRepoRelativePath(value, context)
+	canonical, err := admit.RepoRelativePath(value, context)
 	if err != nil {
 		return err
 	}

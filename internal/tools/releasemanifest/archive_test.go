@@ -83,6 +83,7 @@ func TestArchiveReplayPreservesOriginalAndRecordsFreshAttempt(t *testing.T) {
 	}{
 		{"initial publish", trustedpublisher.PublishedByWorkflow, false},
 		{"two channels", trustedpublisher.PublishedByWorkflow, true},
+		{"historical mixed", trustedpublisher.Mixed, true},
 		{"resume after registry publication", trustedpublisher.ExistingByteMatch, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -123,10 +124,52 @@ func TestArchiveReplayPreservesOriginalAndRecordsFreshAttempt(t *testing.T) {
 				if channel.Status != "published" {
 					continue
 				}
-				if channel.PublicationMode != test.firstMode || (channel.TrustedPublisher != nil) != (test.firstMode == trustedpublisher.PublishedByWorkflow) ||
+				if channel.PublicationMode != test.firstMode || (channel.TrustedPublisher != nil) != (test.firstMode != trustedpublisher.ExistingByteMatch) ||
 					after[key].PublicationMode != trustedpublisher.ExistingByteMatch || after[key].TrustedPublisher != nil {
 					t.Fatalf("publisher evidence crossed attempts for %s", key)
 				}
+			}
+		})
+	}
+}
+
+func TestArchiveReplayRejectsNewPublicationForEachRegistry(t *testing.T) {
+	const existing = trustedpublisher.ExistingByteMatch
+	for _, mode := range []string{trustedpublisher.PublishedByWorkflow, trustedpublisher.Mixed} {
+		t.Run(mode, func(t *testing.T) {
+			setMode := prepareArchiveFixture(t, true)
+			setMode(mode)
+			if err := run("--new-archive"); err != nil {
+				t.Fatal(err)
+			}
+			original := retainReleaseOutputs(t)
+			for _, name := range []string{"release-manifest.json", "metadata-checksums.sha256"} {
+				writeFile(t, "artifacts/original/"+name, string(original["artifacts/release/"+name].content))
+			}
+			writeFile(t, "artifacts/original/archive-mode", "--existing-archive\n")
+			t.Setenv("GITHUB_RUN_ID", "43")
+			t.Setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+			if err := run("--check-archive", "true"); err != nil {
+				t.Fatal(err)
+			}
+			first, err := os.ReadFile(attemptPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct{ name, npm, pypi string }{
+				{"npm only", mode, existing}, {"PyPI only", existing, mode}, {"both", mode, mode},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					setMode(tc.npm)
+					writeFile(t, "artifacts/pypi-registry/pypi-publication-mode.txt", tc.pypi+"\n")
+					if err := run("--existing-archive"); err == nil || !strings.Contains(err.Error(), "existing_byte_match") {
+						t.Fatalf("replay with new publication (%s, %s): %v", tc.npm, tc.pypi, err)
+					}
+					assertRetainedReleaseOutputs(t, original)
+					if got, err := os.ReadFile(attemptPath); err != nil || !bytes.Equal(got, first) {
+						t.Fatalf("rejected replay replaced the previous attempt: %v", err)
+					}
+				})
 			}
 		})
 	}
