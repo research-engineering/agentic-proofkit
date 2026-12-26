@@ -21,11 +21,11 @@ const mergeSatisfyingProducerEnv = "PROOFKIT_MERGE_SATISFYING_PRODUCER"
 
 const requiredPlatformSmokeOwnerCommand = "go run ./internal/tools/packagebuild current && ./dist/agentic-proofkit --help >/dev/null && go run ./internal/tools/pythonpackage build-current && go run ./internal/tools/pythonpackage verify-current"
 const setupVerifiedNPMActionSHA256 = "e5b863b6c0c9fac02ed3e00708d760cb3bc3ef6dc33c138b6ca13670d5895339"
-const ciSourceQualityStepInventorySHA256 = "2cb3dba2f5ead2be05161f591d5b7b060395b50a68b507e67b1c6451d13a1da6"
-const ciBrowserRuntimeStepInventorySHA256 = "c157f7ee933119596eecbce7dd03478c84389736fd99248ef884e338f24d9ee4"
-const ciBrowserVisualStepInventorySHA256 = "6f19d5ff18a70bcff69441bdbf8a783b8e0ec9456c971cfb4df3c75e688b741a"
-const ciBrowserMatrixStepInventorySHA256 = "05461faaee041a60936e63dfd20484068ac04d1b91504fbddad78fec80056c6f"
-const releaseCandidateStepInventorySHA256 = "90a1509323c1899e2463a9285f241b62c0758d6c5837f22ffe1bf62581b73a21"
+const ciSourceQualityStepInventorySHA256 = "c75913127cde7e7c431228278c0baf44f86c805d736dc23c75df05547135252d"
+const ciBrowserRuntimeStepInventorySHA256 = "1dc0366b6730f3122147ed7903500cb6f1d50c3b8bd0ae8d0e31f03f0205fe8f"
+const ciBrowserVisualStepInventorySHA256 = "923c290af48df52f0eb84881d93288257b403f2bc6bb88e0cecce170083cbdd6"
+const ciBrowserMatrixStepInventorySHA256 = "f528631ebbe5b8d0118185a6582912cb28c8f0c55c04d8943389b57ffebe686d"
+const releaseCandidateStepInventorySHA256 = "d7e04daf454968e583c76f65524e8ef0b447b58db7d5728f304d50a8daa7918d"
 
 type packageGateWorkflowExpectation struct {
 	label                              string
@@ -2017,7 +2017,7 @@ func platformSmokeSetupSteps() []githubStep {
 		},
 		{
 			Name: "Setup Go",
-			Uses: "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e",
+			Uses: "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
 			With: map[string]any{
 				"go-version-file": "go.mod",
 				"cache":           true,
