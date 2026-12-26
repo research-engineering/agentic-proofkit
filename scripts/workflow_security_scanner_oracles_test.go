@@ -157,7 +157,7 @@ func validateCodeQLSourceScan(workflow githubWorkflow) error {
 	const codeqlPin = "@" + expectedCodeQLCommit
 	if err := validateCodeQLSteps(analyze.Steps, []githubStep{
 		{Name: "Checkout", Uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", With: map[string]any{"persist-credentials": false}},
-		{Name: "Setup Go", Uses: "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e", If: "${{ matrix.language == 'go' }}", With: map[string]any{"go-version-file": "go.mod", "cache": true}},
+		{Name: "Setup Go", Uses: "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", If: "${{ matrix.language == 'go' }}", With: map[string]any{"go-version-file": "go.mod", "cache": true}},
 		{Name: "Initialize CodeQL", Uses: codeql + "init" + codeqlPin, With: map[string]any{"languages": "${{ matrix.language }}", "build-mode": "${{ matrix.build-mode }}"}},
 		{Name: "Analyze", ID: "analyze", Uses: codeql + "analyze" + codeqlPin, With: map[string]any{
 			"output": "codeql-results", "category": "codeql-${{ matrix.language }}", "upload": "never", "upload-database": false, "wait-for-processing": false,

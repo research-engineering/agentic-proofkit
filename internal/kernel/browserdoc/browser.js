@@ -96,10 +96,25 @@
   document.addEventListener("focusin", (event) => {
     const focused = event.target;
     if (!(focused instanceof HTMLElement) || focused === document.body || focused === document.documentElement) return;
-    const box = focused.getBoundingClientRect();
-    if (box.top < 0 || box.bottom > document.documentElement.clientHeight || box.left < 0 || box.right > document.documentElement.clientWidth) {
-      focused.scrollIntoView({block: "nearest", inline: "nearest"});
+    const reveal = (center = false) => {
+      const box = focused.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > document.documentElement.clientHeight || box.left < 0 || box.right > document.documentElement.clientWidth) {
+        focused.scrollIntoView({block: center ? "center" : "nearest", inline: "nearest"});
+      }
+    };
+    reveal();
+    // Firefox can finish scrolling the search caret after Tab has moved focus.
+    // Recheck once before paint unless the reader has since taken control.
+    if (event.relatedTarget !== search || !focused.matches(":focus-visible")) return;
+    const pending = new AbortController();
+    for (const type of ["focusout", "keydown", "pointerdown", "touchstart", "wheel", "click"]) {
+      document.addEventListener(type, () => pending.abort(), {capture: true, passive: true, signal: pending.signal});
     }
+    requestAnimationFrame(() => {
+      if (pending.signal.aborted) return;
+      pending.abort();
+      if (document.hasFocus() && document.activeElement === focused) reveal(true);
+    });
   });
   showIds.addEventListener("change", applyFilters);
   openDetails.addEventListener("change", applyDetails);
