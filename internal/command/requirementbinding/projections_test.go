@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,74 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/report"
 	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
+
+func TestSelfHostingProofSliceSelectsActualWitnesses(t *testing.T) {
+	input := readOwnerJSON(t, filepath.Join("..", "..", "..", "proofkit", "requirement-bindings.json")).(map[string]any)
+	const retire = "REQ-PROOFKIT-RETIRE-"
+	const spec = "REQ-PROOFKIT-SPEC-"
+	const quality = "REQ-PROOFKIT-QUALITY-"
+	const pkg = "REQ-PROOFKIT-PACKAGE-"
+	for _, row := range []struct {
+		path         string
+		requirements []string
+		command      string
+	}{
+		{"internal/command/migrationplan/migrationplan_test.go", []string{retire + "001"}, "proofkit.go-test"},
+		{"internal/command/migrationplan/structure_test.go", []string{retire + "001"}, "proofkit.go-test"},
+		{"internal/command/packageruntimedependency/package_runtime_dependency_test.go", []string{retire + "002"}, "proofkit.go-test"},
+		{"internal/command/workspaceregistry/workspaceregistry_test.go", []string{retire + "003"}, "proofkit.go-test"},
+		{"internal/command/workspaceregistry/structure_test.go", []string{retire + "003"}, "proofkit.go-test"},
+		{"internal/command/repoprofileadmission/repo_profile_admission_test.go", []string{retire + "004"}, "proofkit.go-test"},
+		{"scripts/profile-registry-structure.test.mjs", []string{retire + "001", retire + "003", retire + "009"}, "proofkit.boundary-contract-check"},
+		{"internal/command/requirementimpactinput/requirementimpactinput_test.go", []string{spec + "010"}, "proofkit.go-test"},
+		{"internal/command/requirementgraph/requirementgraph_test.go", []string{spec + "023"}, "proofkit.go-test"},
+		{"internal/command/requirementcoverageinput/requirementcoverageinput_test.go", []string{spec + "006"}, "proofkit.go-test"},
+		{"internal/command/requirementcoverageview/output_closure_test.go", []string{spec + "006"}, "proofkit.go-test"},
+		{"internal/command/readinesscloseout/policy_table_test.go", []string{pkg + "002"}, "proofkit.go-test"},
+		{"internal/command/agentintegration/lifecycle_test.go", []string{"REQ-PROOFKIT-WORKFLOW-019"}, "proofkit.go-test"},
+		{"internal/kernel/repositorytransaction/replay_test.go", []string{spec + "033"}, "proofkit.go-test"},
+		{"internal/kernel/repositorytransaction/directory_cleanup_test.go", []string{spec + "033"}, "proofkit.go-test"},
+		{"internal/tools/releasecloseoutinput/main_test.go", []string{quality + "002", quality + "015", quality + "018", quality + "023", quality + "024"}, "proofkit.go-test"},
+		{"internal/tools/releasemanifest/archive_test.go", []string{quality + "024"}, "proofkit.go-test"},
+		{"internal/tools/pypiregistry/output_test.go", []string{quality + "024"}, "proofkit.go-test"},
+		{"internal/command/releaseauthority/releaseauthority_test.go", []string{quality + "012"}, "proofkit.go-test"},
+		{"internal/tools/packageverify/main_test.go", []string{
+			pkg + "001", pkg + "003", pkg + "007", quality + "016", quality + "019", quality + "023", quality + "027", spec + "001",
+		}, "proofkit.go-test"},
+		{"internal/tools/pythonpackage/output_boundary_test.go", []string{pkg + "006", quality + "015"}, "proofkit.go-test"},
+		{"scripts/workflow_legacy_unicode_test.go", []string{quality + "011", spec + "033"}, "proofkit.go-test"},
+		{"internal/app/self_hosting_semantics_test.go", []string{
+			"REQ-PROOFKIT-RECEIPT-001", "REQ-PROOFKIT-RECEIPT-002", "REQ-PROOFKIT-RECEIPT-003",
+			"REQ-PROOFKIT-SPEC-001", "REQ-PROOFKIT-SPEC-002", "REQ-PROOFKIT-SPEC-003",
+		}, "proofkit.go-test"},
+	} {
+		t.Run(row.path, func(t *testing.T) {
+			input["selection"] = map[string]any{"changedPaths": []any{row.path}}
+			value, code, err := BuildProofSlice(input)
+			if err != nil || code != 0 {
+				t.Fatalf("proof-slice: exit=%d, err=%v", code, err)
+			}
+			slice := value.(map[string]any)
+			var ids []string
+			for _, requirement := range slice["selectedRequirements"].([]any) {
+				record := requirement.(map[string]any)
+				id := record["requirementId"].(string)
+				ids = append(ids, id)
+				// The command union can also include unrelated witnesses of this requirement.
+				if !slices.ContainsFunc(record["scenarios"].([]any), func(candidate any) bool {
+					scenario := candidate.(map[string]any)
+					return scenario["witnessPath"] == row.path && slices.Contains(stringValues(scenario["commandIds"].([]any)), row.command)
+				}) {
+					t.Fatalf("%s has no witness at %s for %s", id, row.path, row.command)
+				}
+			}
+			commands := stringValues(slice["selectedCommandIds"].([]any))
+			if !slices.Equal(ids, row.requirements) || !slices.Contains(commands, row.command) {
+				t.Fatalf("selected %v with %v, want %v including %s", ids, commands, row.requirements, row.command)
+			}
+		})
+	}
+}
 
 func TestSelfHostingWitnessCommandIdentityMatchesWitnessPlan(t *testing.T) {
 	repositoryRoot := filepath.Join("..", "..", "..")
@@ -204,6 +273,39 @@ func TestBuildProofSliceSelectsRequirementsAndRejectsFailedReport(t *testing.T) 
 	_, exitCode, err = BuildProofSlice(input)
 	if exitCode != 1 || err == nil || !strings.Contains(err.Error(), "cannot build proof slice from failed requirement proof bindings") {
 		t.Fatalf("BuildProofSlice() exit=%d err=%v, want failed binding rejection", exitCode, err)
+	}
+}
+
+func TestProofSliceSelectsExactPaths(t *testing.T) {
+	for _, field := range []struct{ list, key string }{{"bindings", "witnessPath"}, {"requirements", "specPath"}} {
+		for _, path := range []string{" specs/test.go", "specs/test.go "} {
+			input := validRequirementBindingInput()
+			rows := input[field.list].([]any)
+			rows[0].(map[string]any)[field.key] = "specs/test.go"
+			rows[1].(map[string]any)[field.key] = path
+			input["selection"] = map[string]any{"changedPaths": []any{path}}
+			result, err := Build(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected := result.Slice["selectedRequirements"].([]any)
+			if len(selected) != 1 || selected[0].(map[string]any)["requirementId"] != "REQ-PROOFKIT-TWO" ||
+				!reflect.DeepEqual(result.Input.Selection.ChangedPaths, []string{path}) {
+				t.Fatalf("%s %q selected the wrong paths: %v", field.key, path, result.Slice)
+			}
+			replayed, err := Build(InputValue(result.Input))
+			if err != nil || !reflect.DeepEqual(result, replayed) {
+				t.Fatalf("replayed %s %q changed: %v", field.key, path, err)
+			}
+			input["selection"] = map[string]any{"changedPaths": []any{path, "specs/test.go"}}
+			if both, err := Build(input); err != nil || both.Slice["selectedRequirementCount"] != 2 {
+				t.Fatalf("distinct %s values were merged: %v", field.key, err)
+			}
+			input["selection"] = map[string]any{"changedPaths": []any{path, path}}
+			if _, err := Build(input); err == nil {
+				t.Fatal("duplicate path was accepted")
+			}
+		}
 	}
 }
 

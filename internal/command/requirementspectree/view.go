@@ -225,11 +225,11 @@ func markdown(view map[string]any) string {
 	for _, raw := range anyArray(view["nodes"]) {
 		node := raw.(map[string]any)
 		depth := intValue(node["depth"])
-		prefix := strings.Repeat("  ", depth-1) + "- "
+		indent := strings.Repeat("  ", depth-1)
 		lines = append(lines,
-			prefix+markdownfmt.CodeSpan(stringValue(node["nodeId"]))+" "+markdownfmt.Text(stringValue(node["label"]))+" ("+markdownfmt.Text(stringValue(node["nodeKind"]))+")",
-			prefix+"  Source refs: "+markdownfmt.CodeListOrNone(sourceRefIDs(anyArray(node["sourceRefs"]))),
-			prefix+"  Overlays: "+markdownfmt.CodeListOrNone(overlayIDs(anyArray(node["overlays"]))),
+			indent+"- "+markdownfmt.CodeSpan(stringValue(node["nodeId"]))+" "+markdownfmt.Text(stringValue(node["label"]))+" ("+markdownfmt.Text(stringValue(node["nodeKind"]))+")",
+			indent+"  Source refs: "+markdownfmt.CodeListOrNone(sourceRefIDs(anyArray(node["sourceRefs"]))),
+			indent+"  Overlays: "+markdownfmt.CodeListOrNone(overlayIDs(anyArray(node["overlays"]))),
 		)
 	}
 	lines = append(lines, "", "## Caller Annotations (Untrusted)", "")

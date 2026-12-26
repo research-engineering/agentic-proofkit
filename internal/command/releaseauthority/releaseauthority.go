@@ -832,11 +832,15 @@ func enforceChannelRules(input admittedInput, failures *[]string) {
 		if input.RegistryAuthority != nil {
 			*failures = append(*failures, "tarball_pilot channel must not declare registryAuthority")
 		}
-		if !input.Package.ManifestPrivate {
-			*failures = append(*failures, "tarball_pilot channel requires package manifestPrivate=true")
-		}
-		if input.Package.PublishConfigRegistry != nil {
-			*failures = append(*failures, "tarball_pilot channel must not declare publishConfigRegistry")
+		// Local installation preserves the archive's publication metadata. Neither
+		// the private nor the public npm manifest grants registry authority.
+		registry := input.Package.PublishConfigRegistry
+		if input.Package.ManifestPrivate {
+			if registry != nil {
+				*failures = append(*failures, "tarball_pilot private package must not declare publishConfigRegistry")
+			}
+		} else if registry == nil || *registry != npmRegistryURL {
+			*failures = append(*failures, "tarball_pilot public package requires the npm publishConfigRegistry")
 		}
 		if input.ConsumerContract.DependencyPinType != "file_tarball" {
 			*failures = append(*failures, "tarball_pilot channel requires file_tarball dependency pin")

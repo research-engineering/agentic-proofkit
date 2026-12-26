@@ -10,6 +10,12 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/proofvocab"
 )
 
+const (
+	unboundProofFailure  = "proof-like path changed without requirement witness binding: "
+	missingSourceFailure = "changed generated artifact without source change: "
+	missingPolicyFailure = "changed archive or binary path has no artifact integrity policy: "
+)
+
 func buildPlan(input input) map[string]any {
 	failures := append([]string{}, input.PreexistingFailures...)
 	commands := commandAccumulator{byKey: map[string]command{}}
@@ -53,12 +59,8 @@ func buildPlan(input input) map[string]any {
 	}
 	generatedArtifacts := generatedArtifactObligations(input.GeneratedArtifactRules, input.ChangedPaths, &failures)
 	for _, artifact := range generatedArtifacts {
-		for _, rule := range input.GeneratedArtifactRules {
-			if rule.Path == artifact.Path {
-				sourcePath := artifact.Path
-				push(command{ID: "generated-artifact", Command: rule.Command, Reason: "generated_artifact_" + artifact.Reason, SourcePath: &sourcePath})
-			}
-		}
+		sourcePath := artifact.Path
+		push(command{ID: "generated-artifact", Command: artifact.Command, Reason: "generated_artifact_" + artifact.Reason, SourcePath: &sourcePath})
 	}
 	ignored := stringSet(input.IgnoredProofLikePaths)
 	proofLikePaths := []string{}
@@ -132,7 +134,7 @@ func buildPlan(input input) map[string]any {
 			"required":         input.ScanObligation.Required,
 		},
 		"schemaVersion":               1,
-		"skippedGates":                skippedGatesJSON(skippedGates(input, generatedArtifacts, artifactIntegrity, requirementImpactTouched)),
+		"skippedGates":                skippedGatesJSON(skippedGates(input, generatedArtifacts, changedArchiveOrBinary, requirementImpactTouched)),
 		"touchedRequirementWitnesses": witnessObligationsJSON(input.TouchedRequirementWitnesses),
 		"unknownEdges":                unknownEdgesJSON(unknownEdges),
 	}
@@ -142,7 +144,7 @@ func unboundProofFailures(paths []string, bound map[string]struct{}) []string {
 	var failures []string
 	for _, path := range paths {
 		if _, ok := bound[path]; !ok {
-			failures = append(failures, "proof-like path changed without requirement witness binding: "+path)
+			failures = append(failures, unboundProofFailure+path)
 		}
 	}
 	return failures
@@ -175,14 +177,17 @@ func generatedArtifactObligations(rules []generatedArtifactRule, changedPaths []
 		sourceChanged := pathpattern.SourceChanged(rule.Path, rule.SourceOfTruthPatterns, changedPaths)
 		_, generatedChanged := changed[rule.Path]
 		if generatedChanged && !sourceChanged {
-			*failures = append(*failures, "changed generated artifact without source change: "+rule.Path)
+			*failures = append(*failures, missingSourceFailure+rule.Path)
 		}
 		if sourceChanged || generatedChanged {
 			reason := "generated_artifact_changed"
 			if sourceChanged {
 				reason = "source_changed"
 			}
-			result = append(result, generatedArtifactObligation{Generator: rule.Generator, Path: rule.Path, Reason: reason, SourceOfTruth: patternStrings(rule.SourceOfTruthPatterns)})
+			result = append(result, generatedArtifactObligation{
+				Command: rule.Command, Generator: rule.Generator, Path: rule.Path,
+				Reason: reason, SourceOfTruth: patternStrings(rule.SourceOfTruthPatterns),
+			})
 		}
 	}
 	return result
@@ -200,7 +205,7 @@ func artifactIntegrityObligations(policies []artifactIntegrityPolicy, paths []st
 			}
 		}
 		if matched == nil {
-			*failures = append(*failures, "changed archive or binary path has no artifact integrity policy: "+path)
+			*failures = append(*failures, missingPolicyFailure+path)
 			continue
 		}
 		result = append(result, artifactIntegrityObligation{Command: matched.Command, Path: path, Policy: matched.Policy})
@@ -227,7 +232,7 @@ func pathTriggeredCommands(rules []pathTriggeredCommand, changedPaths []string) 
 	return result
 }
 
-func skippedGates(input input, generated []generatedArtifactObligation, artifactIntegrity []artifactIntegrityObligation, requirementImpactTouched bool) []skippedGate {
+func skippedGates(input input, generated []generatedArtifactObligation, changedArchiveOrBinary []string, requirementImpactTouched bool) []skippedGate {
 	result := []skippedGate{}
 	if len(input.PackageCommands) == 0 && input.FullWorkspaceCommand == nil {
 		result = append(result, skippedGate{ID: "package-gates", Reason: "no_changed_package_roots"})
@@ -244,7 +249,7 @@ func skippedGates(input input, generated []generatedArtifactObligation, artifact
 	if !input.PublicAPITouched {
 		result = append(result, skippedGate{ID: "public-api", Reason: "no_public_api_contract_surface_changed"})
 	}
-	if len(artifactIntegrity) == 0 {
+	if len(changedArchiveOrBinary) == 0 {
 		result = append(result, skippedGate{ID: "artifact-integrity", Reason: "no_changed_archive_or_external_artifact"})
 	}
 	return result

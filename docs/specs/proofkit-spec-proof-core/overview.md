@@ -59,7 +59,10 @@ execution receipts, and merge policy.
   caller-authored route, falsifier, oracle-signal, or falsifier-supersession
   metadata as selector resolution, oracle review, execution, freshness, trust,
   sensitivity, dominance proof, verified coverage, or assurance closure;
-  discovery classifies only declared assertion-signal presence and coverage
+  structured rows use a scenario and witness pair per requirement and
+  `scenarioCount` counts those rows. Test surfaces match both owner and path.
+  Diagnostic keys preserve distinct finding IDs and surface kinds.
+  Discovery classifies only declared assertion-signal presence and coverage
   re-admission requires the versioned exact root and row shapes, canonical row
   order, exact row metadata, command-owned non-claims, exact missing-inventory
   diagnostics, owner-scoped compact scenario identities, and a coverage basis

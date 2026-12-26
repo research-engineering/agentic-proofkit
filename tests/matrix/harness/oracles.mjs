@@ -112,16 +112,25 @@ const proofkitMatrix = (() => {
     window.scrollBy(0, rect.top + rect.height / 2 - document.documentElement.clientHeight / 2);
     return lineRects()[index] ?? null;
   };
+  // Even an opaque mask can exclude every pixel beyond its painting area
+  // without changing the box returned by hit-testing.
+  const masked = style => [style.maskImage, style.webkitMaskImage, style.maskBorderSource, style.webkitMaskBoxImageSource]
+    .some(source => source && source !== "none");
   // An outline does not participate in hit-testing. Its side midpoints must
   // escape clipping and unrelated paint, not hit the focused element itself.
   const outlineVisible = (element, style) => {
     const width = Number.parseFloat(style.outlineWidth);
     const offset = Number.parseFloat(style.outlineOffset);
     if (!(width > 0) || !(offset >= 0)) return {visible: false, reason: "outline geometry"};
+    // A clip path on the control can remove its entire outline while the
+    // control still participates in hit-testing at its normal dimensions.
+    if (style.clipPath !== "none") return {visible: false, reason: "clip path on focused element"};
+    if (masked(style)) return {visible: false, reason: "mask on focused element"};
     const box = element.getBoundingClientRect();
     const bounds = {left: 0, top: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight};
     for (let ancestor = element.parentElement; ancestor instanceof Element; ancestor = ancestor.parentElement) {
       const outer = getComputedStyle(ancestor);
+      if (masked(outer)) return {visible: false, reason: "mask on ancestor"};
       if (outer.clipPath !== "none" || Number(outer.opacity) !== 1) return {visible: false, reason: "unsupported ancestor paint"};
       const clip = ancestor.getBoundingClientRect();
       const left = clip.left + ancestor.clientLeft;
@@ -776,16 +785,23 @@ export async function observeKeyboard(page, browserName) {
     }
     return steps;
   };
-  const last = String(expected.count - 1);
-  const forward = expected.count === 0 || expected.focused === last ? [] : await walk(false, last);
-  const backward = expected.count < 2 ? [] : await walk(true, "0");
-  await page.evaluate(() => { for (const element of document.querySelectorAll("[data-proofkit-matrix-stop]")) element.removeAttribute("data-proofkit-matrix-stop"); });
-  return {expected, forward, backward, visited};
+  try {
+    // Neither walk visits a modal's last stop if it already holds focus.
+    // In a one-control dialog there is no key press at all.
+    if (expected.modal) visited.push(await describeFocus());
+    const last = String(expected.count - 1);
+    const forward = expected.count === 0 || expected.focused === last ? [] : await walk(false, last);
+    const backward = expected.count < 2 ? [] : await walk(true, "0");
+    return {expected, forward, backward, visited};
+  } finally {
+    await page.evaluate(() => { for (const element of document.querySelectorAll("[data-proofkit-matrix-stop]")) element.removeAttribute("data-proofkit-matrix-stop"); });
+  }
 }
 
 export function judgeKeyboard({expected, forward, backward, visited}) {
   if (expected.count === 0) throw new OracleFailure("keyboard", "the view has no interactive element");
   if (expected.modal && expected.focused === null) throw new OracleFailure("keyboard", "an open modal dialog holds no focused element", visited);
+  if (expected.modal && visited[0]?.stop !== expected.focused) throw new OracleFailure("keyboard", "the initial modal focus was not observed", visited);
   const unlisted = visited.filter((focus) => focus.stop === null && !focus.outside && !focus.container);
   if (unlisted.length > 0) throw new OracleFailure("keyboard", "Tab stops on an element that is neither interactive nor an open dialog or scroll container", unlisted);
   if (visited.some((focus) => focus.outside)) throw new OracleFailure("keyboard", "focus left the document before every interactive element was reached", visited);
@@ -807,7 +823,7 @@ export function judgeKeyboard({expected, forward, backward, visited}) {
 export async function keyboardOracle(page, browserName) {
   const observation = await observeKeyboard(page, browserName);
   judgeKeyboard(observation);
-  return {stops: observation.expected.count, modal: observation.expected.modal, steps: observation.visited.length};
+  return {stops: observation.expected.count, modal: observation.expected.modal, steps: observation.forward.length + observation.backward.length};
 }
 
 // ---------------------------------------------------------------------------

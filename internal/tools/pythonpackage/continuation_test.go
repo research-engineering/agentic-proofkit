@@ -121,6 +121,25 @@ func TestInstalledWheelOnboardingHelpWithoutNPM(t *testing.T) {
 		if err := installPythonWheel(fixture.venvPython, fixture.wheelPath, fixture.environment); err != nil {
 			t.Fatal(err)
 		}
+		t.Run("installed versions", func(t *testing.T) {
+			console := filepath.Join(fixture.consumer, "bin", "agentic-proofkit")
+			verify := func(version, command string) error {
+				return verifyInstalledPythonVersions(fixture.consumer, fixture.environment, fixture.venvPython, command, version)
+			}
+			if err := verify(fixture.version, console); err != nil {
+				t.Fatal(err)
+			}
+			if err := verify(fixture.version+".1", console); err == nil || !strings.Contains(err.Error(), "module version differs") {
+				t.Fatalf("module mismatch: %v", err)
+			}
+			staleConsole := filepath.Join(t.TempDir(), "agentic-proofkit")
+			if err := os.WriteFile(staleConsole, []byte("#!/bin/sh\necho 'agentic-proofkit (devel)'\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := verify(fixture.version, staleConsole); err == nil || !strings.Contains(err.Error(), "console script version differs") {
+				t.Fatalf("console mismatch: %v", err)
+			}
+		})
 		environment := pythonVerificationEnvironment(fixture.environment, map[string]string{
 			"PATH":                              t.TempDir(),
 			cliexec.LauncherProfileEnvironment:  cliexec.ProfileNPMOffline,
@@ -269,7 +288,7 @@ func TestVerifyLocalPythonConsumerInstallsAdmittedBytesAfterArtifactReplacement(
 		}
 	}
 	t.Chdir(work)
-	records := map[string]wheelRecord{target.PlatformSuffix: {Filename: filename}}
+	records := map[string]wheelRecord{target.PlatformSuffix: {Filename: filename, Version: fixture.version}}
 	if err := verifyLocalPythonConsumer(records, map[string][]byte{target.PlatformSuffix: admitted}); err != nil {
 		t.Fatalf("verifyLocalPythonConsumer did not install the admitted wheel bytes: %v", err)
 	}
@@ -313,7 +332,7 @@ func TestPythonVerificationEnvironmentRemovesAmbientImportControls(t *testing.T)
 func runInstalledWheelContinuationWitness(t *testing.T, repositoryRoot string) {
 	t.Helper()
 	fixture := prepareInstalledWheelFixture(t, repositoryRoot)
-	if err := verifyInstalledPythonWheel(fixture.consumer, fixture.venvPython, fixture.wheelPath, fixture.contract, fixture.binary, fixture.environment); err != nil {
+	if err := verifyInstalledPythonWheel(fixture.consumer, fixture.venvPython, fixture.wheelPath, fixture.version, fixture.contract, fixture.binary, fixture.environment); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("wrong leaf identity", func(t *testing.T) {
@@ -353,6 +372,7 @@ type installedWheelFixture struct {
 	contract    []byte
 	environment []string
 	venvPython  string
+	version     string
 	wheelPath   string
 }
 
@@ -366,13 +386,7 @@ func prepareInstalledWheelFixture(t *testing.T, repositoryRoot string) installed
 	if err != nil {
 		t.Fatal(err)
 	}
-	binaryPath := filepath.Join(t.TempDir(), "agentic-proofkit")
-	build := exec.Command("go", "build", "-o", binaryPath, "./cmd/agentic-proofkit")
-	build.Dir = repositoryRoot
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build current native CLI: %v\n%s", err, output)
-	}
-	binaryContent, err := os.ReadFile(binaryPath)
+	binaryContent, err := buildCLIReference(t.Context(), repositoryRoot, t.TempDir(), target, manifest.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,6 +418,7 @@ func prepareInstalledWheelFixture(t *testing.T, repositoryRoot string) installed
 		contract:    expectedContract,
 		environment: environment,
 		venvPython:  venvPython,
+		version:     manifest.Version,
 		wheelPath:   wheelPath,
 	}
 }

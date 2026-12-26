@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -20,8 +21,12 @@ func TestConsumerEvidenceStructuresBindAllSixNativeDirections(t *testing.T) {
 	for name, build := range owners {
 		want := build()
 		version, semanticVersion := "1", uint(0)
-		if strings.HasSuffix(name, ".input") {
+		predecessors := []string{"proofkit." + name + ".v1.root-shape"}
+		if strings.HasSuffix(name, ".input") || name == "registry-consumer-proof-input-compose.output" {
 			version, semanticVersion = "2", 2
+		}
+		if name == "registry-consumer-proof-input-compose.output" {
+			predecessors = append(predecessors, "proofkit."+name+".v1.json-schema")
 		}
 		found := 0
 		for _, structure := range nativeStructures() {
@@ -33,7 +38,7 @@ func TestConsumerEvidenceStructuresBindAllSixNativeDirections(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(actual, want) {
 				t.Fatalf("%s projection differs from native owner: %v", name, err)
 			}
-			if structure.semanticVersion != semanticVersion || !reflect.DeepEqual(structure.predecessors, []string{"proofkit." + name + ".v1.root-shape"}) {
+			if structure.semanticVersion != semanticVersion || !reflect.DeepEqual(structure.predecessors, predecessors) {
 				t.Fatalf("%s changed existing identity or predecessor", name)
 			}
 		}
@@ -72,4 +77,24 @@ func expectedMaterializedRegistryConsumerInput(t *testing.T) map[string]any {
 	input["required"] = []any{"consumerId", "dependencyName", "dependencySpec", "nonClaims", "packageName", "packageVersion", "registryUrl", "releaseAuthorityInput", "rollbackVersionPin", "schemaVersion", "tarballFileName", "tarballIntegrity", "tarballShasum"}
 	schema["description"] = "Materialized only for a passed composition. The registry consumer owner's input structure, except that inner releaseAuthorityInput is required and is the admitted release-authority input: header3, channel registry_release, rolloutClaim false, a non-null registryAuthority and a present non-null package publishConfigRegistry. Native Build emits it only after registryconsumer.Build passes on it."
 	return schema
+}
+
+func TestComposerSemanticOutputKeepsWireVersion(t *testing.T) {
+	const command = "registry-consumer-proof-input-compose"
+	const prefix = "proofkit." + command + ".output."
+	owner, ok := nativeStructureOwner(prefix + "v2.json-schema")
+	if !ok || owner.direction != "output" || !reflect.DeepEqual(owner.commands, []string{command}) {
+		t.Fatal("composer needs a distinct output identity for downstream acceptance")
+	}
+	definition, err := owner.definition()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := owner.contractVersion(definition)
+	if err != nil || wire != json.Number("1") || owner.contractID(command, wire) != prefix+"v2" {
+		t.Fatalf("composition acceptance changed the wire header or reused the old meaning: %q, %v", wire, err)
+	}
+	if _, active := nativeStructureOwner(prefix + "v1.json-schema"); active {
+		t.Fatal("precondition-only acceptance remains an active output contract")
+	}
 }

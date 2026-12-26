@@ -23,7 +23,7 @@ func TestFactIndexesRequireUnambiguousValues(t *testing.T) {
 	good := artifact("out.md", "gen.go", "docs/INDEX.md")
 	profile["documents"].(map[string]any)["generatedArtifacts"] = []any{good}
 	scripts := map[string]any{"packageName": "demo", "scripts": []any{"check", "test"}}
-	facts["docsPolicyGeneratedArtifacts"] = []any{good, artifact(" out.md ", "gen.go", "docs/INDEX.md")}
+	facts["docsPolicyGeneratedArtifacts"] = []any{good, good, artifact(" out.md ", "other.go", "docs/INDEX.md")}
 	facts["packageScripts"] = []any{scripts, map[string]any{"packageName": " demo ", "scripts": []any{"test", "check"}}}
 	if report, exit, err := Build(input); err != nil || exit != 0 {
 		t.Fatalf("equivalent repeated facts: exit=%d err=%v rules=%v", exit, err, report.RuleResults)
@@ -32,7 +32,7 @@ func TestFactIndexesRequireUnambiguousValues(t *testing.T) {
 		name, field, reason string
 		valid, conflict     any
 	}{
-		{"generator", "docsPolicyGeneratedArtifacts", "conflicting generated artifact", good, artifact(" out.md ", "other.go", "docs/INDEX.md")},
+		{"generator", "docsPolicyGeneratedArtifacts", "conflicting generated artifact", good, artifact("out.md", "other.go", "docs/INDEX.md")},
 		{"source", "docsPolicyGeneratedArtifacts", "conflicting generated artifact", good, artifact("out.md", "gen.go", "docs/docs-policy.yaml")},
 		{"package", "packageScripts", "conflicting script sets", scripts, map[string]any{"packageName": " demo ", "scripts": []any{"check"}}},
 	} {
@@ -105,6 +105,40 @@ func TestBuildMatchesUnicodePytestPath(t *testing.T) {
 	record, exitCode, err := Build(input)
 	if err != nil || exitCode != 0 || record.State != "passed" {
 		t.Fatalf("Build() exit=%d error=%v record=%#v", exitCode, err, record)
+	}
+}
+
+func TestProfilePathJoinsUseExactNames(t *testing.T) {
+	for _, row := range []struct {
+		name   string
+		change func(map[string]any)
+	}{
+		{"policy", func(x map[string]any) { repoPath(x, "profile", "documents")["policyPath"] = " docs/docs-policy.yaml" }},
+		{"router", func(x map[string]any) { repoPath(x, "profile", "documents")["routerPath"] = "docs/INDEX.md " }},
+		{"spec", func(x map[string]any) {
+			repoPath(x, "profile", "requirements")["specGlobs"] = []any{"docs/specs/**/*.json "}
+		}},
+		{"proof", func(x map[string]any) {
+			repoPath(x, "profile", "proofs")["proofLikePaths"] = []any{" docs/contracts/*.json"}
+		}},
+		{"tracked", func(x map[string]any) { repoPath(x, "facts")["trackedFiles"].([]any)[0] = "docs/INDEX.md " }},
+		{"artifact", func(x map[string]any) {
+			repoPath(x, "profile", "documents")["generatedArtifacts"] = []any{map[string]any{"path": "docs/INDEX.md", "generator": "docs/docs-policy.yaml", "sourceOfTruth": []any{"docs/contracts/bindings.json"}}}
+			repoPath(x, "facts")["docsPolicyGeneratedArtifacts"] = []any{map[string]any{"path": "docs/INDEX.md ", "generator": "docs/docs-policy.yaml", "sourceOfTruth": []any{"docs/contracts/bindings.json"}}}
+		}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			input := validRepoProfileInput()
+			row.change(input)
+			if record, code, err := Build(input); err != nil || code != 1 || record.State != "failed" {
+				t.Fatalf("path alias: code=%d state=%s err=%v", code, record.State, err)
+			}
+		})
+	}
+	input := validRepoProfileInput()
+	repoPath(input, "profile", "proofs")["retiredProofLikePaths"] = []any{"docs/INDEX.md "}
+	if rec, code, err := Build(input); err != nil || code != 0 {
+		t.Fatalf("distinct retired path: code=%d err=%v rules=%v", code, err, rec.RuleResults)
 	}
 }
 

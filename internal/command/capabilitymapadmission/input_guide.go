@@ -25,7 +25,8 @@ const InputGuide = `Capability input guide:
   negative_test requires falsificationWitness; positive_test requires
   positiveWitness. An anchor's scenarioId refers to a scenario above;
   commandRefs resolve to requiredVerification[].commandId. selector must use
-  sourcePath::test-selector with the same sourcePath. Commands are display-only;
+  sourcePath::test-selector with the same literal sourcePath, including leading
+  and trailing spaces. Use an unpadded selector ID. Commands are display-only;
   environmentClass is a caller-owned ID, not an environment execution claim.
   Passing either mode admits a candidate packet, not product truth or coverage.
 

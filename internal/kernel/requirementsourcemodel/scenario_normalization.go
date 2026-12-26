@@ -141,16 +141,19 @@ func validateParameterReferences(parameters []string, statements []string, path 
 		parameterSet[parameter] = struct{}{}
 	}
 	for _, statement := range statements {
-		matches := parameterReferencePattern.FindAllStringSubmatch(statement, -1)
-		for _, match := range matches {
-			parameter := match[1]
+		// Check literal spans separately. Removing a reference can join a
+		// trailing dollar to a leading brace and invent another reference.
+		end, malformed := 0, false
+		for _, match := range parameterReferencePattern.FindAllStringSubmatchIndex(statement, -1) {
+			parameter := statement[match[2]:match[3]]
 			if _, exists := parameterSet[parameter]; !exists {
 				return invalid("unknown_parameter_ref", path)
 			}
 			used[parameter] = struct{}{}
+			malformed = malformed || strings.Contains(statement[end:match[0]], "${")
+			end = match[1]
 		}
-		withoutKnownRefs := parameterReferencePattern.ReplaceAllString(statement, "")
-		if strings.Contains(withoutKnownRefs, "${") {
+		if malformed || strings.Contains(statement[end:], "${") {
 			return invalid("invalid_parameter_ref", path)
 		}
 	}

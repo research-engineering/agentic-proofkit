@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "previousVersion": "0.20.1",
+  "previousVersion": "0.20.0",
   "version": "0.21.0",
   "changeClass": "breaking",
   "breakingChanges": [
@@ -19,6 +19,22 @@
     {
       "changeId": "proofkit.materialization.replay-budget",
       "summary": "Generation 3 transactions count identical unchanged file bytes once. Older binaries may be unable to admit a large journal from this version. Finish or recover a pending operation with the version that created it before switching versions."
+    },
+    {
+      "changeId": "proofkit.identity.literal-operands",
+      "summary": "Capability map input and output v2 and repository profile input v2 preserve literal paths. Scaffold command matchers reject padded argv. Inventory diagnostics distinguish composite IDs, coverage checks test ownership per path, and generated artifact commands follow only their triggering rules."
+    },
+    {
+      "changeId": "proofkit.adoption.scoped-guidance",
+      "summary": "Gradual adoption emits named failure rules. Guidance input v3 and aggregate input v5 reject positional failure IDs in touched enforcement. Doctor steps have distinct IDs and scaffold blockers refer to their own file contexts. A closed selective plan requires replanning before retry."
+    },
+    {
+      "changeId": "proofkit.proof.evaluation",
+      "summary": "Registry consumer composition output v2 emits acceptance only after successful child evaluation. Readiness sections follow the heading tree. Workspace script policy recognizes option=value. Profiles check each selected witness and its effective facts, including the policy for preconditioned surfaces. Independent deployment errors survive incomplete evidence."
+    },
+    {
+      "changeId": "proofkit.transactions.confirmation",
+      "summary": "Acknowledging a changed transaction requires its retained applied receipt. Current manifests reject inconsistent directory spelling. Rollback before the ready marker preserves unowned directories. Interrupted cleanup retains the observed operation count."
     }
   ],
   "additions": [
@@ -29,6 +45,22 @@
     {
       "changeId": "proofkit.release.evidence-replay",
       "summary": "Local release checks compare execution outcomes, receipt artifacts, coverage counts, distribution targets and release channels. Repeated publication separates the original archive from the new attempt. Wheel ZIP dates use the first valid DOS date."
+    },
+    {
+      "changeId": "proofkit.python-wheel.deflate-reader-version",
+      "summary": "Both ZIP headers of each Deflate wheel entry declare extraction version 2.0. Wheel builds check every selected executable against a fresh versioned build and native installation checks compare reported versions."
+    },
+    {
+      "changeId": "proofkit.coverage.structured-identities",
+      "summary": "Structured coverage retains every distinct scenario and witness pair. Compact IDs, context source references, authoring IDs and exact paths survive projection. Scenario interpolation preserves literal boundaries. Markdown preserves tree parentage. Coverage views show global diagnostics, missing classes and test limitations. Suggested questions follow their selected targets."
+    },
+    {
+      "changeId": "proofkit.release.local-consistency",
+      "summary": "Local tarball pilots admit the public npm manifest without granting registry authority. Installation checks reuse the admitted README. Closeout compares manifest entries and notes with the observed artifacts and channel evidence. Replays require existing byte matches and PyPI capture requires a wheel URL."
+    },
+    {
+      "changeId": "proofkit.profiles.projection",
+      "summary": "Root-only workspaces are supported. Profiles accept empty declarations when selected routes have the required facts. The TypeScript inventory recognizes definite assignment assertions and additional compiler-valid trivia and class declarations."
     }
   ],
   "migration": {
@@ -37,17 +69,19 @@
       "Finish pending repository transactions before upgrading or rolling back. Keep the matching binary and an independent backup until recovery is complete. Review any previously trimmed paths against the files on disk.",
       "Pin the package to 0.21.0, refresh CLI schemas and generated integrations, and review the new plans and identifiers before applying changes. Use --color only with --format text and --mirror-output only with a supported --output.",
       "Regenerate impact inputs and selective plans from the full binding catalog. Remove ambiguous selectors, independent-source gaps, cyclic replacements and duplicate check IDs. Re-run affected witnesses and admit new receipts without rewriting previous evidence.",
-      "Update consumers of scaffold provenance, repair actions and transaction diagnostics. Verify exact release artifacts and retain the evidence of each publication attempt separately."
+      "Update consumers of scaffold provenance, repair actions and transaction diagnostics. Verify exact release artifacts and retain the evidence of each publication attempt separately.",
+      "Regenerate guidance with named rules before enforcing a touched scope, or review the full scope. Regenerate ambiguous legacy diagnostics and re-evaluate test routes for each owner. Align path prefixes and obtain a fresh plan for standalone manifests with conflicting directory spellings.",
+      "Rebuild package binaries before creating wheels. Use a matching package and contract, retain the original registry records and verify current release notes before replay."
     ]
   },
   "platformRequirements": [
-    "Published Darwin arm64 binaries are verified on macOS 15 or later by the required macos-15 CI job. Release publication additionally requires the original candidate npm and Python carriers to pass native Intel macOS 15 qualification. Both targets declare a macOS 13.0 minimum in Mach-O build metadata; macOS 13 and 14 are not executed or verified.",
+    "Required CI tests Darwin arm64 on the macos-15 runner. Release publication additionally requires the original candidate npm and Python carriers to pass native Intel macOS 15 qualification. Both targets declare a macOS 13.0 minimum in Mach-O build metadata; macOS 13 and 14 are not executed or verified.",
     "Published Linux package binaries and wheels target manylinux 2.17 or later on arm64 and x86_64; Linux wheel installation requires pip 20.3 or later.",
     "Python wheels require Python 3.11 or later.",
     "Windows is unsupported."
   ],
   "knownLimitations": [
-    "macOS 13 and 14 are binary-compatible by Mach-O metadata only; they are not executed or verified, because no hosted macOS 13 image exists and GitHub retires macos-14 on 2026-11-02.",
+    "Mach-O metadata declares compatibility with macOS 13 and 14. CI does not execute binaries on these versions or verify later macOS versions beyond the named runner.",
     "Branch authority admits caller-owned branch facts but does not query Git refs or repository protection settings.",
     "Deployment evidence admission checks declared endpoint facts but does not connect to endpoints, authenticate evidence, or prove rollout readiness.",
     "The UTC leap-second validator admits IERS-announced positive leap dates through 2016 and fails closed on unannounced future insertions until its source is updated.",

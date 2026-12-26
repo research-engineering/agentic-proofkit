@@ -80,7 +80,7 @@ func validateCoverageOutputSemantics(record map[string]any) error {
 	if err != nil {
 		return err
 	}
-	if err := requireExactDiagnosticClass(
+	if err := requireInventoryDiagnostics(
 		failures,
 		coverageBasis.ownerScopeFailures,
 		"owner-scope failures",
@@ -111,8 +111,13 @@ func validateCoverageOutputSemantics(record map[string]any) error {
 	if err := admitProjectedParentClosure(record, projectedTests); err != nil {
 		return err
 	}
+	var bound surfaceBindings
+	if len(deadZones) > 0 {
+		bound = indexSurfaceBindings(projectedEntries)
+	}
 	requiredFailures := []string{}
 	requiredWarnings := []string{}
+	byCommand := commandEnvironmentSets{}
 	for _, descriptor := range coverageRowDescriptors {
 		rowsKey := descriptor.rowsKey
 		rows, ok := record[rowsKey].([]any)
@@ -124,12 +129,27 @@ func validateCoverageOutputSemantics(record map[string]any) error {
 			if !ok {
 				return fmt.Errorf("requirement coverage output %s[%d] must be an object", rowsKey, index)
 			}
-			if err := admitCoverageRowSemantics(row, rowsKey, index, proofMode, inventoryUnavailable, completenessDeclaration, coverageBasis.ownerSet); err != nil {
+			if err := admitCoverageRowSemantics(row, rowsKey, index, proofMode, inventoryUnavailable, completenessDeclaration, coverageBasis.ownerSet, byCommand); err != nil {
 				return err
+			}
+			if len(deadZones) > 0 && rowsKey == "requirementCoverage" {
+				bound.requirementOwners[row["ownerId"].(string)] = struct{}{}
 			}
 			rowFailures, rowWarnings := expectedCoverageRowDiagnostics(row, rowsKey, proofMode, completenessDeclaration)
 			requiredFailures = append(requiredFailures, rowFailures...)
 			requiredWarnings = append(requiredWarnings, rowWarnings...)
+		}
+	}
+	if err := byCommand.validate(); err != nil {
+		return err
+	}
+	for index, zone := range deadZones {
+		ownerID := zone["ownerId"].(string)
+		if _, selected := coverageBasis.ownerSet[ownerID]; !selected {
+			return fmt.Errorf("requirement coverage output deadZones[%d] ownerId must be within coverageBasis ownerIds", index)
+		}
+		if bound.contains(zone["deadZoneKind"].(string), ownerID, zone["path"].(string)) {
+			return fmt.Errorf("requirement coverage output deadZones[%d] contradicts a retained surface binding", index)
 		}
 	}
 	if err := requireExactRowDiagnostics(failures, sortedUnique(requiredFailures), "failures"); err != nil {
@@ -192,7 +212,7 @@ func admitCoverageOutputIdentity(record map[string]any, proofMode string) error 
 		if bindingID != "" {
 			return fmt.Errorf("requirement coverage compact output bindingId must be empty")
 		}
-		if _, err := admit.RuleID(contractID, "requirement coverage output contractId"); err != nil {
+		if err := admitCoverageText(contractID, "requirement coverage output contractId"); err != nil {
 			return err
 		}
 	}
@@ -213,7 +233,7 @@ func admitCoverageOutputIdentity(record map[string]any, proofMode string) error 
 	return nil
 }
 
-func admitCoverageRowSemantics(row map[string]any, rowsKey string, index int, proofMode string, inventoryUnavailable bool, completenessDeclaration string, ownerSet map[string]struct{}) error {
+func admitCoverageRowSemantics(row map[string]any, rowsKey string, index int, proofMode string, inventoryUnavailable bool, completenessDeclaration string, ownerSet map[string]struct{}, byCommand commandEnvironmentSets) error {
 	context := fmt.Sprintf("requirement coverage output %s[%d]", rowsKey, index)
 	if err := admitCoverageRowMetadata(row, rowsKey, ownerSet, context); err != nil {
 		return err
@@ -233,7 +253,7 @@ func admitCoverageRowSemantics(row map[string]any, rowsKey string, index int, pr
 		if err := admitCoverageStateClass(row, requirementCoverageStateDescriptor, context); err != nil {
 			return err
 		}
-		if err := admitRequirementProofProjection(row, proofMode, entries, context); err != nil {
+		if err := admitRequirementProofProjection(row, proofMode, entries, byCommand, context); err != nil {
 			return err
 		}
 	case "ownerInvariantCoverage":

@@ -5,6 +5,7 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/jsonshape"
 )
 
+var coverageDigestShape = jsonshape.StringGrammar(`sha256:[a-f0-9]{64}`)
 var coverageOutputShape = jsonshape.DiscriminatedUnion("proofMode", coverageOutputVariant("compact"), coverageOutputVariant("structured"))
 
 // OutputShape describes complete coverage output, not a lookup fragment.
@@ -18,7 +19,7 @@ func coverageOutputVariant(mode string) jsonshape.Shape {
 	state := jsonshape.Enum(map[string]struct{}{"passed": {}, "failed": {}})
 	basis := jsonshape.Object(
 		jsonshape.Required("ownerIds", jsonshape.Array(text, 1)),
-		jsonshape.Required("testInventoryDigest", jsonshape.Nullable(text)),
+		jsonshape.Required("testInventoryDigest", jsonshape.Nullable(coverageDigestShape)),
 		jsonshape.Required("fullRepositoryOutOfScopeSourceRequirements", jsonshape.Array(jsonshape.Object(
 			jsonshape.Required("ownerId", text), jsonshape.Required("requirementId", text),
 		), 0)),
@@ -34,7 +35,7 @@ func coverageOutputVariant(mode string) jsonshape.Shape {
 			"full_repository": {}, "selected_owner_surfaces": {}, "selected_paths_advisory": {},
 		})),
 		jsonshape.Required("nonClaims", jsonshape.Array(text, 1)),
-		jsonshape.Required("sourceDigest", jsonshape.StringGrammar(`sha256:[a-f0-9]{64}`)),
+		jsonshape.Required("sourceDigest", coverageDigestShape),
 		jsonshape.Required("nonClaimDefinitions", requirementsourceadmission.NonClaimDefinitionsShape()),
 		jsonshape.Required("coverageBasis", basis),
 		jsonshape.Required("requirementCoverage", jsonshape.Array(coverageRequirementShape(mode), 0)),

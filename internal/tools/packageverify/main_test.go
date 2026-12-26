@@ -871,7 +871,11 @@ func TestExactTarballOnboardingTrace(t *testing.T) {
 		t.Fatalf("current platform has no admitted npm package target: %v", err)
 	}
 	binaryPath := filepath.Join(t.TempDir(), "agentic-proofkit")
-	build := exec.Command("go", "build", "-o", binaryPath, "./cmd/agentic-proofkit")
+	buildArgs, err := releaseplatform.BinaryBuildArgs("1.2.3", binaryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command("go", append([]string{"build"}, buildArgs...)...)
 	build.Dir = filepath.Join("..", "..", "..")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build current product binary: %v\n%s", err, output)
@@ -905,6 +909,14 @@ func TestExactTarballOnboardingTrace(t *testing.T) {
 		if err := verifyInstalledOnboardingTraceWithCarrier(consumer, snapshot.Contract, snapshot.Readme, runInstalledWithInput, runInstalledBinaryWithInput); err != nil {
 			return err
 		}
+		t.Run("installed version", func(t *testing.T) {
+			if err := verifyInstalledNPMVersion(consumer, "1.2.3"); err != nil {
+				t.Fatal(err)
+			}
+			if err := verifyInstalledNPMVersion(consumer, "1.2.4"); err == nil || !strings.Contains(err.Error(), "version differs") {
+				t.Fatalf("mismatched npm version: %v", err)
+			}
+		})
 		args, err := installedREADMEWorkflowRoutes(string(snapshot.Readme))
 		if err != nil {
 			return err
@@ -922,7 +934,23 @@ func TestExactTarballOnboardingTrace(t *testing.T) {
 		if strings.Contains(text, "Owner questions:") {
 			t.Fatal("installed README first action inferred concrete owner questions")
 		}
-		return verifyInstalledREADMEWorkflow(consumer)
+		t.Run("admitted README survives replacement", func(t *testing.T) {
+			replacement := []byte("The installed README changed after admission.\n")
+			if err := verifyInstalledREADMEWorkflow(consumer, replacement); err == nil || !strings.Contains(err.Error(), "workflow markers") {
+				t.Fatalf("workflow ignored its supplied bytes: %v", err)
+			}
+			path := filepath.Join(consumer, installedNPMPackageRelativeRoot, installedNPMReadmeRelativePath)
+			if err := os.WriteFile(path, replacement, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := verifyInstalledREADMEWorkflow(consumer, snapshot.Readme); err != nil {
+				t.Fatalf("workflow did not use the admitted README: %v", err)
+			}
+			if err := snapshot.Verify(consumer); err == nil || !strings.Contains(err.Error(), "README.md differs") {
+				t.Fatalf("final verification missed installed README drift: %v", err)
+			}
+		})
+		return nil
 	}); err != nil {
 		t.Fatalf("exact tarball onboarding trace failed: %v", err)
 	}

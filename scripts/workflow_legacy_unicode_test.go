@@ -63,6 +63,11 @@ func TestCILegacyUnicodeRequiresPositiveMode(t *testing.T) {
 		}},
 		{"disabled declared-mode flag", func(job *githubJob, i int) { job.Steps[i].Run += "=false" }},
 		{"invalid declared-mode flag", func(job *githubJob, i int) { job.Steps[i].Run += "=invalid" }},
+		{"missing process limit", func(job *githubJob, i int) { delete(job.Steps[i].Env, "GOMAXPROCS") }},
+		{"extra environment entry", func(job *githubJob, i int) { job.Steps[i].Env["EXTRA"] = "value" }},
+		{"environment on wrong step", func(job *githubJob, i int) {
+			job.Steps[i-1].Env, job.Steps[i].Env = job.Steps[i].Env, nil
+		}},
 		{"shadow flags", func(job *githubJob, i int) { job.Steps[i].Env["GOFLAGS"] = "-run=TestMissing" }},
 		{"missing selector", func(job *githubJob, i int) {
 			job.Steps[i].Run = "go test ./internal/kernel/repositorytransaction -run '^TestMissing$' -count=1 -v"

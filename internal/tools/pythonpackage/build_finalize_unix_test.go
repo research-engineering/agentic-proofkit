@@ -88,7 +88,7 @@ func TestWheelFilesystemFailureChild(t *testing.T) {
 	withWorkingDirectory(t, root, func() {
 		platform := releaseTargets()[0]
 		platform.BinaryPath = "binary"
-		record, err := buildWheel(root, testPackageManifest("1.2.3"), platform)
+		record, err := buildWheel(root, testPackageManifest("1.2.3"), platform, []byte("fixture"))
 		if !errors.Is(err, syscall.EFBIG) || record != (wheelRecord{}) {
 			t.Fatalf("buildWheel emitted success or lost write failure: record=%+v error=%v", record, err)
 		}

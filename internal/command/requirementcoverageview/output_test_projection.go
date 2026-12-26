@@ -72,25 +72,15 @@ func admitProjectedTestSemantics(raw any, context string) ([]testevidenceinvento
 		if !slices.Equal(witnessRefs, stringArray(test["witnessRefs"])) {
 			return nil, fmt.Errorf("%s witnessRefs must retain canonical wire values", testContext)
 		}
-		selector, err := admit.DisplayOnlyCommandText(test["selector"], testContext+" selector")
+		sourcePath, err := admit.RepoRelativePath(test["sourcePath"], testContext+" sourcePath")
+		if err != nil {
+			return nil, err
+		}
+		selector, err := admit.TestSelector(test["selector"], sourcePath, testContext+" selector")
 		if err != nil {
 			return nil, err
 		}
 		if err := requireCanonicalWireString(test["selector"], selector, testContext+" selector"); err != nil {
-			return nil, err
-		}
-		sourceText, err := admit.NonEmptyText(test["sourcePath"], testContext+" sourcePath")
-		if err != nil {
-			return nil, err
-		}
-		sourcePath, err := admit.SafeRepoRelativePath(sourceText, testContext+" sourcePath")
-		if err != nil {
-			return nil, err
-		}
-		if sourcePath != sourceText {
-			return nil, fmt.Errorf("%s sourcePath must be canonical", testContext)
-		}
-		if err := admit.StructuredSelectorSourcePath(selector, sourcePath, testContext+" selector"); err != nil {
 			return nil, err
 		}
 		nonClaims, err := admit.PreserveSortedTextArray(test["nonClaims"], testContext+" nonClaims", true)

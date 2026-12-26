@@ -2,7 +2,9 @@ package selectivegateplan
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/proofvocab"
@@ -42,11 +44,11 @@ func AdmitEvidencePlan(raw any) (EvidencePlanProjection, error) {
 	if err != nil {
 		return EvidencePlanProjection{}, err
 	}
-	failures, err := sortedTextArray(record["failures"], "selective gate plan output failures", true)
+	changedPaths, err := sortedPaths(record["changedPaths"], "selective gate plan output changedPaths", true)
 	if err != nil {
 		return EvidencePlanProjection{}, err
 	}
-	changedPaths, err := sortedPaths(record["changedPaths"], "selective gate plan output changedPaths", true)
+	failures, err := outputFailures(record["failures"], changedPaths)
 	if err != nil {
 		return EvidencePlanProjection{}, err
 	}
@@ -118,6 +120,32 @@ func AdmitEvidencePlan(raw any) (EvidencePlanProjection, error) {
 		return EvidencePlanProjection{}, err
 	}
 	return EvidencePlanProjection{PlanState: state, RequiredCommands: commands, Failures: failures, ChangedPaths: changedPaths, Generated: generated, Raw: normalized}, nil
+}
+
+// A native path failure ends with an already admitted changed path. Preserve
+// that exact suffix while keeping prose admission for caller-supplied failures.
+func outputFailures(raw any, changedPaths []string) ([]string, error) {
+	const context = "selective gate plan output failures"
+	values, err := textArray(raw, context, true)
+	if err != nil {
+		return nil, err
+	}
+messages:
+	for index, message := range values {
+		for _, prefix := range []string{unboundProofFailure, missingSourceFailure, missingPolicyFailure} {
+			if path, ok := strings.CutPrefix(message, prefix); ok {
+				if _, admitted := slices.BinarySearch(changedPaths, path); admitted {
+					continue messages
+				}
+			}
+		}
+		values[index], err = admit.NonEmptyText(message, context)
+		if err != nil {
+			return nil, err
+		}
+	}
+	sort.Strings(values)
+	return unique(values, context, true)
 }
 
 func outputCommandRecords(raw any) ([]map[string]any, error) {

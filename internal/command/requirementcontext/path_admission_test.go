@@ -37,6 +37,43 @@ func TestContextSnapshotBindsExactCatalogPath(t *testing.T) {
 	}
 }
 
+func TestContextSourceRefAppliesIDLimitToComponent(t *testing.T) {
+	for _, kind := range []string{"spec_tree", "proof_binding", "coverage"} {
+		t.Run(kind, func(t *testing.T) {
+			source := map[string]any{
+				"kind": kind, "path": "input.json", "currentDigest": "sha256:" + strings.Repeat("a", 64),
+			}
+			prefix := kind + ":"
+			for _, length := range []int{256 - len(prefix), 257 - len(prefix), 256} {
+				ref := prefix + strings.Repeat("a", length)
+				source["sourceRef"] = ref
+				got, err := admitSources([]any{source})
+				if err != nil || len(got) != 1 || got[0].SourceRef != ref {
+					t.Fatalf("source ID of length %d: %v", length, err)
+				}
+			}
+			for _, invalid := range []string{prefix, "other:id", prefix + "7bad", prefix + strings.Repeat("a", 257)} {
+				source["sourceRef"] = invalid
+				if _, err := admitSources([]any{source}); err == nil {
+					t.Fatal("invalid source reference admitted")
+				}
+			}
+		})
+	}
+	// Physical project sources use unprefixed IDs, even for a proof binding.
+	source := map[string]any{
+		"kind": "proof_binding", "path": "binding.json", "currentDigest": "sha256:" + strings.Repeat("b", 64),
+		"sourceRef": strings.Repeat("b", 256),
+	}
+	if _, err := admitSourceInventory([]any{source}, true); err != nil {
+		t.Fatalf("project binding ID: %v", err)
+	}
+	source["sourceRef"] = "proof_binding:" + source["sourceRef"].(string)
+	if _, err := admitSourceInventory([]any{source}, true); err == nil {
+		t.Fatal("project ID acquired a catalog prefix allowance")
+	}
+}
+
 func TestContextDigestReferencesRequireCanonicalSpelling(t *testing.T) {
 	root := fixtureRepository(t)
 	catalog := fixtureCatalog()

@@ -211,7 +211,7 @@ func TestInputStructureAgreesWithNativeAdmission(t *testing.T) {
 		{name: "nonClaims absent", mutate: remove("nonClaims"), accepted: true},
 		{name: "nonClaims null", mutate: set(nil, "nonClaims")},
 		{name: "nonClaims blank", mutate: set([]any{"\u3000"}, "nonClaims")},
-		{name: "known empty", mutate: set([]any{}, "knownPackageNames")},
+		{name: "known empty", mutate: set([]any{}, "knownPackageNames"), accepted: true},
 		{name: "known duplicate", mutate: set([]any{"@example/alpha", " @example/alpha"}, "knownPackageNames"), nativeOnly: true},
 		{name: "known secret", mutate: set([]any{"token=ghp_secretvalue"}, "knownPackageNames"), nativeOnly: true},
 		{name: "root name absent", mutate: remove("name", "root"), accepted: true},

@@ -13,6 +13,10 @@ import (
 const (
 	contextLimit = 24
 	commandLimit = 24
+
+	// Evidence cannot make a failed plan eligible for selective retries.
+	FailureEscalation  = "Repair the reported plan failures or run a full caller-owned gate before relying on selective verification."
+	FailureInstruction = "Repair missing bindings or other reported failures and rebuild the plan, or use a full caller-owned gate."
 )
 
 func AgentEnvelope(plan map[string]any) map[string]any {
@@ -102,8 +106,8 @@ func AgentEnvelope(plan map[string]any) map[string]any {
 	verifyCommands, verifyEvidenceRefs := commandIDs, commandIDs
 	if plan["planState"] == "fail_closed" {
 		state, fanout = "failed", "full-gate"
-		escalation = "Repair the reported plan failures or run a full caller-owned gate before relying on selective verification."
-		verifyInstruction = "Repair missing bindings or other reported failures and rebuild the plan, or use a full caller-owned gate."
+		escalation = FailureEscalation
+		verifyInstruction = FailureInstruction
 		verifyCommands, verifyEvidenceRefs = []any{}, refIDs(contextRefs)
 	} else if len(omitted) > 0 || len(commandIDs) == 0 {
 		fanout = "wide"

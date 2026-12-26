@@ -474,7 +474,7 @@ func admitInput(raw any) (registryInput, error) {
 	if !admit.JSONNumberEquals(record["schemaVersion"], 1) {
 		return registryInput{}, fmt.Errorf("workspace registry admission input schemaVersion must be 1")
 	}
-	knownPackageNames, err := sortedTextArray(record["knownPackageNames"], "known package name", false)
+	knownPackageNames, err := sortedTextArray(record["knownPackageNames"], "known package name", true)
 	if err != nil {
 		return registryInput{}, err
 	}
@@ -1005,9 +1005,16 @@ func collectScriptOptionValues(command string, optionNames []string) []string {
 	options := toSet(optionNames)
 	tokens := shellLikeTokens(command)
 	values := []string{}
-	for index := 0; index < len(tokens)-1; index++ {
-		if _, ok := options[tokens[index]]; ok && tokens[index+1] != "" {
-			values = append(values, tokens[index+1])
+	for index, token := range tokens {
+		if _, exact := options[token]; exact {
+			if index+1 < len(tokens) && tokens[index+1] != "" {
+				values = append(values, tokens[index+1])
+			}
+			continue
+		}
+		name, value, joined := strings.Cut(token, "=")
+		if _, declared := options[name]; joined && declared && value != "" {
+			values = append(values, value)
 		}
 	}
 	return values

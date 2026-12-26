@@ -13,23 +13,32 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/releaseplatform"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/artifactfile"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/packagearchive"
+	"github.com/research-engineering/agentic-proofkit/internal/tools/releaseevidence"
 )
 
-func verifyPackRecords(root string, path string, manifest packageJSON) (map[string]string, bool) {
-	expectedFilename, ok := npmTarballName(manifest.Name, manifest.Version)
+type npmEvidence struct {
+	pack     manifestPack
+	subjects map[string]string
+}
+
+func verifyPackRecords(root string, path string, manifest packageJSON) (npmEvidence, bool) {
+	expectedFilename, ok := releaseevidence.NPMTarballName(manifest.Name, manifest.Version)
 	if !ok {
-		return nil, false
+		return npmEvidence{}, false
 	}
 	records, _, err := readReleaseJSON[[]packRecord](root, path)
 	if err != nil || len(records) != 1 {
-		return nil, false
+		return npmEvidence{}, false
 	}
 	record := records[0]
 	if record.Name != manifest.Name || record.Version != manifest.Version || record.Filename != expectedFilename {
-		return nil, false
+		return npmEvidence{}, false
 	}
 	subjects, err := verifyPackRecordBytesWithin(root, record, maxNPMTarballBytes)
-	return subjects, err == nil
+	if err != nil {
+		return npmEvidence{}, false
+	}
+	return npmEvidence{pack: manifestPack{packRecord: record, SHA256: subjects["artifacts/package/"+record.Filename]}, subjects: subjects}, true
 }
 
 func verifyPackRecordBytesWithin(root string, record packRecord, maxBytes int64) (map[string]string, error) {
