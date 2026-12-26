@@ -51,6 +51,35 @@ for (const mode of ["compact", "structured"]) {
     assertAxeTestComplete(page);
   });
 
+  coverageTest(`coverage ${mode} keeps the suggested question bound to its selected requirement`, async ({compactURL, structuredURL, page}) => {
+    await page.setViewportSize({width: 1440, height: 900});
+    const projection = await openCoverage(page, mode === "compact" ? compactURL : structuredURL);
+    const [first, second] = projection.requirements;
+    expect(first.requirementId).not.toBe(second.requirementId);
+    const ask = requirement => page.locator(`[data-requirement-id="${requirement.requirementId}"] [data-evidence-question]`).click();
+    const question = page.getByRole("textbox", {name: "Question", exact: true});
+    const suggestion = requirement => `What evidence supports ${requirement.requirementId}?`;
+    for (const requirement of [first, first, second]) {
+      await ask(requirement);
+      await expect(question).toHaveValue(suggestion(requirement));
+      await expect(page.locator("#selected-context li")).toHaveText([requirement.invariant]);
+    }
+    const submitted = page.waitForResponse(response => response.url().endsWith("/api/v1/handoff"));
+    await page.getByRole("button", {name: "Create handoff packet"}).click();
+    const packet = await (await submitted).json();
+    expect(packet.annotations).toMatchObject([{anchor: {requirementId: second.requirementId}, exactQuote: second.invariant, question: suggestion(second)}]);
+    // Editing back to the exact suggestion still creates a reader-owned draft.
+    await question.fill("My draft");
+    await question.fill(suggestion(second));
+    await ask(first);
+    await expect(question).toHaveValue(suggestion(second));
+    await question.clear();
+    await ask(first);
+    await expect(question).toHaveValue(suggestion(first));
+    await page.getByRole("button", {name: "Clear selection", exact: true}).click();
+    await expect(question).toHaveValue("");
+  });
+
   coverageTest(`coverage ${mode} question action uses an explicit anchor without overwriting a draft`, async ({compactURL, structuredURL, page}) => {
     await page.setViewportSize({width: 1920, height: 1080});
     const projection = await openCoverage(page, mode === "compact" ? compactURL : structuredURL);

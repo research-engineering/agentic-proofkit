@@ -374,3 +374,56 @@ func TestCollectExportsRejectsConstEnumExports(t *testing.T) {
 	assertStringSlice(t, runtime, []string{"E", "value"})
 	assertStringSlice(t, types, nil)
 }
+
+// These compiler-valid declarations all export the same pair of runtime names.
+func TestVerifyTypeScriptDeclarationBoundaries(t *testing.T) {
+	root := writeTypeScriptPackageFixture(t)
+	for _, test := range []struct{ name, source string }{
+		{"control", "export let first: string, second = 2"},
+		{"definite", "export let first!: string, second = 2"},
+		{"definite after comma", "export var first = 2, second /*note*/ ! : string"},
+		{"newline after assertion", "export let first!\n: string, second = 2"},
+		{"private negation", "function f(){ return true }\nexport let first:number\n!f()\nexport let second=2"},
+		{"byte order mark", "\ufeffexport const first=1,second=2"},
+		{"nonbreaking space", "export const first\u00a0=1,second=2"},
+		{"decorator", "function d(x:any){return x}\nexport @d class first {}\nexport const second=1"},
+		{"decorated abstract", "function d(x:any){return x}\nexport @d abstract class first {}\nexport const second=1"},
+		{"literal separators", "export const first='ab\u2028cd', second='x\u2029y'"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(root, "packages/alpha/src/index.ts"), []byte(test.source), 0600); err != nil {
+				t.Fatal(err)
+			}
+			input := publicAPIManifest()
+			item := input["entries"].([]any)[0].(map[string]any)
+			item["runtimeExports"] = []any{"first", "second"}
+			item["typeExports"] = []any{}
+			if report, code, err := Verify(input, Options{RepoRoot: root}); err != nil || code != 0 {
+				t.Fatalf("complete manifest: %#v %d %v", report, code, err)
+			}
+			item["runtimeExports"] = []any{"first"}
+			report, code, err := Verify(input, Options{RepoRoot: root})
+			if err != nil || code != 1 || !slices.Equal(report["failures"].([]any), []any{"@example/alpha:. runtime exports drift: missing=[] extra=[second]"}) {
+				t.Fatalf("missing second: %#v %d %v", report, code, err)
+			}
+		})
+	}
+}
+
+func TestCollectExportsRejectsUnsupportedDeclarationNeighbors(t *testing.T) {
+	for _, source := range []string{
+		"export const first!: string, second = 2",
+		"export let first\n!: string, second = 2",
+		"export let first/*\u2028*/!: string, second = 2",
+		"export let first! = 1, second = 2",
+		"export @d function first() {}",
+		"export @d class {}",
+		"export @d default class first {}",
+		"\ufeffexport const \u03c0=1",
+		"export const first='a\nb'",
+	} {
+		if runtime, types, err := CollectExports(source); err == nil || runtime != nil || types != nil {
+			t.Fatalf("unsupported source yielded exports: %q, %v %v %v", source, runtime, types, err)
+		}
+	}
+}

@@ -100,6 +100,65 @@ func TestGuidanceInvocationRendererSurvivesAggregateAndWireOverrides(t *testing.
 	}
 }
 
+func TestAggregateTouchedRuleSurvivesEarlierRepair(t *testing.T) {
+	const (
+		binding = "proofkit.gradual-adoption.failure.binding-requirements"
+		copied  = "proofkit.gradual-adoption.failure.copied-verifier"
+		legacy  = "proofkit.gradual-adoption.failure.002"
+	)
+	for _, earlierFailure := range []bool{true, false} {
+		input := validAggregateEnvelope()
+		gradual := input["gradual"].(map[string]any)
+		profile := gradual["input"].(map[string]any)
+		profile["repository"].(map[string]any)["verifierCodeCopied"] = earlierFailure
+		profile["proofBinding"].(map[string]any)["requirementIds"] = []any{"REQ-OTHER"}
+		guidance := gradual["guidance"].(map[string]any)
+		guidance["defaultMode"] = "enforce-touched"
+		guidance["agentGuidance"].(map[string]any)["requiredNextActions"] = []any{"Repair the profile."}
+		guidance["scopeEvidence"] = map[string]any{"checkedScope": "touched", "touchedRuleIds": []any{legacy}}
+		for _, test := range []struct {
+			selector   string
+			wantFailed bool
+		}{
+			{"", true}, {legacy, true}, {binding, true}, {copied, earlierFailure},
+		} {
+			for _, envelope := range []bool{false, true} {
+				options := Options{Mode: "guidance", AgentEnvelope: envelope}
+				if test.selector != "" {
+					options.Guidance.TouchedRuleIDs = []string{test.selector}
+				}
+				output, code, err := Build(aggregateInvocationJSON(t, input), options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				report := output.(map[string]any)
+				if envelope {
+					report = report["sourceReport"].(map[string]any)
+				}
+				wantState := map[bool]string{true: "failed", false: "passed"}[test.wantFailed]
+				if (code == 1) != test.wantFailed || report["state"] != wantState {
+					t.Errorf("earlier failure=%t selector=%q envelope=%t: exit=%d state=%v want %s", earlierFailure, test.selector, envelope, code, report["state"], wantState)
+				}
+			}
+		}
+		source, code, err := Build(input, Options{Mode: "adoption"})
+		if err != nil || code != 1 {
+			t.Fatalf("source: code=%d err=%v", code, err)
+		}
+		want := []string{binding}
+		if earlierFailure {
+			want = []string{copied, binding}
+		}
+		var got []string
+		for _, row := range source.(map[string]any)["ruleResults"].([]any) {
+			got = append(got, row.(map[string]any)["ruleId"].(string))
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("source IDs=%v want %v", got, want)
+		}
+	}
+}
+
 func TestAggregateBootstrapGuidanceSourceIsPortable(t *testing.T) {
 	var source []byte
 	for _, profile := range []struct{ name, python string }{

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/command/requirementbinding"
 	"github.com/research-engineering/agentic-proofkit/internal/command/requirementcoverageview"
@@ -444,8 +445,18 @@ func admitSourceInventory(raw any, fromProject bool) ([]Source, error) {
 		if err != nil {
 			return nil, err
 		}
-		sourceRef, err := admit.RuleID(record["sourceRef"], "requirement context source sourceRef")
-		if err != nil {
+		// For non-requirement catalog entries the kind is a separate
+		// coordinate. Only the original ID consumes the RuleID budget.
+		sourceRef, _ := record["sourceRef"].(string)
+		id := sourceRef
+		if !fromProject && kind != "requirement_source" {
+			var found bool
+			id, found = strings.CutPrefix(sourceRef, kind+":")
+			if !found {
+				return nil, fmt.Errorf("requirement context source sourceRef must include its kind prefix")
+			}
+		}
+		if _, err := admit.RuleID(id, "requirement context source sourceRef"); err != nil {
 			return nil, err
 		}
 		key := [2]string{"", sourceRef}

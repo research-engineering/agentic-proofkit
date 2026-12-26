@@ -166,6 +166,8 @@ test("raw paths preserve whitespace separately from normalized text across the i
     [impact, "proofLikePaths", (x, path) => x.proofLikePaths = [path]],
     [impact, "generatedPath", (x, path) => x.generatedArtifactRules = [{generatedPath: path, sourcePathPatterns: []}]],
     [impact, "sourcePathPatterns", (x, path) => x.generatedArtifactRules = [{generatedPath: "out.txt", sourcePathPatterns: [path]}]],
+    [compose, "changedPaths", (x, path) => x.changedPathSources[0].paths = [path]],
+    [compose, "generatedPath", (x, path) => x.generatedArtifactRules[0].generatedPath = path],
     [compose, "proofBindingSourcePaths", (x, path) => x.proofBindingSourcePaths = [path]],
     [compose, "ignoredProofLikePaths", (x, path) => x.proofLikePathPolicy.ignoredProofLikePaths = [path]],
     [compose, "proofLikePathPatterns", (x, path) => x.proofLikePathPolicy.proofLikePathPatterns = [path]],
@@ -175,17 +177,23 @@ test("raw paths preserve whitespace separately from normalized text across the i
   for (const [name, field, change] of cases) {
     for (const path of [" ", "\u00a0", "\u2003"]) {
       const input = name === impact ? impactInput() : composeInput(); change(input, path);
+      if (name === compose && field === "generatedPath") input.changedPathSources[0].paths = [path];
       validates(name, "input", input, true, field);
       // The composed carrier inherits impact input structure, not every native join.
       if (name === impact) validates(compose, "output", input);
       const output = native(name, input, {exit: field === "proofLikePaths" ? 1 : 0});
-      if (name === impact && field === "changedPaths") assert.deepEqual(output.changedPaths, [path]);
+      if (field === "changedPaths") assert.deepEqual(output.changedPaths, [path]);
       if (field === "proofLikePaths") assert.deepEqual(output.unboundProofChanges, [{path, rationale: ""}]);
       if (name === compose) {
+        if (field === "generatedPath") assert.equal(output.generatedArtifactRules[0].generatedPath, path);
         if (field === "ignoredProofLikePaths") assert.deepEqual(output.ignoredProofLikePaths, [path]);
         if (field === "sourcePathPatterns") assert.deepEqual(output.generatedArtifactRules[0].sourcePathPatterns, [path]);
         validates(impact, "input", output);
-        native(impact, output, {exit: field === "uncoveredGeneratedPaths" ? 1 : 0});
+        const failures = field === "uncoveredGeneratedPaths" ? [`uncovered generated artifact path: ${path}`] :
+          field === "generatedPath" ? [`changed generated mirror without source change: ${path}`] : [];
+        const report = native(impact, output, {exit: failures.length ? 1 : 0});
+        assert.deepEqual(report.failures, failures, field);
+        if (field === "changedPaths" || field === "generatedPath") assert.deepEqual(report.changedPaths, [path]);
       }
       change(input, ""); validates(name, "input", input, false, field + "/empty"); native(name, input, badNative);
     }
@@ -195,15 +203,28 @@ test("raw paths preserve whitespace separately from normalized text across the i
       const input = name === impact ? impactInput() : composeInput(); input.baseRef = path;
       validates(name, "input", input, false, "baseRef/blank"); native(name, input, badNative);
     }
-    for (const change of [x => x.changedPathSources[0].paths = [path], x => x.generatedArtifactRules[0].generatedPath = path]) {
-      const input = composeInput(); change(input);
-      validates(compose, "input", input, false, "normalized-path/blank"); native(compose, input, badNative);
-    }
     const input = impactInput(true); input.changedWitnessPathCoverage[0].path = path;
     validates(impact, "input", input);
     validates(compose, "output", input);
     // A raw path passes structure, but cannot bypass the selector/path join.
     native(impact, input, badNative);
+  }
+});
+
+test("uncovered generated paths remain distinct through impact failure admission", () => {
+  const input = composeInput();
+  const paths = [" docs/generated.md", "docs/generated.md", "docs/generated.md ", "docs/risk-assessment.md", "inputs/task-validation.json"];
+  input.generatedArtifactPolicyState.uncoveredGeneratedPaths = paths;
+  validates(compose, "input", input);
+  const composed = native(compose, input);
+  const expected = paths.map(path => `uncovered generated artifact path: ${path}`);
+  assert.deepEqual(composed.preexistingFailures, expected);
+  validates(impact, "input", composed);
+  const report = native(impact, composed, {exit: 1});
+  assert.equal(report.impactState, "failed");
+  assert.deepEqual(report.failures, expected);
+  for (const failure of ["uncovered generated artifact path: ../outside", "other failure: docs/risk-assessment.md"]) {
+    native(impact, {...composed, preexistingFailures: [failure]}, badNative);
   }
 });
 

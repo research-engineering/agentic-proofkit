@@ -4,6 +4,19 @@ import "strings"
 
 const unclassifiedInventoryGap = "unclassified_test_inventory_gap"
 
+// DiagnosticTuple encodes admitted rule IDs, route references and fixed
+// qualifiers. Keep the original spelling when the fields cannot contain the
+// delimiter. Neither identifiers nor digest references can contain '#', so a
+// v2 tuple is both unambiguous and disjoint from every original spelling.
+func DiagnosticTuple(fields ...string) string {
+	for _, field := range fields {
+		if strings.ContainsRune(field, ':') {
+			return "v2#" + strings.Join(fields, "#")
+		}
+	}
+	return strings.Join(fields, ":")
+}
+
 var diagnosticClasses = map[string]string{
 	"candidate_only":                      "candidate_only",
 	"declared_duplicate_falsifier":        "declared_duplicate_falsifier",

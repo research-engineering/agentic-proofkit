@@ -1533,7 +1533,13 @@ func verifyExactTarballConsumer(artifact rootPackageArtifact) error {
 		if err := verifyInstalledOnboardingTraceWithCarrier(consumer, snapshot.Contract, snapshot.Readme, runInstalledWithInput, runInstalledBinaryWithInput); err != nil {
 			return err
 		}
+		if err := verifyInstalledNPMVersion(consumer, artifact.Record.Version); err != nil {
+			return err
+		}
 		if err := verifyInstalledJSONABI(consumer); err != nil {
+			return err
+		}
+		if err := verifyInstalledREADMEWorkflow(consumer, snapshot.Readme); err != nil {
 			return err
 		}
 		if err := verifyOutsideConsumerImports(consumer); err != nil {
@@ -1541,6 +1547,19 @@ func verifyExactTarballConsumer(artifact rootPackageArtifact) error {
 		}
 		return snapshot.Verify(consumer)
 	})
+}
+
+func verifyInstalledNPMVersion(consumer, version string) error {
+	for _, invoke := range []installedCommandOperation{runInstalledWithInput, runInstalledBinaryWithInput} {
+		result, err := invoke(consumer, nil, "--version")
+		if err != nil {
+			return fmt.Errorf("run installed npm --version: %w", err)
+		}
+		if result.ExitCode != 0 || len(result.Stderr) != 0 || string(result.Stdout) != rootBinaryName+" "+version+"\n" {
+			return fmt.Errorf("installed npm CLI version differs from the package version")
+		}
+	}
+	return nil
 }
 
 func installedNPMCarrierSnapshotFromTarball(artifact rootPackageArtifact) (installedNPMCarrierSnapshot, error) {
@@ -2470,7 +2489,7 @@ func verifyInstalledJSONABI(consumer string) error {
 	if err := verifyInstalledNPMWorkflowSmoke(consumer); err != nil {
 		return fmt.Errorf("outside consumer agent-workflow smoke failed: %w", err)
 	}
-	return verifyInstalledREADMEWorkflow(consumer)
+	return nil
 }
 
 func verifyInstalledAgentRouteEnvelopeModes(consumer string) error {

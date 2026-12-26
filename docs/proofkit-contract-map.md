@@ -173,8 +173,9 @@ Generated gradual-adoption guidance is portable source data. Its optional
 `gradual-adoption-guidance` and `witness-plan` to exact materialized input paths;
 `agentGuidance.commands` remains caller-authored text. The actual invocation
 profile renders generated commands on read, so saving guidance never pins a
-launcher or Python interpreter. The guidance input/output and bootstrap output
-contracts use semantic v2; the delegating aggregate input uses semantic v4.
+launcher or Python interpreter. The guidance input uses semantic v3 and the
+delegating aggregate input uses semantic v5. The guidance and bootstrap
+outputs retain semantic v2.
 Their wire headers are unchanged. Invalid optional guidance values retain the
 existing collected-failure behavior rather than creating executable routes.
 If bounds remove a generated command's required context, its argv is omitted.
@@ -192,7 +193,47 @@ report identity. A failed report without failing-rule attribution remains
 visible as a report-level failure; `enforce-touched` fails closed because its
 location cannot be proven outside the checked scope. Attributed failures
 outside touched scope remain nonblocking. A report ID is never a substitute
-for an absent rule ID.
+for an absent rule ID. Gradual adoption emits named failure rules. For
+`enforce-touched` with `checkedScope=touched`, regenerate numbered source
+failures and select the named rules, or use a full-scope review. The same
+ordinal can name a different failure after a previous failure is fixed.
+The positional rule check matches the current Proofkit source report kind.
+Other producers retain their own identifier conventions.
+
+The capability map input and output and the repository profile input use
+semantic v2 with wire version 1. Preserve every byte of a path, including
+the part before `::` in a structured selector. Remove decorative whitespace
+from literal command tokens at their source. Recompute route identities
+after correcting the spelling of a referenced file.
+
+The registry consumer composer output uses semantic v2 with wire version 1.
+The accepted rule requires successful evaluation by the consumer. Missing
+preconditions and unavailable checks never supply that result.
+
+For test inventory diagnostics, simple identifier tuples retain the original
+colon separator. A tuple containing a colon uses `v2#` followed by the ordered
+identifiers separated by `#`, which is outside the identifier grammar. Read
+the diagnostic class from its prefix. Regenerate ambiguous legacy reports.
+
+Structured coverage retains one row per scenario and witness pair for each
+requirement. Its `scenarioCount` counts rows. Compact coverage uses the
+surface-scoped scenario key. Test-surface coverage matches both owner and
+path. A dead-zone key includes the kind of surface as well as its ID.
+
+In a context catalog, a shared binding ID does not assert identical input
+versions. Compare the role, path and digest for each source before combining
+facts across projections. A context slice retains selected nodes and their
+ancestors. Their sources share the requirement budget in source ID and
+requirement ID order. To restrict matches further, use explicit requirement
+or owner filters. Workspace descendant lookup has a separate scope.
+
+Readiness sections match named headings at any level, including nested
+sections, with the innermost matching ancestor taking precedence. A declared
+workspace option accepts both a separate value and an equals-delimited one.
+Empty workspace package and known-name lists are valid together. For each
+selected profile witness, supply commands and environments directly or on
+its binding. A different witness cannot supply them. Classes on selected
+preconditioned surfaces must be known and allowed.
 
 For `change plan --agent-envelope`, a repair step's `evidenceRefs` contains
 the current checkpoint's finding IDs. Keep any other retained findings in
@@ -207,6 +248,10 @@ path. Resolve missing routes before collecting evidence.
 Selective-evidence output uses semantic v2 with unchanged report wire headers.
 Its envelope joins planned command tuples through generated local command IDs;
 unplanned receipts remain diagnostics rather than planned retry commands.
+When the plan is closed, restore its missing routes and replan before retrying
+selective commands. Only an independently authorized full gate can replace
+that route. Both missing and duplicate receipts are reported. An unexpected
+duplicate keeps its full command tuple and is classified as unplanned.
 `receipt_artifact.ref` resolves to a local path context whose `ref` preserves
 the exact admitted locator. Required receipt classes remain distinct from
 artifacts. Command and receipt losses are counted independently before
@@ -233,9 +278,13 @@ selectors. These representations route inspection, not evidence authentication.
 materialization plan/apply input v3 retains payload `schemaVersion: 2`, while the
 six adoption/integration lifecycle output contracts use semantic v2 with outer
 `schemaVersion: 1`. Fresh transaction plans and journals use `schemaVersion: 3`
-and Unicode 17 canonical caseless path matching; retained transaction versions
-1 and 2 keep their historical path rules and recovery identities. Transaction
-receipt version 2 is independent.
+and Unicode 17 canonical caseless path matching. Standalone manifests require
+consistent spelling of shared directory prefixes. Replan after correcting
+conflicting spellings. A retry of a changing plan requires the matching
+retained applied receipt, even when the target bytes already match. Fresh
+unchanged plans still identify the currently satisfied state. Retained
+transaction versions 1 and 2 keep their historical path rules and recovery
+identities. Transaction receipt version 2 is independent.
 The exact compatibility clauses and native-owner bindings are shipped in the
 CLI contract, not inferred from the enclosing structural definition.
 

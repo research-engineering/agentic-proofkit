@@ -491,6 +491,21 @@ func TestAdmitAcceptsMaximumJSONSafeWitnessOrder(t *testing.T) {
 	}
 }
 
+func TestWitnessSelectorPathAndAnchorAdmission(t *testing.T) {
+	for _, path := range []string{"docs/risk-assessment.md", "inputs/task-validation.json", " tests/a.go "} {
+		want := path + "::Test"
+		got, err := AdmitWitnessSelector(want+" ", "selector")
+		if err != nil || got != want {
+			t.Errorf("selector %q: got %q, %v", want, got, err)
+		}
+	}
+	for _, invalid := range []any{nil, 7, "../outside::Test", "tests/a.go::bad anchor", "tests/a.go:: Test", "tests/a.go::Test::Extra"} {
+		if _, err := AdmitWitnessSelector(invalid, "selector"); err == nil {
+			t.Errorf("accepted malformed selector %v", invalid)
+		}
+	}
+}
+
 func TestAdmitRejectsUnsafeWitnessSelectorSourcePaths(t *testing.T) {
 	for _, selector := range []string{
 		"../tests/proofkit_positive_test.go::TestAcceptsCompactContract",

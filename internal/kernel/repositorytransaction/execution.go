@@ -72,7 +72,7 @@ func (runtime engine) rollbackAfterFailure(ctx context.Context, root *os.Root, p
 	if err := removeInterruptedTemporary(root, plan); err != nil {
 		return Result{AppliedCountKnown: true, FailureClass: "temporary_cleanup_failed", State: StateRecoveryRequired, TransactionID: plan.TransactionID}, nil
 	}
-	if err := removeCreatedDirectories(root, plan); err != nil {
+	if err := removeCreatedDirectories(root, plan, true); err != nil {
 		return Result{AppliedCountKnown: true, FailureClass: "directory_cleanup_failed", State: StateRecoveryRequired, TransactionID: plan.TransactionID}, nil
 	}
 	if err := writeMarker(root, rolledBackMarker); err != nil {

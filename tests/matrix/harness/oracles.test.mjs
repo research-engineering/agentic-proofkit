@@ -108,6 +108,14 @@ test("keyboard decisions isolate focus classification, both orders and every ind
   const modal = {...valid, expected: {count: 2, modal: true, focused: "0"}, forward: [focus("1")]};
   assert.doesNotThrow(() => judgeKeyboard(modal));
   refuses(judgeKeyboard, {...modal, expected: {...modal.expected, focused: null}}, "modal without focused element");
+  for (const count of [1, 2]) {
+    const focused = String(count - 1);
+    const backward = count === 2 ? [focus("0")] : [];
+    const last = {expected: {count, modal: true, focused}, forward: [], backward, visited: [focus(focused), ...backward]};
+    assert.doesNotThrow(() => judgeKeyboard(last));
+    refuses(judgeKeyboard, {...last, visited: backward}, "missing observation of initial focus");
+    refuses(judgeKeyboard, {...last, visited: [{...focus(focused), outlineStyle: "none"}, ...backward]}, "invisible initial focus");
+  }
   for (const change of [{stop: null}, {outside: true}, {visible: false}, {outlineStyle: "none"}, {outlineStyle: "hidden"}, {outlineWidth: 1.99}, {contrast: 2.99}, {contrast: NaN}]) {
     refuses(judgeKeyboard, {...valid, visited: [focus("0"), {...focus("1"), ...change}]}, JSON.stringify(change));
   }

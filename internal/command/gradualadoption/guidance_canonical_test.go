@@ -124,6 +124,60 @@ func TestGuidanceUnattributedFailureIsNotARule(t *testing.T) {
 	}
 }
 
+func TestPositionalFailureNamespaceBelongsToSource(t *testing.T) {
+	const kind = "proofkit.gradual-adoption"
+	for _, tc := range []struct {
+		id         string
+		positional bool
+	}{
+		{kind + ".failure.001", true},
+		{kind + ".failure.1001", true},
+		{"proofkit.adoption-checklist.failure.001", false},
+		{kind + ".failure.binding-requirements", false},
+	} {
+		if usesPositionalFailure(kind, nil, []string{tc.id}) != tc.positional || usesPositionalFailure(kind, []string{tc.id}, nil) != tc.positional {
+			t.Fatalf("wrong source namespace for %q", tc.id)
+		}
+	}
+}
+
+func TestGuidancePositionalFailureIDsCannotDefineTouchedScope(t *testing.T) {
+	for _, row := range []struct {
+		mode, scope, kind, failure, selector string
+		wantCode                             int
+	}{
+		{"observe", "touched", "proofkit.gradual-adoption", "001", "002", 0},
+		{"warn", "touched", "proofkit.gradual-adoption", "001", "002", 0},
+		{"enforce-all", "all", "proofkit.gradual-adoption", "001", "002", 1},
+		{"enforce-touched", "all", "proofkit.gradual-adoption", "001", "002", 1},
+		{"enforce-touched", "touched", "proofkit.gradual-adoption", "001", "002", 1},
+		{"enforce-touched", "touched", "proofkit.gradual-adoption", "001", "binding-requirements", 1},
+		{"enforce-touched", "touched", "proofkit.gradual-adoption", "binding-requirements", "002", 1},
+		{"enforce-touched", "touched", "proofkit.gradual-adoption", "binding-requirements", "copied-verifier", 0},
+		{"enforce-touched", "touched", "proofkit.adoption-checklist", "001", "002", 1},
+		{"enforce-touched", "touched", "consumer.external", "001", "002", 0},
+		{"enforce-touched", "touched", "consumer.external", "001", "001", 1},
+	} {
+		input := guidanceInput(row.mode)
+		scope := input["scopeEvidence"].(map[string]any)
+		prefix := row.kind + ".failure."
+		scope["checkedScope"], scope["touchedRuleIds"] = row.scope, []any{prefix + row.selector}
+		source := input["sourceReport"].(map[string]any)
+		source["reportKind"], source["state"] = row.kind, "failed"
+		source["ruleResults"] = []any{map[string]any{"ruleId": prefix + row.failure, "status": "failed"}}
+		input["agentGuidance"].(map[string]any)["requiredNextActions"] = []any{"Review source failures."}
+		result, code, err := BuildGuidance(g1WireInput(t, input), GuidanceOptions{})
+		if err != nil || code != row.wantCode || (result["state"] == "failed") != (row.wantCode == 1) {
+			t.Errorf("%+v: exit=%d err=%v state=%v", row, code, err, result["state"])
+			continue
+		}
+		values := diagnosticValue(t, result, "guidance").(map[string]any)
+		if !reflect.DeepEqual(values["sourceFailedRuleIds"], []any{prefix + row.failure}) {
+			t.Fatalf("rewrote source failure: %+v", row)
+		}
+	}
+}
+
 func TestGuidanceRetainsBlockedRulesDespitePassingSource(t *testing.T) {
 	for _, row := range []struct {
 		mode, scope, state, ruleStatus string

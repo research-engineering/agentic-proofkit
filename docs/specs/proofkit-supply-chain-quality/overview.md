@@ -94,8 +94,10 @@ vulnerability absence, or consumer rollout safety by itself.
   owner conditions, and reject
   dynamically false or explicit-null conditions, dual `run`/`uses` keys,
   non-string runner labels, nested or top-level semantic shadow steps,
-  reusable-job substitution, inherited or local environment entries, shell,
-  working-directory, and `continue-on-error` overrides.
+  reusable-job substitution, shell, working-directory, and
+  `continue-on-error` overrides. Environment entries are forbidden except on
+  the `source-quality` step `Verify required legacy Unicode recovery`, which
+  must set exactly `GOFLAGS=-p=1` and `GOMAXPROCS=2`.
 - `REQ-PROOFKIT-QUALITY-012`: release and adoption channel identifiers use one
   canonical authority vocabulary that separates durable authority channels from
   display labels, publisher environments, statuses, and candidate evidence.

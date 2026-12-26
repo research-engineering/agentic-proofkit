@@ -1126,11 +1126,7 @@
     {
       "commandId": "proofkit.actionlint",
       "inputSelectors": [
-        ".github/workflows/ci.yml",
-        ".github/workflows/codeql.yml",
-        ".github/workflows/osv-scanner.yml",
-        ".github/workflows/release.yml",
-        ".github/workflows/scorecard.yml",
+        ".github/workflows",
         "go.mod",
         "go.sum",
         "package.json"
@@ -2098,11 +2094,13 @@
       "commandId": "proofkit.platform-smoke",
       "inputSelectors": [
         ".github/workflows/ci.yml",
+        "LICENSE",
         "cmd",
         "go.mod",
         "go.sum",
         "internal",
         "package.json",
+        "proofkit/cli-contract.v2.json",
         "python"
       ],
       "outputSelectors": [
@@ -2141,9 +2139,14 @@
     {
       "commandId": "proofkit.python-package",
       "inputSelectors": [
+        "LICENSE",
+        "cmd",
         "dist/platform/*/agentic-proofkit",
-        "internal/tools/pythonpackage",
+        "go.mod",
+        "go.sum",
+        "internal",
         "package.json",
+        "proofkit/cli-contract.v2.json",
         "python"
       ],
       "outputSelectors": [
@@ -2228,11 +2231,16 @@
     {
       "commandId": "proofkit.python-verify",
       "inputSelectors": [
+        "LICENSE",
         "artifacts/pypi/*.whl",
         "artifacts/pypi/python-packages.json",
+        "cmd",
         "dist/platform/*/agentic-proofkit",
-        "internal/tools/pythonpackage",
+        "go.mod",
+        "go.sum",
+        "internal",
         "package.json",
+        "proofkit/cli-contract.v2.json",
         "python"
       ],
       "outputSelectors": [],

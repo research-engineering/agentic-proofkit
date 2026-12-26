@@ -104,13 +104,14 @@ func Apply(ctx context.Context, raw any, repositoryRoot, expectedTransactionID, 
 	}
 	result, err := repositorytransaction.Apply(ctx, repositoryRoot, plan.Transaction)
 	if err != nil {
-		if errors.Is(err, repositorytransaction.ErrBusy) || errors.Is(err, repositorytransaction.ErrRecoveryRequired) {
-			if errors.Is(err, repositorytransaction.ErrRecoveryRequired) {
-				return pendingReceipt(OperationApply, expected, expectedDesired, err, plan.NonClaims)
-			}
-			return blockedReceipt(OperationApply, expected, expectedDesired, "transaction_busy", plan.NonClaims)
+		if errors.Is(err, repositorytransaction.ErrRecoveryRequired) && !errors.Is(err, repositorytransaction.ErrReadCleanup) {
+			return pendingReceipt(OperationApply, expected, expectedDesired, err, plan.NonClaims)
 		}
-		return Receipt{}, 1, err
+		_, failureClass, operationalErr := classifyTerminalReplay(result, err)
+		if operationalErr != nil {
+			return Receipt{}, 1, operationalErr
+		}
+		return blockedReceipt(OperationApply, expected, expectedDesired, failureClass, plan.NonClaims)
 	}
 	return resultReceipt(OperationApply, expected, expectedDesired, result, plan.NonClaims)
 }

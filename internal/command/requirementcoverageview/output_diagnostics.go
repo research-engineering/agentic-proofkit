@@ -49,13 +49,36 @@ func requireExactDiagnosticClass(actual []string, expected []string, context str
 	return nil
 }
 
+// Replay legacy reports only from the complete, admitted inventory. Never
+// split caller-authored legacy IDs. Keep repeated legacy keys in the expected
+// list so a report that collapsed two distinct tuples cannot pass replay.
+func requireInventoryDiagnostics(actual, expected []string, context string, prefixes ...string) error {
+	err := requireExactDiagnosticClass(actual, expected, context, prefixes...)
+	if err == nil {
+		return nil
+	}
+	for _, diagnostic := range actual {
+		if strings.Contains(diagnostic, ":v2#") {
+			return err
+		}
+	}
+	legacy := slices.Clone(expected)
+	for index, diagnostic := range legacy {
+		if kind, tuple, ok := strings.Cut(diagnostic, ":v2#"); ok {
+			legacy[index] = kind + ":" + strings.ReplaceAll(tuple, "#", ":")
+		}
+	}
+	slices.Sort(legacy)
+	return requireExactDiagnosticClass(actual, legacy, context, prefixes...)
+}
+
 func admitCoverageDeadZones(raw any) ([]map[string]any, error) {
 	values, ok := raw.([]any)
 	if !ok {
 		return nil, fmt.Errorf("requirement coverage output deadZones must be an array")
 	}
 	result := make([]map[string]any, 0, len(values))
-	previousID := ""
+	seen := map[[3]string]struct{}{}
 	for index, rawValue := range values {
 		record, ok := rawValue.(map[string]any)
 		if !ok {
@@ -75,7 +98,7 @@ func admitCoverageDeadZones(raw any) ([]map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		path, err := admit.SafeRepoRelativePath(stringValue(record["path"]), context+" path")
+		path, err := admit.RepoRelativePath(record["path"], context+" path")
 		if err != nil {
 			return nil, err
 		}
@@ -83,10 +106,14 @@ func admitCoverageDeadZones(raw any) ([]map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if previousID != "" && previousID >= surfaceID {
-			return nil, fmt.Errorf("requirement coverage output deadZones must be sorted and unique by surfaceId")
+		if index > 0 && compareDeadZones(result[index-1], record) >= 0 {
+			return nil, fmt.Errorf("requirement coverage output deadZones must be sorted and unique by surfaceId and deadZoneKind")
 		}
-		previousID = surfaceID
+		key := [3]string{kind, ownerID, path}
+		if _, duplicate := seen[key]; duplicate {
+			return nil, fmt.Errorf("%s duplicates an owner/path pair within one surface kind", context)
+		}
+		seen[key] = struct{}{}
 		result = append(result, map[string]any{"deadZoneKind": kind, "ownerId": ownerID, "path": path, "surfaceId": surfaceID})
 	}
 	return result, nil
@@ -136,9 +163,21 @@ func admitRetainedUnknownReferenceDiagnostics(record map[string]any, failures []
 	knownOwnerInvariants := map[string]struct{}{}
 	knownCommands := map[string]struct{}{}
 	knownWitnesses := map[string]struct{}{}
+	for _, raw := range record["commandCoverage"].([]any) {
+		knownCommands[stringValue(raw.(map[string]any)["commandId"])] = struct{}{}
+	}
 	for _, raw := range record["requirementCoverage"].([]any) {
 		row := raw.(map[string]any)
 		knownRequirements[stringValue(row["requirementId"])] = struct{}{}
+		// Structured rows retain the exact binding command union. Compact
+		// commands instead come from inventory, which can contain unknown refs.
+		if record["proofMode"] == "structured" {
+			for _, id := range stringArray(row["commandIds"]) {
+				if _, exists := knownCommands[id]; !exists {
+					return fmt.Errorf("requirement coverage output structured commandIds must reference commandCoverage")
+				}
+			}
+		}
 		for _, witness := range stringArray(row["witnessRefs"]) {
 			knownWitnesses[witness] = struct{}{}
 		}
@@ -149,37 +188,14 @@ func admitRetainedUnknownReferenceDiagnostics(record map[string]any, failures []
 	for _, raw := range record["ownerInvariantCoverage"].([]any) {
 		knownOwnerInvariants[stringValue(raw.(map[string]any)["ownerInvariantId"])] = struct{}{}
 	}
-	for _, raw := range record["commandCoverage"].([]any) {
-		knownCommands[stringValue(raw.(map[string]any)["commandId"])] = struct{}{}
-	}
-
 	entries := make([]testevidenceinventory.Entry, 0, len(registry))
 	for _, projected := range registry {
 		entries = append(entries, projected.entry)
 	}
 	expected := sortedUnique(unknownInventoryRefs(entries, knownRequirements, knownOwnerInvariants, knownCommands, knownWitnesses))
-	actual := []string{}
-	for _, diagnostic := range failures {
-		if isUnknownReferenceDiagnosticForRetainedTest(diagnostic, registry) {
-			actual = append(actual, diagnostic)
-		}
-	}
-	actual = sortedUnique(actual)
-	if !slices.Equal(actual, expected) {
-		return fmt.Errorf("requirement coverage output unknown-reference diagnostics are inconsistent with retained projected tests")
-	}
-	return nil
-}
-
-func isUnknownReferenceDiagnosticForRetainedTest(diagnostic string, registry map[string]projectedTestRecord) bool {
-	for _, kind := range []string{"unknown_requirement_ref", "unknown_owner_invariant_ref", "unknown_command_or_witness_ref"} {
-		for testID := range registry {
-			if strings.HasPrefix(diagnostic, kind+":"+testID+":") {
-				return true
-			}
-		}
-	}
-	return false
+	// The registry includes every projected entry, including unmapped tests.
+	return requireInventoryDiagnostics(failures, expected, "unknown-reference diagnostics",
+		"unknown_requirement_ref:", "unknown_owner_invariant_ref:", "unknown_command_or_witness_ref:")
 }
 
 func isCoverageRowDiagnostic(diagnostic string) bool {
