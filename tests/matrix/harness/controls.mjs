@@ -231,9 +231,23 @@ export function oracleControls({open, container, blockedLoad}) {
       expect(before).toEqual([dir === "ltr" ? 1 : -1, 10]);
       await expect(reflowOracle(page)).rejects.toThrow("reflow: the document scrolls horizontally");
       expect(await position()).toEqual(before);
-      await page.evaluate(() => {document.body.firstElementChild.style.width = "720.25px";});
-      expect(await position()).toEqual([0, 10]);
+      // A subpixel overhang can round out of scrollWidth and still scroll.
+      // Measure the actual end position independently of the reflow probe.
+      const end = await page.evaluate(direction => {
+        document.body.firstElementChild.style.width = "720.25px";
+        window.scrollTo({left: direction === "ltr" ? 720 : -720, behavior: "instant"});
+        return window.scrollX;
+      }, dir);
+      expect([0, dir === "ltr" ? 0.25 : -0.25]).toContain(end);
+      for (const left of new Set([end, 0])) {
+        await page.evaluate(x => window.scrollTo({left: x, behavior: "instant"}), left);
+        if (end === 0) await reflowOracle(page);
+        else await expect(reflowOracle(page)).rejects.toThrow("reflow: the document scrolls horizontally");
+        expect(await position()).toEqual([left, 10]);
+      }
+      await page.evaluate(() => {document.body.firstElementChild.style.width = "720px";});
       await reflowOracle(page);
+      expect(await position()).toEqual([0, 10]);
     }
   });
 
@@ -312,7 +326,19 @@ export function oracleControls({open, container, blockedLoad}) {
       await region.evaluate(element => element.tabIndex = -1);
       await expect(reflowOracle(page)).rejects.toThrow("reflow: content overflows an element that is not a labelled focusable graph or table region");
       expect(await scroll()).toEqual([1, -1]);
+      const end = await region.evaluate(element => {
+        element.firstElementChild.style.width = "100.25px";
+        element.scrollTo({left: -100, behavior: "instant"});
+        return element.scrollLeft;
+      });
+      expect([0, -0.25]).toContain(end);
+      expect(await scroll()).toEqual([0, end]);
+      if (end === 0) await reflowOracle(page);
+      else await expect(reflowOracle(page)).rejects.toThrow("reflow: content overflows an element that is not a labelled focusable graph or table region");
+      expect(await scroll()).toEqual([0, end]);
       await region.evaluate(element => element.tabIndex = 0);
+      await reflowOracle(page);
+      expect(await scroll()).toEqual([0, end]);
     }
   });
 

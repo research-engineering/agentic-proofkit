@@ -68,7 +68,7 @@ test("reflow decision basis never masks one region operand behind another", () =
   const valid = {documentOverflow: 0, overflowing: [region]};
   assert.doesNotThrow(() => judgeReflow(valid));
   assert.doesNotThrow(() => judgeReflow({...valid, overflowing: [{...region, overflowX: "scroll"}]}));
-  for (const documentOverflow of [1, 2, NaN]) {
+  for (const documentOverflow of [0.25, 1, 2, NaN]) {
     refuses(judgeReflow, {...valid, documentOverflow}, "document width");
   }
   for (const change of [{role: null}, {name: ""}, {tabIndex: -1}, {overflowX: "hidden"}, {holdsGraphOrTable: false}]) {

@@ -379,12 +379,13 @@ export async function controlContrastOracle(page) {
 export async function observeReflow(page) {
   return page.evaluate(() => {
     const root = document.documentElement;
-    // CSSOM rounds the two widths independently. For a one-pixel difference,
-    // distinguish rounding from an actual scroll range, including RTL and a
-    // viewport or region already scrolled to either end.
+    // CSSOM rounds the widths independently. Equal widths can hide a
+    // fractional scroll range, and a one-pixel difference can be rounding.
+    // Probe both directions even when starting at a scroll boundary.
     const overflow = (element) => {
       const difference = element.scrollWidth - element.clientWidth;
-      if (difference !== 1) return difference;
+      if (difference !== 0 && difference !== 1) return difference;
+      if (difference === 0 && element !== root && ["visible", "clip"].includes(getComputedStyle(element).overflowX)) return 0;
       const target = element === root ? window : element;
       const position = () => element === root ? window.scrollX : element.scrollLeft;
       const move = left => target.scrollTo({left, behavior: "instant"});
@@ -392,7 +393,8 @@ export async function observeReflow(page) {
       try {
         for (const left of [1, -1, 0]) {
           move(left);
-          if (position() !== start) return difference;
+          const offset = position();
+          if (offset !== start) return Math.abs(offset - start);
         }
         return 0;
       } finally {
