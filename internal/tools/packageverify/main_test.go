@@ -262,13 +262,19 @@ func TestVerifyRootManifestBoundaryRejectsDevDependencyDrift(t *testing.T) {
 		{
 			name: "missing dependency",
 			patch: func(manifest string) string {
-				return strings.Replace(manifest, "    \"axe-core\": \"4.14.0\",\n", "", 1)
+				return strings.Replace(manifest, "    \"axe-core\": \"4.14.1\",\n", "", 1)
 			},
 		},
 		{
 			name: "wrong dependency version",
 			patch: func(manifest string) string {
-				return strings.Replace(manifest, "\"axe-core\": \"4.14.0\"", "\"axe-core\": \"4.13.0\"", 1)
+				return strings.Replace(manifest, "\"axe-core\": \"4.14.1\"", "\"axe-core\": \"4.13.0\"", 1)
+			},
+		},
+		{
+			name: "previous axe-core patch",
+			patch: func(manifest string) string {
+				return strings.Replace(manifest, "\"axe-core\": \"4.14.1\"", "\"axe-core\": \"4.14.0\"", 1)
 			},
 		},
 		{
@@ -2137,7 +2143,7 @@ func packageManifestFixture(repositoryURL string) string {
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "ajv": "8.20.0",
-    "axe-core": "4.14.0",
+    "axe-core": "4.14.1",
     "typescript": "7.0.2"
   },
   "repository": {
