@@ -1,6 +1,9 @@
 package commandoracle
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestAdmitEventRejectsUnknownActionAndInvalidAuxiliaryTypes(t *testing.T) {
 	for _, testCase := range []struct {
@@ -13,6 +16,12 @@ func TestAdmitEventRejectsUnknownActionAndInvalidAuxiliaryTypes(t *testing.T) {
 		{name: "failed build on test", line: `{"Action":"fail","Package":"p","Test":"TestOne","FailedBuild":"p"}`, want: "event.failed_build_wrong_context"},
 		{name: "key on run", line: `{"Action":"run","Test":"TestOne","Key":"k"}`, want: "event.attribute_field_wrong_context"},
 		{name: "output on pass", line: `{"Action":"pass","Output":"PASS"}`, want: "event.output_field_wrong_context"},
+		{name: "output type on pass", line: `{"Action":"pass","OutputType":"frame"}`, want: "event.output_field_wrong_context"},
+		{name: "missing output", line: `{"Action":"output","Package":"example.test/p"}`, want: "event.output_missing"},
+		{name: "missing frame payload", line: `{"Action":"output","OutputType":"frame","Package":"example.test/p"}`, want: "event.output_missing"},
+		{name: "unknown output type", line: `{"Action":"output","Output":"x","OutputType":"bogus","Package":"example.test/p"}`, want: "event.output_type_invalid"},
+		{name: "build action as output type", line: `{"Action":"output","Output":"x","OutputType":"build-output","Package":"example.test/p"}`, want: "event.output_type_invalid"},
+		{name: "build event", line: `{"Action":"build-output","Output":"x","ImportPath":"example.test/p"}`, want: "event.unknown_field"},
 		{name: "elapsed string", line: `{"Action":"start","Elapsed":"0","Package":"example.test/p"}`, want: "event.field_type_invalid"},
 		{name: "output object", line: `{"Action":"output","Output":{},"Package":"example.test/p"}`, want: "event.field_type_invalid"},
 		{name: "output type object", line: `{"Action":"output","Output":"x","OutputType":{},"Package":"example.test/p"}`, want: "event.field_type_invalid"},
@@ -28,9 +37,44 @@ func TestAdmitEventRejectsUnknownActionAndInvalidAuxiliaryTypes(t *testing.T) {
 }
 
 func TestAdmitEventAcceptsGo127OutputMetadata(t *testing.T) {
-	line := []byte(`{"Action":"output","Output":"x","OutputType":"frame","Package":"example.test/p","Path":"internal/sample/sample_test.go"}`)
-	if _, err := admitEvent(line); err != nil {
-		t.Fatalf("admitEvent() error = %v", err)
+	for _, line := range []string{
+		`{"Action":"output","Output":"plain\n","Package":"example.test/p"}`,
+		`{"Action":"output","Output":"x","OutputType":"","Package":"example.test/p"}`,
+		`{"Action":"output","Output":"x","OutputType":"frame","Package":"example.test/p"}`,
+		`{"Action":"output","Output":"x","OutputType":"error","Package":"example.test/p","Test":"TestOne"}`,
+		// test2json can emit an empty fragment at an error end marker.
+		`{"Action":"output","Output":"","OutputType":"error-continue","Package":"example.test/p","Test":"TestOne"}`,
+	} {
+		if _, err := admitEvent([]byte(line)); err != nil {
+			t.Fatalf("admitEvent(%s) error = %v", line, err)
+		}
+	}
+}
+
+func TestAdmitEventGo127ResultAndArtifactMetadata(t *testing.T) {
+	for _, action := range []string{"start", "run", "pause", "cont", "attr", "output", "pass", "fail", "skip", "bench"} {
+		t.Run(action, func(t *testing.T) {
+			// Check field context before the ledger evaluates test outcomes.
+			line := fmt.Sprintf(`{"Action":%q,"Package":"example.test/p","Elapsed":0}`, action)
+			_, err := admitEvent([]byte(line))
+			switch action {
+			case "pass", "fail", "skip", "bench":
+				if err != nil {
+					t.Fatalf("result with elapsed time: %v", err)
+				}
+			default:
+				if DecisionID(err) != "event.elapsed_wrong_context" {
+					t.Fatalf("elapsed outside a result: %v", err)
+				}
+			}
+			line = fmt.Sprintf(`{"Action":%q,"Package":"example.test/p","Path":"internal/sample"}`, action)
+			if _, err := admitEvent([]byte(line)); DecisionID(err) != "event.artifact_path_wrong_context" {
+				t.Fatalf("path outside an artifacts event: %v", err)
+			}
+		})
+	}
+	if _, err := admitEvent([]byte(`{"Action":"artifacts","Path":"internal/sample"}`)); DecisionID(err) != "event.action_unknown" {
+		t.Fatalf("the selected-test runner does not request artifacts: %v", err)
 	}
 }
 

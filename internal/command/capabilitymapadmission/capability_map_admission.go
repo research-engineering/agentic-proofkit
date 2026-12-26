@@ -236,7 +236,7 @@ func buildReport(input input) (report.Record, int) {
 	}
 
 	failures = append(failures, crossReferenceFailures(input, commandsByID)...)
-	sort.Strings(failures)
+	failures = sortedUnique(failures)
 	sort.Slice(actions, func(left int, right int) bool {
 		return actions[left].ActionID < actions[right].ActionID
 	})
@@ -591,22 +591,16 @@ func admitScenarioAnchor(raw any, index int) (scenarioAnchor, error) {
 	if err != nil {
 		return scenarioAnchor{}, err
 	}
-	selector, err := admit.NonEmptyText(record["selector"], context+".selector")
-	if err != nil {
-		return scenarioAnchor{}, err
-	}
-	if !strings.Contains(selector, "::") {
+	rawSelector, _ := record["selector"].(string)
+	if !strings.Contains(rawSelector, "::") {
 		return scenarioAnchor{}, fmt.Errorf("%s.selector must use source::selector form", context)
 	}
-	sourcePathRaw, err := admit.NonEmptyText(record["sourcePath"], context+".sourcePath")
+	sourcePath, err := admit.RepoRelativePath(record["sourcePath"], context+".sourcePath")
 	if err != nil {
 		return scenarioAnchor{}, err
 	}
-	sourcePath, err := admit.SafeRepoRelativePath(sourcePathRaw, context+".sourcePath")
+	selector, err := admit.TestSelector(rawSelector, sourcePath, context+".selector")
 	if err != nil {
-		return scenarioAnchor{}, err
-	}
-	if err := admit.StructuredSelectorSourcePath(selector, sourcePath, context+".selector"); err != nil {
 		return scenarioAnchor{}, err
 	}
 	status, err := admit.Enum(record["status"], anchorStatusValues, context+".status")

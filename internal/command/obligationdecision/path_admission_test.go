@@ -2,11 +2,46 @@ package obligationdecision
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 )
+
+func TestAgentEnvelopePreservesObligationEvidencePaths(t *testing.T) {
+	input := validObligationDecisionInput("missing_receipt", "satisfied")
+	row := input["obligations"].([]any)[0].(map[string]any)
+	row["obligationClass"] = "advisory"
+	paths := []string{" docs/checks.md", "docs/checks.md", "docs/checks.md ", "docs/risk-assessment.md", "inputs/task-requirements.json"}
+	row["evidenceRefs"] = admit.StringSliceToAny(paths)
+	result, err := Build(input)
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("advisory evidence paths: exit=%d err=%v", result.ExitCode, err)
+	}
+	envelope := AgentEnvelope(result)
+	bounds := envelope["bounds"].(map[string]any)
+	if bounds["fanout"] != "bounded" || bounds["omittedCount"] != 0 || len(envelope["omitted"].([]any)) != 0 {
+		t.Fatalf("unexpected evidence escalation: %v", bounds)
+	}
+	var retained []string
+	for _, raw := range envelope["contextRefs"].([]any) {
+		context := raw.(map[string]any)
+		if context["kind"] != "evidence" {
+			continue
+		}
+		retained = append(retained, context["ref"].(string))
+		for _, list := range []string{"actionPlan", "receiptRefs"} {
+			refs := envelope[list].([]any)[0].(map[string]any)["evidenceRefs"].([]any)
+			if !slices.Contains(refs, context["refId"]) {
+				t.Fatalf("%s lost %v", list, context["refId"])
+			}
+		}
+	}
+	if !slices.Equal(retained, paths) {
+		t.Fatalf("evidence paths: got %q, want %q", retained, paths)
+	}
+}
 
 func TestObligationPathRolePreservesExactReferences(t *testing.T) {
 	for _, sample := range []struct{ name, ref string }{

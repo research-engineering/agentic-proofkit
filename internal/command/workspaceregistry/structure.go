@@ -24,7 +24,7 @@ func InputShape() jsonshape.Shape {
 	exact := jsonshape.ObjectFromKeys(scriptKeys, map[string]jsonshape.Shape{"command": scriptCommandShape(), "name": text}, "command")
 	snippet := jsonshape.RequiredObject(expectedSnippetKeys, map[string]jsonshape.Shape{"failureMessage": text, "snippet": text})
 	return jsonshape.ObjectFromKeys(inputKeys, map[string]jsonshape.Shape{
-		"schemaVersion": jsonshape.IntegerLiteral(1), "knownPackageNames": texts(1), "nonClaims": texts(0),
+		"schemaVersion": jsonshape.IntegerLiteral(1), "knownPackageNames": texts(0), "nonClaims": texts(0),
 		"root": jsonshape.ObjectFromKeys(rootKeys, map[string]jsonshape.Shape{"dependencyRefs": refs, "name": text, "scripts": scripts}, "dependencyRefs", "name"),
 		"packages": jsonshape.Array(jsonshape.ObjectFromKeys(packageKeys, map[string]jsonshape.Shape{
 			"dependencyRefs": refs, "dirName": dirNameShape(), "name": text, "scripts": scripts,
@@ -45,7 +45,7 @@ func InputShape() jsonshape.Shape {
 
 func InputStructure() map[string]any {
 	schema := InputShape().JSONSchema()
-	schema["description"] = "schemaVersion, knownPackageNames, root, packages and scriptPolicy are required. dependencyPolicy and lockfilePolicy may be absent or null, which disables that policy; root nonClaims may be absent but not null. All nested records are closed. root.name, internalDependencyLabel and exact-script command may be absent but not null; dependencyRefs, expectedSnippets and the four optional script-name lists may be absent or null; except for admittedRootScriptNames they then mean empty. knownPackageNames and the target option and prefix lists are nonempty. Text trims Unicode whitespace and must be nonblank; script commands are single-line after trimming and dirName is one trimmed path segment other than . or .. without slash, backslash or NUL. Native admission owns secret-like text rejection and normalized uniqueness of known names, package names, script names and policy lists. An absent or null admittedRootScriptNames leaves root scripts unrestricted, while an explicit [] admits no root script. Known-package, script, target, dependency and lockfile policy failures are report data, not input refusals. No script is executed and no lockfile is read from disk."
+	schema["description"] = "schemaVersion, knownPackageNames, root, packages and scriptPolicy are required. dependencyPolicy and lockfilePolicy may be absent or null, which disables that policy; root nonClaims may be absent but not null. All nested records are closed. root.name, internalDependencyLabel and exact-script command may be absent but not null; dependencyRefs, expectedSnippets and the four optional script-name lists may be absent or null; except for admittedRootScriptNames they then mean empty. A root-only workspace uses empty knownPackageNames and packages. Names and package facts must still match. Target option and prefix lists are nonempty. Text trims Unicode whitespace and must be nonblank; script commands are single-line after trimming and dirName is one trimmed path segment other than . or .. without slash, backslash or NUL. Native admission owns secret-like text rejection and normalized uniqueness of known names, package names, script names and policy lists. An absent or null admittedRootScriptNames leaves root scripts unrestricted, while an explicit [] admits no root script. After shell-like tokenization, explicitly declared target and self-target option names accept both name value and name=value. Exact option tokens take precedence. Only values matching targetNamePrefixes are checked. Known-package, script, target, dependency and lockfile policy failures are report data, not input refusals. No script is executed and no lockfile is read from disk."
 	return schema
 }
 
@@ -82,6 +82,12 @@ func OutputStructure() map[string]any {
 	for _, raw := range schema["oneOf"].([]any) {
 		branch := raw.(map[string]any)
 		properties := branch["properties"].(map[string]any)
+		// The empty package inventory can yield zero checks only without scripts.
+		summary := properties["summary"].(map[string]any)
+		summary["if"] = map[string]any{"properties": map[string]any{"checkedItemCount": map[string]any{"const": 0}}}
+		summary["then"] = map[string]any{"properties": map[string]any{
+			"packageCount": map[string]any{"const": 0}, "packageScriptCount": map[string]any{"const": 0}, "rootScriptCount": map[string]any{"const": 0},
+		}}
 		properties["reportId"] = map[string]any{"type": "string", "const": reportKind}
 		properties["nonClaims"] = map[string]any{"type": "array", "minItems": len(registryNonClaims), "prefixItems": prefix, "items": text}
 		branch["description"] = "Passed reports (exit 0) have zero failures, no failure diagnostics and no failed rule; failed reports (exit 1) list failure.NNN diagnostics in rule failure order. ruleResults is the fixed six-rule tuple in native locale order. Passed rules carry their exact counter tuple; dependency and lockfile rules are skipped with zero checks exactly when their policy is absent or null; failed rules carry their counters and one or more failure.NNN diagnostics in native locale key order. nonClaims start with the four builtin claims followed by trimmed caller claims in caller order. Native Build owns counter arithmetic, failure text, aggregation and numbering, the presence of a failed rule in failed reports, summary/rule policy-flag agreement and state/exit-code consistency. Reports do not execute scripts, refresh lockfiles or prove repository freshness."
@@ -96,7 +102,7 @@ func reportShape(failed bool) jsonshape.Shape {
 		state, failures, diagnostics = "failed", positive, jsonshape.Array(failureDiagnosticShape(), 1)
 	}
 	summary := jsonshape.Object(
-		jsonshape.Required("checkedItemCount", positive), jsonshape.Required("dependencyPolicyEnabled", jsonshape.Boolean()),
+		jsonshape.Required("checkedItemCount", count), jsonshape.Required("dependencyPolicyEnabled", jsonshape.Boolean()),
 		jsonshape.Required("failureCount", failures), jsonshape.Required("lockfilePolicyEnabled", jsonshape.Boolean()),
 		jsonshape.Required("packageCount", count), jsonshape.Required("packageScriptCount", count), jsonshape.Required("rootScriptCount", count),
 	)
@@ -118,7 +124,7 @@ type ruleCounters struct {
 func ruleInventory() []ruleCounters {
 	count, positive := jsonshape.IntegerMinimum(0), jsonshape.IntegerMinimum(1)
 	return []ruleCounters{
-		{id: knownPackageFactsRuleID, counters: map[string]jsonshape.Shape{"checkedItemCount": positive, "knownPackageCount": positive, "packageFactCount": count}},
+		{id: knownPackageFactsRuleID, counters: map[string]jsonshape.Shape{"checkedItemCount": count, "knownPackageCount": count, "packageFactCount": count}},
 		{id: rootScriptsRuleID, counters: map[string]jsonshape.Shape{"checkedItemCount": count, "rootScriptCount": count}},
 		{id: packageScriptsRuleID, counters: map[string]jsonshape.Shape{"checkedItemCount": count, "packageCount": count, "requiredPackageScriptCount": count}},
 		{id: scriptTargetsRuleID, counters: map[string]jsonshape.Shape{"checkedItemCount": count, "scopeCount": positive}},

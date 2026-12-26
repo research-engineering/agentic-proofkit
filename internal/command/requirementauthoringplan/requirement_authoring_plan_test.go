@@ -355,6 +355,41 @@ func TestBuildRejectsUnsafeAuthoringRefPathAndMalformedDigest(t *testing.T) {
 	}
 }
 
+func TestAuthoringTransitionUsesFullPlanIDDomain(t *testing.T) {
+	for _, length := range []int{245, 246, 256, 257} {
+		input := validInput()
+		input["authoringPlanId"] = strings.Repeat("a", length)
+		output, exit, err := Build(input)
+		if length > 256 {
+			if err == nil || !strings.Contains(err.Error(), "authoringPlanId") {
+				t.Fatalf("plan ID longer than the rule limit was accepted: %v", err)
+			}
+			continue
+		}
+		if err != nil || exit != 0 || output["authoringPlanId"] != input["authoringPlanId"] || output["summary"].(map[string]any)["transitionAdmissionState"] != "passed" {
+			t.Fatalf("plan ID of length %d: exit=%d, error=%v", length, exit, err)
+		}
+	}
+}
+
+func TestAuthoringReferencePathsPreservePathPolicy(t *testing.T) {
+	for _, path := range []string{"docs/risk-assessment.md", "inputs/task-validation.json", " docs/example.md "} {
+		input := validInput()
+		ref := input["authoringRefs"].([]any)[0].(map[string]any)
+		ref["path"] = path
+		output, exit, err := Build(input)
+		if err != nil || exit != 0 {
+			t.Fatalf("path %q: exit=%d, error=%v", path, exit, err)
+		}
+		assertStableJSONEqual(t, "literal reference path", input["authoringRefs"], output["authoringRefs"])
+	}
+	input := validInput()
+	input["authoringRefs"].([]any)[0].(map[string]any)["summary"] = "docs/risk-assessment.md"
+	if _, _, err := Build(input); err == nil || !strings.Contains(err.Error(), "summary") {
+		t.Fatalf("reference summary received path policy: %v", err)
+	}
+}
+
 func validInput() map[string]any {
 	return map[string]any{
 		"schemaVersion":              json.Number("2"),

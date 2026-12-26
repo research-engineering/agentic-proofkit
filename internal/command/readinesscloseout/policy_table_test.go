@@ -5,6 +5,60 @@ import (
 	"testing"
 )
 
+func TestReadinessSectionScopeFollowsHeadingTree(t *testing.T) {
+	const title = "Production Readiness Roadmap"
+	const openRow = "| NEXT | PROD-77 | Pending review | Still open |"
+	const table = "| Status | ID | Scope | Completion |\n|---|---|---|---|\n" + openRow
+	for _, heading := range []string{
+		"# " + title, "## " + title, "### " + title, "#### " + title, "##### " + title, "###### " + title,
+		title + "\n---", "Production Readiness\nRoadmap\n===",
+	} {
+		t.Run(heading, func(t *testing.T) {
+			markdown := strings.Replace(closedFrontierMarkdown(openRow), "### "+title, heading, 1)
+			input := minimalCloseoutInput(markdown)
+			report, code, err := Build(input)
+			if err != nil || code != 1 || report.Summary["failed"] != 2 {
+				t.Fatalf("unclassified open row: exit=%d err=%v summary=%v", code, err, report.Summary)
+			}
+			assertRuleMessageContains(t, report, "PROD-09.section_scope.classification", "PROD-77 appears in "+title)
+			assertRuleMessageContains(t, report, "PROD-09.frontier.non_claims", "PROD-77 must not remain NEXT")
+			input["inputDefinitions"] = append(input["inputDefinitions"].([]any), map[string]any{
+				"rowId": "PROD-77", "expectedStatus": "NEXT", "classification": "blocked",
+				"evidenceClass": "local", "reason": "Pending", "requiredText": []any{},
+			})
+			report, code, err = Build(input)
+			if err != nil || code != 1 || report.Summary["failed"] != 1 || report.Summary["blocked"] != 1 {
+				t.Fatalf("classified open row: exit=%d err=%v summary=%v", code, err, report.Summary)
+			}
+			assertRuleMessageContains(t, report, "PROD-09.frontier.non_claims", "PROD-77 must not remain NEXT")
+			closed := strings.TrimSuffix(markdown, "\n"+openRow)
+			if report, code, err = Build(minimalCloseoutInput(closed)); err != nil || code != 0 || report.State != "passed" {
+				t.Fatalf("closed section: exit=%d err=%v summary=%v", code, err, report.Summary)
+			}
+		})
+	}
+	for _, tc := range []struct{ headings, section string }{
+		{"##### Nested", title},
+		{"#### Other readiness\n###### Nested", "Other readiness"},
+		{"#### Other readiness\n#### Sibling", title},
+		{"#### Other readiness\n### Sibling", ""},
+		{"#### Other readiness\n## Parent", ""},
+		{"## Parent\n> ### Other readiness", ""},
+	} {
+		t.Run(tc.headings, func(t *testing.T) {
+			input := minimalCloseoutInput(closedFrontierMarkdown("", tc.headings, "", table))
+			input["readinessSections"] = []any{title, "Other readiness"}
+			report, code, err := Build(input)
+			if err != nil || (code == 0) != (tc.section == "") {
+				t.Fatalf("nested scope: exit=%d err=%v summary=%v", code, err, report.Summary)
+			}
+			if tc.section != "" {
+				assertRuleMessageContains(t, report, "PROD-09.section_scope.classification", "PROD-77 appears in "+tc.section)
+			}
+		})
+	}
+}
+
 func TestBuildDoesNotClassifyExamplesAsPolicyRows(t *testing.T) {
 	const heading = "### Production Readiness Roadmap"
 	const example = "| Status | ID | Scope | Completion |\n|---|---|---|---|\n| DONE | PROD-01 | Alpha input | Alpha phrase |\n| DONE | PROD-09 | Closeout | Frontier closed Closure gates: |"

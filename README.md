@@ -145,8 +145,8 @@ environment already places it on `PATH`; npm examples use explicit offline
 resolution.
 
 <!-- proofkit:platform-python:start -->
-macOS 15 or later on arm64 is verified by required CI on the GitHub-hosted
-`macos-15` runner. Darwin x64 binaries are cross-built; the release workflow
+Required CI tests Darwin arm64 on the GitHub-hosted
+`macos-15` runner. Darwin x64 binaries are cross-built. The release workflow
 requires native Intel macOS 15 qualification of the original npm and Python
 candidates before publication. This is separate from per-PR CI and does not
 retroactively qualify earlier releases. Both Darwin targets declare a macOS 13.0

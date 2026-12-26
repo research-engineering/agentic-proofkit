@@ -197,6 +197,58 @@ func writeReleaseManifestFixture(t *testing.T, withWheels bool) (string, []packR
 	return carrier, records, packages
 }
 
+func TestReleaseManifestRequiresCandidateCoordinates(t *testing.T) {
+	for _, edit := range []string{"platform and wheel tag", "empty tags", "wheel tag", "ABI", "Python tag", "registry URL", "registry type", "renamed wheel", "renamed npm"} {
+		t.Run(edit, func(t *testing.T) {
+			_, records, packages := writeReleaseManifestFixture(t, true)
+			if err := run(); err != nil {
+				t.Fatalf("valid candidate rejected: %v", err)
+			}
+			outputs := retainReleaseOutputs(t)
+			row := &packages.Packages[0]
+			want := "does not match release platform owner"
+			switch edit {
+			case "platform and wheel tag":
+				row.PlatformTag, row.WheelTag = "win_amd64", "py3-none-win_amd64"
+			case "empty tags":
+				row.PlatformTag, row.WheelTag = "", ""
+			case "wheel tag":
+				row.WheelTag = "py3-none-any"
+			case "ABI":
+				row.AbiTag = "cp312"
+			case "Python tag":
+				row.PythonTag = "py2"
+			case "registry URL":
+				row.URL, want = "https://example.invalid/wheel", "registry-only"
+			case "registry type":
+				row.PackageType, want = "bdist_wheel", "registry-only"
+			case "renamed wheel", "renamed npm":
+				directory, name, wrong := "artifacts/pypi", &row.Filename, "agentic_proofkit-1.2.3-py3-none-win_amd64.whl"
+				if edit == "renamed npm" {
+					directory, name, wrong = "artifacts/package", &records[0].Filename, "other-2.0.0.tgz"
+					want = "filename must match the package name and version"
+				}
+				if err := os.Rename(filepath.Join(directory, *name), filepath.Join(directory, wrong)); err != nil {
+					t.Fatal(err)
+				}
+				*name = wrong
+				// Keep every archive digest and its SBOM path consistent.
+				writeFixtureSBOM(t, fixtureSBOMComponents(t, records, packages))
+			}
+			if err := writeJSON("artifacts/package/npm-pack.json", records); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeJSON("artifacts/pypi/python-packages.json", packages); err != nil {
+				t.Fatal(err)
+			}
+			if err := run(); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected %q refusal before publication, got %v", want, err)
+			}
+			assertRetainedReleaseOutputs(t, outputs)
+		})
+	}
+}
+
 func TestReleaseManifestRequiresExactSBOMFileSubjects(t *testing.T) {
 	for _, mode := range []struct {
 		name       string

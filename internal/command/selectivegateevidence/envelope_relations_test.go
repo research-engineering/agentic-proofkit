@@ -12,6 +12,134 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/testsupport/schemacheck"
 )
 
+func TestClosedPlanBlocksSelectiveEvidenceRetries(t *testing.T) {
+	const failure = "proof-like path changed without requirement witness binding: tests/check.go"
+	for _, status := range []string{"missing", "passed", "failed", "not_run", "blocked", "wide"} {
+		t.Run(status, func(t *testing.T) {
+			input := relationalInput()
+			plan := evidencePlan(input)
+			input["receipts"] = []any{}
+			if status == "wide" {
+				for i := range itemLimit {
+					cmd := plannedCommand()
+					cmd["id"] = fmt.Sprintf("extra.check.%03d", i)
+					plan["requiredCommands"] = append(plan["requiredCommands"].([]any), cmd)
+				}
+			} else if status != "missing" {
+				input["receipts"] = []any{relationalReceipt(plannedCommand(), status, "artifacts/check.json")}
+			}
+			_, control := relationalBuild(t, input)
+			wantRetry := status != "passed" && status != "blocked"
+			if (len(relationalVerify(t, control)["commandIds"].([]any)) != 0) != wantRetry {
+				t.Fatal("control lost the planned receipt retry policy")
+			}
+			plan["planState"], plan["failures"] = "fail_closed", []any{failure}
+			plan["changedPaths"], plan["proofLikePaths"] = []any{"tests/check.go"}, []any{"tests/check.go"}
+			result, envelope := relationalBuild(t, input)
+			verify := relationalVerify(t, envelope)
+			if result.ExitCode != 1 || result.Report.State != "failed" || len(verify["commandIds"].([]any)) != 0 ||
+				!strings.Contains(verify["instruction"].(string), "rebuild the plan") {
+				t.Errorf("closed plan gave incorrect verification guidance: %v", verify)
+			}
+			cost := envelope["costContract"].(map[string]any)
+			if cost["stopReason"] != "blocked_precondition" || !strings.Contains(cost["escalation"].(string), "Repair") {
+				t.Errorf("missing plan escalation: %v", cost)
+			}
+			found := false
+			for _, blocker := range relationalRecords(envelope, "blockedPreconditions") {
+				if blocker["description"] == failure {
+					found = slices.Equal(blocker["evidenceRefs"].([]any), []any{"proofkit.agent.context.selective-evidence.plan"})
+				}
+			}
+			if !found {
+				t.Error("evidence lost its plan failure or its local plan reference")
+			}
+			plan["failures"].([]any)[0] = "changed"
+			if !reflect.DeepEqual(envelope, AgentEnvelope(result)) {
+				t.Fatal("caller mutation changed the plan blocker")
+			}
+		})
+	}
+}
+
+func TestMatchedReceiptStatusExcludesUnexpectedTuples(t *testing.T) {
+	for _, tc := range []struct{ planned, extra, wantStatus string }{
+		{"passed", "failed", "passed"},
+		{"passed", "blocked", "passed"},
+		{"passed", "not_run", "passed"},
+		{"blocked", "failed", "skipped"},
+		{"failed", "blocked", "failed"},
+		{"not_run", "passed", "failed"},
+	} {
+		t.Run(tc.planned+"/"+tc.extra, func(t *testing.T) {
+			input := relationalInput()
+			first := relationalReceipt(plannedCommand(), tc.planned, "artifacts/check.json")
+			second := relationalReceipt(plannedCommand(), tc.extra, "artifacts/extra.json")
+			second["sourcePath"] = "tests/extra.go"
+			input["receipts"] = []any{first, second}
+			result, envelope := relationalBuild(t, input)
+			if result.ExitCode != 1 || result.Report.State != "failed" || len(result.UnexpectedReceipts) != 1 {
+				t.Fatal("unexpected receipt did not cause a failed report")
+			}
+			status := ""
+			for _, rule := range result.Report.RuleResults {
+				if rule.RuleID == "proofkit.selective-gate-evidence.status" {
+					status = rule.Status
+				}
+				if strings.Contains(rule.Message, "receipt for planned command") && strings.Contains(rule.Message, "tests/extra.go") {
+					t.Errorf("unplanned failure attributed to planned command: %s", rule.Message)
+				}
+			}
+			if status != tc.wantStatus {
+				t.Errorf("matched status=%q, want %q", status, tc.wantStatus)
+			}
+			if blocked := len(relationalRecords(envelope, "blockedPreconditions")); (blocked != 0) != (tc.planned == "blocked") {
+				t.Errorf("wrong planned blockers: %d", blocked)
+			}
+		})
+	}
+	input := relationalInput()
+	extra := relationalReceipt(plannedCommand(), "failed", "artifacts/extra.json")
+	extra["id"] = "extra.check"
+	input["receipts"] = append(input["receipts"].([]any), extra, extra)
+	result, _ := relationalBuild(t, input)
+	if len(result.DuplicateReceipts) != 1 || len(result.FailedReceipts) != 2 || len(result.UnexpectedReceipts) != 2 {
+		t.Fatal("duplicate observation or status counts were lost")
+	}
+	for _, rule := range result.Report.RuleResults {
+		if strings.Contains(rule.Message, "duplicate receipt for required command") {
+			t.Errorf("unexpected duplicate attributed to a required command: %s", rule.Message)
+		}
+	}
+}
+
+func TestDuplicateDiagnosticUsesExactMembership(t *testing.T) {
+	input := relationalInput()
+	receipt := relationalReceipt(plannedCommand(), "passed", "reports/ref.json")
+	extra := relationalReceipt(plannedCommand(), "passed", "reports/extra.json")
+	extra["command"] = "other command"
+	input["receipts"] = []any{receipt, extra, receipt, extra}
+	result, _ := relationalBuild(t, input)
+	if len(result.DuplicateReceipts) != 2 {
+		t.Fatalf("duplicates: %+v", result.DuplicateReceipts)
+	}
+	want := map[string]bool{
+		"duplicate receipt for required command: proofkit.go-test :: go test ./...":  true,
+		"duplicate receipt for unplanned command: proofkit.go-test :: other command": true,
+	}
+	for _, rule := range result.Report.RuleResults {
+		if strings.HasPrefix(rule.Message, "duplicate receipt for ") {
+			if !want[rule.Message] {
+				t.Fatal(rule.Message)
+			}
+			delete(want, rule.Message)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+}
+
 func TestEnvelopeUnexpectedStatusIsDiagnosticOnly(t *testing.T) {
 	for _, status := range []string{"passed", "failed", "not_run", "blocked"} {
 		for _, difference := range []string{"id", "command", "sourcePath"} {

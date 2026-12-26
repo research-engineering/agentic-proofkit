@@ -4,9 +4,13 @@ import "github.com/research-engineering/agentic-proofkit/internal/kernel/jsonsha
 
 // The shared shape owns structure only. Canonical text, paths, uniqueness,
 // sorting and semantic failed-report rules remain in their native owners.
+var witnessKindShape = jsonshape.Enum(witnessKinds)
 var bindingInputShape = makeBindingInputShape()
 
 func InputShape() jsonshape.Shape { return bindingInputShape }
+
+// WitnessKindShape is shared by structured bindings and their projections.
+func WitnessKindShape() jsonshape.Shape { return witnessKindShape }
 
 func makeBindingInputShape() jsonshape.Shape {
 	text := jsonshape.String()
@@ -29,7 +33,7 @@ func makeBindingInputShape() jsonshape.Shape {
 		jsonshape.Required("requirementId", text),
 		jsonshape.Required("scenarioId", text),
 		jsonshape.Required("witnessId", text),
-		jsonshape.Required("witnessKind", jsonshape.Enum(witnessKinds)),
+		jsonshape.Required("witnessKind", WitnessKindShape()),
 		jsonshape.Required("witnessPath", text),
 		jsonshape.Optional("witnessSelectors", jsonshape.Nullable(jsonshape.Array(selector, 1))),
 	)

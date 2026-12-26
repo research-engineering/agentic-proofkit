@@ -409,10 +409,30 @@ func DisplayOnlyCommandText(raw any, context string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return rejectShellControlTokens(value, context)
+}
+
+func rejectShellControlTokens(value, context string) (string, error) {
 	if shellControlTokenPattern.MatchString(value) {
 		return "", fmt.Errorf("%s must be display-only command text without shell control tokens", context)
 	}
 	return value, nil
+}
+
+// TestSelector preserves the filename of a structured path::anchor. Only
+// unstructured display commands have prose whitespace semantics.
+func TestSelector(raw any, sourcePath, context string) (string, error) {
+	value, _ := raw.(string)
+	if !strings.Contains(value, "::") {
+		return DisplayOnlyCommandText(raw, context)
+	}
+	if err := StructuredSelectorSourcePath(value, sourcePath, context); err != nil {
+		return "", err
+	}
+	if ContainsSecretLikePathValue(value) {
+		return "", fmt.Errorf("%s must not contain secret-like values", context)
+	}
+	return rejectShellControlTokens(value, context)
 }
 
 func StructuredSelectorSourcePath(selector string, sourcePath string, context string) error {
@@ -423,7 +443,7 @@ func StructuredSelectorSourcePath(selector string, sourcePath string, context st
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return fmt.Errorf("%s must use repo/path::stable_anchor when it declares source identity", context)
 	}
-	selectorPath, err := SafeRepoRelativePath(parts[0], context+" source path")
+	selectorPath, err := RepoRelativePath(parts[0], context+" source path")
 	if err != nil {
 		return err
 	}

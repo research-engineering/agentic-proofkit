@@ -1,12 +1,16 @@
 package externalconsumer
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/research-engineering/agentic-proofkit/internal/command/releaseauthority"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/stablejson"
 	"github.com/research-engineering/agentic-proofkit/internal/testsupport/commandcoverage"
 )
 
@@ -355,6 +359,47 @@ func TestBuildPreservesWitnessPlanAdmissionAndReportFailureBoundaries(t *testing
 				t.Fatal("inner witness failure missing from report")
 			}
 		})
+	}
+}
+
+func TestExternalConsumerAdmitsProjectManifestPilot(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Name, Version string
+		Private       bool
+		PublishConfig struct{ Registry string }
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	input := validExternalConsumerInput(t)
+	facts := input["input"].(map[string]any)
+	evidence := input["evidence"].(map[string]any)
+	pack := evidence["packMetadata"].(map[string]any)["records"].([]any)[0].(map[string]any)
+	filename := strings.ReplaceAll(strings.TrimPrefix(manifest.Name, "@"), "/", "-") + "-" + manifest.Version + ".tgz"
+	archive := "artifacts/package/" + filename
+	pack["name"], pack["version"], pack["filename"] = manifest.Name, manifest.Version, filename
+	facts["packageName"], facts["packageVersion"], facts["tarballPath"] = manifest.Name, manifest.Version, archive
+	evidence["tarball"].(map[string]any)["path"] = archive
+	release := validExternalReleaseAuthorityInput(manifest.Version, archive, facts["packMetadataPath"].(string))
+	pkg := release["package"].(map[string]any)
+	pkg["manifestPrivate"], pkg["publishConfigRegistry"] = manifest.Private, manifest.PublishConfig.Registry
+	facts["releaseAuthorityInput"] = release
+	authority := releaseauthority.AdmitConsumerProjection(release)
+	if authority.Err != nil || authority.Record.State != "passed" || authority.Projection.HasRegistryAuthority {
+		t.Fatalf("local release authority: %v, rules=%v", authority.Err, authority.Record.RuleResults)
+	}
+	proof := evidence["consumerProof"].(map[string]any)
+	proof["dependencySpec"], proof["releaseAuthorityOutputSha256"] = "file:"+archive, authority.OutputSHA256
+	if record, code, err := Build(input); err != nil || code != 0 || record.State != "passed" {
+		t.Fatalf("project pilot: code=%d error=%v rules=%v", code, err, record.RuleResults)
+	}
+	proof["dependencySpec"] = manifest.Name + "@" + manifest.Version
+	if record, code, err := Build(input); err != nil || code != 1 || record.State != "failed" {
+		t.Fatalf("registry pin accepted for a local pilot: code=%d error=%v", code, err)
 	}
 }
 
@@ -708,6 +753,39 @@ func TestBuildAdmitsCurrentPackageFilesAndRequiresRuntimeAssets(t *testing.T) {
 		encoded, _ := json.Marshal(record)
 		if exitCode == 0 || !strings.Contains(string(encoded), "npm pack metadata missing required packed file: "+required) {
 			t.Fatalf("Build() admitted pack metadata without %s: exit=%d record=%s", required, exitCode, string(encoded))
+		}
+	}
+}
+
+func TestConsumerRequiresPrettyAuthorityDigest(t *testing.T) {
+	input := validExternalConsumerInput(t)
+	record, code, err := releaseauthority.Build(input["input"].(map[string]any)["releaseAuthorityInput"])
+	if err != nil || code != 0 {
+		t.Fatalf("authority: %d %v", code, err)
+	}
+	pretty, err := stablejson.MarshalLayout(record.JSONValue(), stablejson.LayoutPretty)
+	if err != nil || len(pretty) == 0 || pretty[len(pretty)-1] != '\n' {
+		t.Fatalf("pretty framing: %v", err)
+	}
+	compact, err := stablejson.MarshalLayout(record.JSONValue(), stablejson.LayoutCompact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := input["evidence"].(map[string]any)["consumerProof"].(map[string]any)
+	for _, tc := range []struct {
+		name string
+		wire []byte
+		want int
+	}{
+		{"pretty", pretty, 0}, {"compact", compact, 1}, {"without newline", pretty[:len(pretty)-1], 1},
+	} {
+		proof["releaseAuthorityOutputSha256"] = fmt.Sprintf("%x", sha256.Sum256(tc.wire))
+		result, code, err := Build(input)
+		if err != nil || code != tc.want {
+			t.Fatalf("%s exit %d: %v", tc.name, code, err)
+		}
+		if code != 0 && (len(result.RuleResults) != 1 || !strings.Contains(result.RuleResults[0].Message, "releaseAuthorityOutputSha256")) {
+			t.Fatalf("unrelated refusal %v", result.RuleResults)
 		}
 	}
 }

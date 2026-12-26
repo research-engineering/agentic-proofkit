@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admission"
@@ -114,7 +115,20 @@ func admitOutputRecord(record map[string]any) (map[string]any, error) {
 			return nil, fmt.Errorf("removed requirement semantic diff change must not have an after value")
 		}
 	}
-	findings, err := secretjson.Scan(record, "semantic_diff")
+	if err := diffOutputShape.CheckGenerated(record, "requirement semantic diff output"); err != nil {
+		return nil, err
+	}
+	scan := maps.Clone(record)
+	textChanges := make([]any, len(changes))
+	for i, raw := range changes {
+		change, err := changeForTextScan(raw.(map[string]any))
+		if err != nil {
+			return nil, err
+		}
+		textChanges[i] = change
+	}
+	scan["changes"] = textChanges
+	findings, err := secretjson.Scan(scan, "semantic_diff")
 	if err != nil {
 		return nil, err
 	}
@@ -124,10 +138,71 @@ func admitOutputRecord(record map[string]any) (map[string]any, error) {
 	if err := exactNonClaims(record["nonClaims"]); err != nil {
 		return nil, err
 	}
-	if err := diffOutputShape.CheckGenerated(record, "requirement semantic diff output"); err != nil {
-		return nil, err
-	}
 	return canonicalCopy(record)
+}
+
+// Only exact requirement coordinates carry filesystem paths. Check these
+// with the source path policy and leave every other value in the text scan.
+// Copy only the objects on the affected branches; the wire record stays intact.
+func changeForTextScan(change map[string]any) (map[string]any, error) {
+	if change["entityKind"] != "requirement" {
+		return change, nil
+	}
+	root := requirementPointer(change["entityId"].(string))
+	pointer := change["jsonPointer"].(string)
+	class := change["changeClass"].(string)
+	whole := pointer == root && (class == "entity_added" || class == "entity_removed")
+	bindings := pointer == root+"/proofBindingRefs" && class == "set_membership_changed"
+	lifecycle := pointer == root+"/lifecycle" && class == "lifecycle_transition"
+	deferral := pointer == root+"/deferral" && class == "opaque_value_changed"
+	if !whole && !bindings && !lifecycle && !deferral {
+		return change, nil
+	}
+	scan := maps.Clone(change)
+	for _, side := range []string{"before", "after"} {
+		if change[side] == nil && (whole || deferral) {
+			continue
+		}
+		if bindings {
+			if err := omitValidatedPaths(scan, side); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		value, ok := change[side].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("requirement semantic diff expected a requirement record or field")
+		}
+		projection := maps.Clone(value)
+		scan[side] = projection
+		if !whole {
+			if err := omitValidatedPaths(projection, "evidenceRefs"); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err := omitValidatedPaths(projection, "proofBindingRefs"); err != nil {
+			return nil, err
+		}
+		for _, field := range []string{"lifecycle", "deferral"} {
+			if nested, ok := value[field].(map[string]any); ok {
+				part := maps.Clone(nested)
+				if err := omitValidatedPaths(part, "evidenceRefs"); err != nil {
+					return nil, err
+				}
+				projection[field] = part
+			}
+		}
+	}
+	return scan, nil
+}
+
+func omitValidatedPaths(scan map[string]any, field string) error {
+	if _, err := admit.PreserveSortedPathArray(scan[field], "requirement semantic diff path references", true); err != nil {
+		return err
+	}
+	scan[field] = nil
+	return nil
 }
 
 // admitEntityID applies the identity grammar of the entity's owner: rule IDs

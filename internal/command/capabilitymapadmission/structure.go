@@ -57,7 +57,7 @@ func InputShape() jsonshape.Shape {
 	anchor := jsonshape.ObjectFromKeys(scenarioAnchorKeys, map[string]jsonshape.Shape{
 		"commandRefs": ids, "falsificationWitness": jsonshape.Nullable(jsonshape.Boolean()), "nonClaims": claims,
 		"positiveWitness": jsonshape.Nullable(jsonshape.Boolean()), "scenarioId": id, "selector": selectorInputShape(),
-		"sourcePath": jsonshape.NonBlankString(), "status": jsonshape.Enum(anchorStatusValues),
+		"sourcePath": jsonshape.StringGrammar(`[\s\S]+`), "status": jsonshape.Enum(anchorStatusValues),
 	}, "commandRefs", "falsificationWitness", "nonClaims", "positiveWitness")
 	verification := jsonshape.ObjectFromKeys(verificationKeys, map[string]jsonshape.Shape{
 		"command": trimmedTextShape(maxCommandRunes), "commandId": id, "environmentClass": id,
@@ -79,7 +79,7 @@ func InputStructure() map[string]any {
 	}
 	selector := structureNode(schema, "scenarioAnchors", "*", "selector")
 	selector["allOf"] = []any{map[string]any{"pattern": selectorAnchorBoundShape().JSONSchema()["pattern"]}}
-	schema["description"] = "Seven root members are required. Root nonClaims, requiredVerification and scenarioAnchors and every other optional list, ref, candidate ID or witness flag admit absence or explicit null, both meaning undeclared: an empty list, no ref or ID, or a false flag. IDs and enums are exact and untrimmed. Summary, reason and command trim by native Unicode whitespace to at most 280, 280 and 240 code points; nonClaims and ownerQuestions are already-trimmed text of at most 240 code points. Text and ID lists are sorted unique; sourcePaths are raw canonical paths, anchor sourcePath trims first. A selector trims to exactly one path::anchor split whose anchor is a RuleID of at most 256 bytes. Native admission still owns RuleID secret/timestamp exclusions, text privacy, sorted order, repository-relative POSIX path safety, display-only command tokens, selector path equality with sourcePath, and unique capability, scenario, anchor and command keys. Declared-scenario and commandRef closure, code_baseline candidate/anchor/witness obligations and requiredEvidence satisfaction produce admitted failed reports, not input refusal."
+	schema["description"] = "Seven root members are required. Root nonClaims, requiredVerification and scenarioAnchors and every other optional list, ref, candidate ID or witness flag admit absence or explicit null, both meaning undeclared: an empty list, no ref or ID, or a false flag. IDs and enums are exact and untrimmed. Summary, reason and command trim by native Unicode whitespace to at most 280, 280 and 240 code points; nonClaims and ownerQuestions are already-trimmed text of at most 240 code points. Text and ID lists are sorted unique. Both sourcePaths and anchor sourcePath preserve canonical path bytes, including significant whitespace. A selector has exactly one path::anchor split with an untrimmed path and a RuleID of at most 256 bytes. Native admission still owns RuleID secret/timestamp exclusions, text privacy, sorted order, repository-relative POSIX path safety, display-only command and selector tokens, selector path equality with sourcePath, and unique capability, scenario, anchor and command keys. Declared-scenario and commandRef closure, code_baseline candidate/anchor/witness obligations and requiredEvidence satisfaction produce admitted failed reports, not input refusal."
 	return schema
 }
 
@@ -104,7 +104,7 @@ func OutputStructure() map[string]any {
 		properties := branch["properties"].(map[string]any)
 		properties["reportId"] = nestedSchema(ruleIDShape())
 		properties["nonClaims"] = reportNonClaimsStructure()
-		branch["description"] = "One branch per trust mode and state. reportId and summary.mapId preserve mapId. Passed reports have no failures and exit 0; failed reports carry sorted unique failure text, the shape rule joins those failures, and exit 1 with JSON. Admission errors exit 1 on stderr without a report. Trust mode fixes instructions, seed promotion/authority literals, missing-anchor severity and the mode rule. Seed and action lists follow native capability/scenario/anchor order; witnessKinds keep positive before falsification. nonClaims merge builtin and caller claims, sorted and deduplicated. Native evaluation owns counts, reference closure and seed eligibility. Seeds are candidate-only; structural validity does not execute witnesses or promote requirements."
+		branch["description"] = "One branch per trust mode and state. reportId and summary.mapId preserve mapId. Passed reports have no failures and exit 0; failed reports carry sorted unique failure text, the shape rule joins those failures, and exit 1 with JSON. Admission errors exit 1 on stderr without a report. Trust mode fixes instructions, seed promotion/authority literals, missing-anchor severity and the mode rule. Seed and action lists follow native capability/scenario/anchor order; witnessKinds keep positive before falsification. Binding seeds preserve each admitted sourcePath and selector exactly, including path whitespace. nonClaims merge builtin and caller claims, sorted and deduplicated. Native evaluation owns counts, reference closure and seed eligibility. Seeds are candidate-only; structural validity does not execute witnesses or promote requirements."
 	}
 	return schema
 }
@@ -171,8 +171,8 @@ func bindingSeedShape(mode string) jsonshape.Shape {
 		jsonshape.Required("promotionState", jsonshape.StringLiteral(promotionState(mode))),
 		jsonshape.Required("requiredEvidence", jsonshape.BoundedArray(requiredEvidenceShape(), 0, len(requiredEvidenceWitnessKind))),
 		jsonshape.Required("requirementId", id), jsonshape.Required("scenarioId", id),
-		jsonshape.Required("selector", jsonshape.WhitespaceStringGrammar(selectorCore)),
-		jsonshape.Required("sourcePath", canonicalTextShape(0)),
+		jsonshape.Required("selector", selectorInputShape()),
+		jsonshape.Required("sourcePath", jsonshape.StringGrammar(`[\s\S]+`)),
 		jsonshape.Required("state", jsonshape.StringLiteral(candidateSeedState)),
 		jsonshape.Required("witnessKinds", jsonshape.OneOf(jsonshape.Tuple(positive), jsonshape.Tuple(falsification), jsonshape.Tuple(positive, falsification))),
 	)
@@ -230,23 +230,14 @@ func ruleIDShape() jsonshape.Shape {
 	return jsonshape.BoundedStringGrammar(admit.RuleIDPatternBody, admit.MaxRuleIDBytes)
 }
 
-// selectorInputShape trims to one path::anchor split: the path part is nonempty,
-// has no "::" and no trailing colon, so strings.Split yields exactly two parts.
+// The literal path is nonempty and has no "::" or trailing colon.
 func selectorInputShape() jsonshape.Shape {
-	return jsonshape.WhitespaceStringGrammar(func(space string) string {
-		return "[" + space + "]*" + selectorCore(space) + "[" + space + "]*"
-	})
+	return jsonshape.StringGrammar(`(?:[^:]|:[^:])+::(?:` + admit.RuleIDPatternBody + `)`)
 }
 
-func selectorCore(space string) string {
-	return "(?:[^" + space + ":]|:[^:])(?:[^:]|:[^:])*::(?:" + admit.RuleIDPatternBody + ")"
-}
-
-// The single separator makes the trailing non-space run the anchor RuleID.
+// The single separator makes the final ASCII suffix the anchor RuleID.
 func selectorAnchorBoundShape() jsonshape.Shape {
-	return jsonshape.WhitespaceStringGrammar(func(space string) string {
-		return `[\s\S]*::[^` + space + `]{1,` + strconv.Itoa(admit.MaxRuleIDBytes) + `}[` + space + `]*`
-	})
+	return jsonshape.StringGrammar(`[\s\S]+::[\s\S]{1,` + strconv.Itoa(admit.MaxRuleIDBytes) + `}`)
 }
 
 // trimmedTextShape admits NonEmptyText whose trimmed value has at most maximum runes.

@@ -20,14 +20,14 @@ func InputStructure() (map[string]any, error) {
 	id := jsonshape.BoundedStringGrammar(admit.RuleIDPatternBody, admit.MaxRuleIDBytes)
 	text := jsonshape.NonBlankString()
 	texts := jsonshape.Array(text, 0)
-	// Only fields admitted without text normalization use this path domain.
-	paths := jsonshape.Array(jsonshape.StringGrammar(`[\s\S]+`), 0)
+	path := jsonshape.StringGrammar(`[\s\S]+`)
+	paths := jsonshape.Array(path, 0)
 	schema := jsonshape.Object(
 		jsonshape.Required("schemaVersion", jsonshape.IntegerLiteral(3)), jsonshape.Required("composerInputId", id),
 		jsonshape.Required("baseCommit", text), jsonshape.Required("baseRef", text), jsonshape.Required("headRef", text),
 		jsonshape.Optional("headCommit", jsonshape.Nullable(text)),
 		jsonshape.Required("changedPathSources", jsonshape.Array(jsonshape.Object(
-			jsonshape.Required("sourceId", id), jsonshape.Required("paths", texts)), 1)),
+			jsonshape.Required("sourceId", id), jsonshape.Required("paths", paths)), 1)),
 		jsonshape.Required("proofBindingSourcePaths", paths),
 		jsonshape.Required("localEnvironmentPolicy", jsonshape.Object(
 			jsonshape.Required("localEnvironmentClasses", texts))),
@@ -37,7 +37,7 @@ func InputStructure() (map[string]any, error) {
 		jsonshape.Required("generatedArtifactPolicyState", jsonshape.Object(
 			jsonshape.Required("source", id), jsonshape.Required("state", id), jsonshape.Required("uncoveredGeneratedPaths", paths))),
 		jsonshape.Required("generatedArtifactRules", jsonshape.Array(jsonshape.Object(
-			jsonshape.Required("generatedPath", text), jsonshape.Required("sourcePathPatterns", paths)), 0)),
+			jsonshape.Required("generatedPath", path), jsonshape.Required("sourcePathPatterns", paths)), 0)),
 		jsonshape.Required("preexistingFailures", texts), jsonshape.Required("nonClaims", jsonshape.Array(text, 1)),
 		jsonshape.Optional("unboundProofChangeRationale", text),
 	).JSONSchema()
@@ -53,7 +53,7 @@ func InputStructure() (map[string]any, error) {
 	required := append(schema["required"].([]any), "currentCompactProofContract", "currentRequirementSources")
 	sort.Slice(required, func(i, j int) bool { return required[i].(string) < required[j].(string) })
 	schema["required"] = required
-	schema["description"] = "Native source admission, source scenario links, unique requirement IDs and compact-proof semantics remain owned by the children. Base sources and compact contract must both be absent/null or both supplied. Native composition owns changed-path admission, normalized uniqueness, preserved sorted arrays, path/pattern/display/privacy rules, binding fingerprints and impact routing. Local environment classes trim before RuleID and length validation; surrounding Unicode whitespace and raw strings longer than the normalized ID bound are admissible. Native admission owns that normalized RuleID grammar, byte bound and sorted uniqueness. Generated policy source/state are arbitrary admitted RuleIDs; non-complete state or uncovered paths add downstream failures rather than rejecting structure. Composer admission can succeed while the emitted impact input evaluates to failed. headCommit admits absence/null; the emitted input always includes it. There is no agent-envelope mode."
+	schema["description"] = "Native source admission, source scenario links, unique requirement IDs and compact-proof semantics remain owned by the children. Base sources and compact contract must both be absent/null or both supplied. Changed paths and generated paths retain significant whitespace. Native composition owns changed-path admission, normalized uniqueness, preserved sorted arrays, path/pattern/display/privacy rules, binding fingerprints and impact routing. Local environment classes trim before RuleID and length validation; surrounding Unicode whitespace and raw strings longer than the normalized ID bound are admissible. Native admission owns that normalized RuleID grammar, byte bound and sorted uniqueness. Generated policy source/state are arbitrary admitted RuleIDs; non-complete state or uncovered paths add downstream failures rather than rejecting structure. Composer admission can succeed while the emitted impact input evaluates to failed. headCommit admits absence/null; the emitted input always includes it. There is no agent-envelope mode."
 	return schema, nil
 }
 

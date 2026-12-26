@@ -87,6 +87,54 @@ func TestBuildRequiresExplicitRegistryAuthorityAndExactTarballBasename(t *testin
 	}
 }
 
+func TestTarballPilotSeparatesManifestFromRegistryAuthority(t *testing.T) {
+	for _, test := range []struct {
+		name               string
+		private            bool
+		registry           any
+		grant, dryRun, pin bool
+		want               string
+	}{
+		{name: "private manifest", private: true},
+		{name: "public npm manifest", registry: npmRegistryURL},
+		{name: "private with registry", private: true, registry: npmRegistryURL, want: "publishConfigRegistry"},
+		{name: "unbound public manifest", want: "publishConfigRegistry"},
+		{name: "different registry", registry: "https://example.test", want: "publishConfigRegistry"},
+		{name: "registry authority", registry: npmRegistryURL, grant: true, want: "must not declare registryAuthority"},
+		{name: "registry dry run", registry: npmRegistryURL, dryRun: true, want: "must not declare registryPublishDryRunProofId"},
+		{name: "registry pin", registry: npmRegistryURL, pin: true, want: "file_tarball dependency pin"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := validRegistryReleaseInput("npm_trusted_publishing", "public")
+			input["channel"] = "tarball_pilot"
+			pkg := input["package"].(map[string]any)
+			pkg["manifestPrivate"], pkg["publishConfigRegistry"] = test.private, test.registry
+			input["rollback"].(map[string]any)["versionPin"] = "file:" + pkg["artifactPath"].(string)
+			if !test.grant {
+				input["registryAuthority"] = nil
+			}
+			if !test.dryRun {
+				delete(input["artifactProof"].(map[string]any), "registryPublishDryRunProofId")
+			}
+			if !test.pin {
+				input["consumerContract"].(map[string]any)["dependencyPinType"] = "file_tarball"
+			}
+			record, code, err := Build(input)
+			if test.want != "" {
+				if err != nil || code != 1 || record.State != "failed" {
+					t.Fatalf("invalid pilot: code=%d state=%s error=%v", code, record.State, err)
+				}
+				assertFailedRuleMessage(t, record.RuleResults, "proofkit.release-authority.failure.", test.want)
+				return
+			}
+			if err != nil || code != 0 || record.State != "passed" ||
+				record.Summary["manifestPrivate"] != test.private || record.Summary["registryAuthorityDeclared"] != false {
+				t.Fatalf("local pilot changed the manifest or acquired registry authority: %#v error=%v", record, err)
+			}
+		})
+	}
+}
+
 func TestBuildAddsMandatoryBoundaryNonClaims(t *testing.T) {
 	input := validRegistryReleaseInput("npm_trusted_publishing", "private")
 
