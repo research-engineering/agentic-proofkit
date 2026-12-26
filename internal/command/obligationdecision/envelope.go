@@ -17,6 +17,7 @@ func AgentEnvelope(result Result) map[string]any {
 		emitted = emitted[:maxEnvelopeDecisions]
 	}
 	contextRefs := []map[string]any{}
+	var evidencePaths []agentenvelope.ContextReferenceField
 	receiptRefs := []map[string]any{}
 	clarifications := []map[string]any{}
 	blocked := []map[string]any{}
@@ -33,6 +34,7 @@ func AgentEnvelope(result Result) map[string]any {
 		for evidenceIndex, evidenceRef := range decision.EvidenceRefs {
 			refID := fmt.Sprintf("proofkit.agent.context.obligation-decision.%03d.evidence.%03d", number, evidenceIndex+1)
 			contextRefs = append(contextRefs, contextRef(refID, "evidence", evidenceRef, decision.Owner, "Caller-provided evidence ref for this obligation."))
+			evidencePaths = append(evidencePaths, agentenvelope.ContextReferenceField{ContextRefID: refID, Field: "ref"})
 			evidenceRefIDs = append(evidenceRefIDs, refID)
 		}
 		if needsReceiptRef(decision.DecisionState) {
@@ -58,7 +60,7 @@ func AgentEnvelope(result Result) map[string]any {
 				"expectedAnswerKind": clarificationKind(decision.DecisionState),
 				"nonClaim":           "Clarification questions do not approve merge or prove the missing caller-owned fact.",
 				"owner":              decision.Owner,
-				"question":           clarificationQuestion(decision.DecisionState),
+				"question":           clarificationQuestion(decision),
 				"questionId":         fmt.Sprintf("proofkit.agent.clarify.obligation-decision.%03d", number),
 			})
 		}
@@ -74,7 +76,7 @@ func AgentEnvelope(result Result) map[string]any {
 		actions = append(actions, map[string]any{
 			"commandIds":   []any{},
 			"evidenceRefs": evidenceRefIDs,
-			"instruction":  actionInstruction(decision.DecisionState),
+			"instruction":  actionInstruction(decision),
 			"nonClaims":    []any{"Obligation decision guidance does not execute native witnesses or approve merge."},
 			"owner":        decision.Owner,
 			"phase":        actionPhase(decision.DecisionState),
@@ -120,14 +122,15 @@ func AgentEnvelope(result Result) map[string]any {
 			"nonClaim":        "Bounds describe emitted item counts only and do not prove tokenizer-specific budget or proof completeness.",
 			"omittedCount":    omittedCount,
 		},
-		ContextRefs:           contextRefs,
-		RouteQuestions:        routeQuestions(),
-		ClarificationQuestion: clarifications,
-		ActionPlan:            actions,
-		Commands:              []map[string]any{},
-		BlockedPreconditions:  blocked,
-		Omitted:               omitted,
-		ReceiptRefs:           receiptRefs,
+		ContextRefs:            contextRefs,
+		ContextReferenceFields: evidencePaths,
+		RouteQuestions:         routeQuestions(),
+		ClarificationQuestion:  clarifications,
+		ActionPlan:             actions,
+		Commands:               []map[string]any{},
+		BlockedPreconditions:   blocked,
+		Omitted:                omitted,
+		ReceiptRefs:            receiptRefs,
 		NonClaims: []string{
 			"Obligation decision envelopes do not authenticate producers.",
 			"Obligation decision envelopes do not compute receipt freshness.",
@@ -197,21 +200,21 @@ func clarificationKind(state string) string {
 	}
 }
 
-func clarificationQuestion(state string) string {
-	switch state {
+func clarificationQuestion(decision obligationDecision) string {
+	switch decision.DecisionState {
 	case "unknown_scope":
 		return "Which caller-owned scope decision or full gate resolves this unknown scope?"
 	case "unavailable_live":
 		return "Which caller-owned live environment precondition is required before this evidence can be trusted?"
 	case "deferred_admitted":
-		return "Which owner and expiry keep this deferred obligation admissible?"
+		return fmt.Sprintf("Which owner can verify the recorded deferral and its expiry for this %s obligation?", decision.ObligationClass)
 	default:
-		return "Which owner decided this advisory obligation may be skipped for the current gate?"
+		return fmt.Sprintf("Which owner can verify the recorded skip for this %s obligation?", decision.ObligationClass)
 	}
 }
 
-func actionInstruction(state string) string {
-	switch state {
+func actionInstruction(decision obligationDecision) string {
+	switch decision.DecisionState {
 	case "missing_receipt":
 		return "Collect or link the caller-owned receipt required for this proof route."
 	case "invalid_receipt", "invalid_producer", "stale_receipt":
@@ -221,7 +224,10 @@ func actionInstruction(state string) string {
 	case "blocked_missing_precondition", "unknown_scope", "unavailable_live":
 		return "Resolve the caller-owned precondition or escalate to the full owner gate."
 	case "deferred_admitted", "advisory_skipped":
-		return "Verify the caller-owned owner, expiry, and risk acceptance for this non-blocking decision."
+		if decision.BlocksProofSatisfaction {
+			return "Resolve this blocking obligation with its owner before treating the proof as satisfied."
+		}
+		return "Verify the owner, expiry, and risk acceptance for this non-blocking decision."
 	default:
 		return "Inspect this caller-owned obligation decision before treating proof coverage as complete."
 	}

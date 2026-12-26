@@ -209,7 +209,7 @@ export async function openWorkspaceDialog(page, dialog) {
   await page.keyboard.press("Enter");
   await expect(page.locator(`${panel}:modal`)).toHaveCount(1);
   await settle(page);
-  return {records, expectedRecords};
+  return {records, expectedRecords, panel};
 }
 
 export async function closeDialogByEscape(page, dialog) {
@@ -226,12 +226,16 @@ export async function judgeSecurityNow(page, security) {
 }
 
 // runOracles runs oracles 1 to 4 and 6 on the current state of a cell.
-export async function runOracles(page, security, {records, expectedRecords}, testInfo) {
+export async function runOracles(page, security, {records, expectedRecords, panel}, testInfo) {
   const browserName = testInfo.project.name;
+  // Text probes scroll the panel to inspect every line. Preserve its opening
+  // position so keyboard checks observe the initial focus as the reader did.
+  const position = panel && await page.locator(panel).evaluate(element => ({left: element.scrollLeft, top: element.scrollTop}));
   const axe = await axeOracle(page);
   const controlContrast = await controlContrastOracle(page);
   const reflow = await reflowOracle(page);
   const content = await contentOracle(page, records, expectedRecords);
+  if (panel) await page.locator(panel).evaluate((element, start) => element.scrollTo({...start, behavior: "instant"}), position);
   const keyboard = await keyboardOracle(page, browserName);
   await settleSecurityEvents(page);
   judgeSecurityEvents(security.observation());

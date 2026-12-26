@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
+import {EventEmitter} from 'node:events';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {get, request as httpRequest} from 'node:http';
 import {tmpdir} from 'node:os';
 import {delimiter, join} from 'node:path';
+import {PassThrough} from 'node:stream';
 import test, {after, before} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -378,7 +380,12 @@ test('plan output clauses, bounds and the port partition are exact', () => {
     fixtures.inputs[inputVariants.find(row => row.view === other).id][1]), false, other + ' plan through view');
 });
 
-function readFirstLine(child) {
+function launcherURL(url) {
+  const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/$/.exec(url);
+  assert.ok(match && Number(match[1]) <= 65535, `unexpected launcher URL ${JSON.stringify(url)}`);
+  return url;
+}
+function observeServerRecord(child) {
   return new Promise((resolve, reject) => {
     let buffer = '';
     const timer = setTimeout(() => reject(new Error('server did not publish its URL')), 20000);
@@ -386,9 +393,13 @@ function readFirstLine(child) {
     child.stdout.on('data', chunk => {
       buffer += chunk;
       const end = buffer.indexOf('\n');
-      if (end >= 0) {clearTimeout(timer); resolve(buffer.slice(0, end + 1));}
+      if (end >= 0) {
+        clearTimeout(timer);
+        const line = buffer.slice(0, end + 1);
+        resolve({line, assertComplete: () => assert.equal(buffer, line)});
+      }
     });
-    child.on('exit', code => {clearTimeout(timer); reject(new Error('server exited before publishing: ' + code));});
+    child.once('close', code => {clearTimeout(timer); reject(new Error('server exited before publishing: ' + code));});
   });
 }
 function health(url) {
@@ -402,24 +413,44 @@ function health(url) {
 async function serveOnce(args, input) {
   const child = spawn(binary, args, {stdio: ['pipe', 'pipe', 'pipe']});
   let stderr = ''; child.stderr.setEncoding('utf8'); child.stderr.on('data', chunk => {stderr += chunk;});
-  const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve([code, signal])));
+  const exited = new Promise(resolve => child.once('close', (code, signal) => resolve([code, signal])));
   child.stdin.end(input === undefined ? '' : JSON.stringify(input));
   try {
-    const line = await readFirstLine(child);
-    const match = /^Proofkit requirement browser: (http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/)\n$/.exec(line);
-    assert.ok(match, `unexpected serving record ${JSON.stringify(line)}`);
+    const {line, assertComplete} = await observeServerRecord(child);
+    const prefix = 'Proofkit requirement browser: ';
+    assert.ok(line.startsWith(prefix), `unexpected serving record ${JSON.stringify(line)}`);
+    const url = launcherURL(line.slice(prefix.length, -1));
     assert.throws(() => JSON.parse(line), SyntaxError, 'browse serving must not emit a JSON record');
-    const [status, body] = await health(match[1]);
+    const [status, body] = await health(url);
     assert.equal(status, 200); assert.equal(JSON.parse(body).view, 'workspace');
     child.kill('SIGTERM');
     const timer = setTimeout(() => child.kill('SIGKILL'), 15000);
     const [code, signal] = await exited; clearTimeout(timer);
     assert.equal(signal, null); assert.equal(code, 0); assert.equal(stderr, '');
+    assertComplete();
     return line;
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
 }
+
+test('browse output contains exactly the announced record through stream closure', async () => {
+  const expected = 'Proofkit requirement browser: http://127.0.0.1:8080/\n';
+  for (const [early, late] of [['', ''], ['extra\n', ''], ['', 'extra\n'], ['', ' '], ['', expected]]) {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    const first = observeServerRecord(child);
+    child.stdout.write(expected.slice(0, 5));
+    child.stdout.write(expected.slice(5) + early);
+    const {line, assertComplete} = await first;
+    assert.equal(line, expected);
+    child.emit('exit', 0);
+    child.stdout.end(late);
+    child.emit('close', 0);
+    if (early || late) assert.throws(assertComplete, {code: 'ERR_ASSERTION'});
+    else assertComplete();
+  }
+});
 
 test('serving browse mode emits one non-JSON URL record and terminates on SIGTERM', async () => {
   await serveOnce(browserArgs('workspace', ['--serve', '--host', '127.0.0.1', '--port', '0']), fixtures.workspace);
@@ -506,6 +537,43 @@ async function postSession(url, path, payload) {
   return httpCall(new URL(path, url), {method: 'POST', body, headers: {origin: url.slice(0, -1), 'content-type': 'application/json',
     'content-length': Buffer.byteLength(body), 'x-proofkit-browser-capability': capability[1]}});
 }
+// The expiry timer can finish before the separate launcher writes its URL.
+// Only interactive requests require the CLI to remain alive. All sessions
+// require a complete launcher record within the same observation deadline.
+async function oneShotURL(urlFile, closed, {interactive = true} = {}) {
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    assert.ok(Date.now() < deadline, 'the browser launcher did not receive the one-shot URL');
+    const text = existsSync(urlFile) ? readFileSync(urlFile, 'utf8') : '';
+    if (text.endsWith('\n')) {
+      return launcherURL(text.slice(0, -1));
+    }
+    if (interactive) assert.equal(closed(), false, 'one-shot CLI closed without a complete launcher record');
+    await sleep(20);
+  }
+}
+
+test('one-shot URL observation distinguishes a completed launch from a missing or partial record', async () => {
+  const {urlFile} = launcherEnvironment();
+  const closed = () => true;
+  const url = 'http://127.0.0.1:12345/';
+  await assert.rejects(oneShotURL(urlFile, closed), /without a complete launcher record/);
+  const late = oneShotURL(urlFile, closed, {interactive: false});
+  writeFileSync(urlFile, url + '\n');
+  assert.equal(await late, url);
+  writeFileSync(urlFile, url);
+  await assert.rejects(oneShotURL(urlFile, closed), /without a complete launcher record/);
+  for (const port of [1, 80, 12345, 65535]) {
+    const record = `http://127.0.0.1:${port}/`;
+    writeFileSync(urlFile, record + '\n');
+    assert.equal(await oneShotURL(urlFile, closed), record);
+  }
+  for (const record of ['invalid', url + '\n' + url, ...['0', '01', '65536', '99999'].map(port => `http://127.0.0.1:${port}/`)]) {
+    writeFileSync(urlFile, record + '\n');
+    await assert.rejects(oneShotURL(urlFile, closed), {code: 'ERR_ASSERTION'}, record);
+  }
+});
+
 // Runs one real one-shot CLI session, optionally interacts with it, and
 // returns its exit code, its stdout packet and the interaction response.
 async function oneShotSession(args, input, interact) {
@@ -514,18 +582,10 @@ async function oneShotSession(args, input, interact) {
   let stdout = '', stderr = '', exit;
   child.stdout.setEncoding('utf8'); child.stdout.on('data', chunk => {stdout += chunk;});
   child.stderr.setEncoding('utf8'); child.stderr.on('data', chunk => {stderr += chunk;});
-  const exited = new Promise(resolve => child.on('exit', (code, signal) => {exit = [code, signal]; resolve(exit);}));
+  const exited = new Promise(resolve => child.once('close', (code, signal) => {exit = [code, signal]; resolve(exit);}));
   child.stdin.end(input === undefined ? '' : JSON.stringify(input));
   try {
-    let url = '';
-    const deadline = Date.now() + 30000;
-    while (!url) {
-      assert.equal(exit, undefined, `one-shot CLI exited before launching the browser: ${stdout} ${stderr}`);
-      assert.ok(Date.now() < deadline, 'the browser launcher did not receive the one-shot URL');
-      const text = existsSync(urlFile) ? readFileSync(urlFile, 'utf8') : '';
-      if (text.endsWith('\n')) url = text.slice(0, -1); else await sleep(20);
-    }
-    assert.match(url, /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/$/);
+    const url = await oneShotURL(urlFile, () => exit !== undefined, {interactive: Boolean(interact)});
     const response = interact ? await interact(url) : undefined;
     const timer = setTimeout(() => child.kill('SIGKILL'), 30000);
     const [code, signal] = await exited; clearTimeout(timer);

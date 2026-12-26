@@ -106,7 +106,7 @@ func admitCoverageBasis(raw any, inventoryMissing bool, completenessDeclaration 
 	}
 	for _, entry := range entries {
 		if _, ok := ownerSet[entry.OwnerID]; !ok {
-			failures = append(failures, "inventory_entry_owner_outside_scope:"+entry.TestID+":"+entry.OwnerID)
+			failures = append(failures, "inventory_entry_owner_outside_scope:"+testevidenceinventory.DiagnosticTuple(entry.TestID, entry.OwnerID))
 		}
 	}
 	return admittedCoverageBasis{ownerSet: ownerSet, ownerScopeFailures: sortedUnique(failures)}, nil

@@ -327,6 +327,44 @@ test('every public variant and state is selected by its flags and validated', ()
   expectRefused('workspace-registry', {...workspaceInput(), foreign: true});
 });
 
+test('profile resolution checks effective route facts in the selected scope', () => {
+  for (const path of [['surfaces', 0, 1], ['bindings', 0, 6], ['bindings', 0, 9], ['bindings', 0, 7, 1],
+    ['bindings', 0, 7, 2], ['bindings', 1, 7, 2]]) {
+    const input = conformanceInput(resolvedProof(replace(compactInput(), path, [])));
+    schema('conformance-profile', 'input', 0, input);
+    const profile = expectJSON('conformance-profile', input, ['--profile', 'local'], 0, path.join('.'));
+    assert.equal(profile.profileResolutionState, 'resolved');
+    assert.deepEqual(profile.environmentClasses, ['local-go']);
+    assert.ok(profile.verifyCommands.includes('go test ./tests -run TestLocalReject'));
+  }
+  const compact = compactInput();
+  compact.bindings[1][9] = [];
+  compact.bindings[1][7][2] = [];
+  const input = conformanceInput(resolvedProof(compact));
+  expectJSON('conformance-profile', input, ['--profile', 'local'], 0);
+  const remote = expectJSON('conformance-profile', input, ['--profile', 'remote'], 1);
+  assert.match(remote.failures[0], /positive witness has no effective verify commands/);
+  const all = expectJSON('conformance-profile', input, ['--verify'], 1);
+  assert.equal(all.summary.profileCount, 2);
+  assert.equal(all.ruleResults[0].message, remote.failures[0]);
+});
+
+test('manifest root without packages remains a valid registry input', () => {
+  const result = run('workspace-manifest-facts', {schemaVersion: 1, projectionId: 'proofkit.registry.facts',
+    nonClaims: ['Facts fixture only.'], dependencyFields: ['dependencies'],
+    root: {manifestPath: 'package.json', manifest: {name: 'fixture-root'}}, packages: []});
+  assert.equal(result.status, 0, result.stderr);
+  const {root, packages, knownPackageNames} = JSON.parse(result.stdout);
+  const input = {schemaVersion: 1, root, packages, knownPackageNames,
+    scriptPolicy: {selfTargetOptionNames: ['--package'], targetNamePrefixes: ['@fixture/'], targetOptionNames: ['--filter']}};
+  schema('workspace-registry', 'input', 0, input);
+  const report = expectJSON('workspace-registry', input, [], 0);
+  assert.equal(report.summary.checkedItemCount, 0);
+  assert.equal(report.summary.packageCount, 0);
+  const mismatch = expectJSON('workspace-registry', {...input, packages: workspaceInput().packages}, [], 1);
+  assert.equal(mismatch.ruleResults.find(x => x.ruleId.endsWith('.known-package-facts')).status, 'failed');
+});
+
 test('whole chains feed producer records into each structural input', () => {
   // Resolver conformanceProofContract is consumed verbatim by conformance-profile.
   schema('conformance-profile', 'input', 0, conformanceInput());
@@ -429,7 +467,9 @@ test('conformance input clauses agree with schema and public CLI admission', () 
   admits('conformance-profile', replace(input, ['profileId'], null), false, 'profileId/null');
   for (const path of [['profileId'], [...profile, 'purpose'], ['manifest', 'contractId'], [...witness, 'selector']]) text('conformance-profile', input, path);
   for (const path of [['policy', 'knownEnvironmentClasses'], ['policy', 'blockingStatuses'], [...profile, 'requiredSurfaceIds'], [...profile, 'allowedEnvironmentClasses'],
-    [...profile, 'nonClaims'], ['proofContract', 'surfaces', 0, 'requiredEnvironmentClasses'], [...binding, 'verifyCommands'], [...witness, 'environmentClasses']]) texts('conformance-profile', input, path, 1);
+    [...profile, 'nonClaims']]) texts('conformance-profile', input, path, 1);
+  for (const path of [['proofContract', 'surfaces', 0, 'requiredEnvironmentClasses'], [...binding, 'requiredEnvironmentClasses'],
+    [...binding, 'verifyCommands'], [...witness, 'environmentClasses'], [...witness, 'verifyCommands']]) texts('conformance-profile', input, path, 0);
   texts('conformance-profile', input, [...profile, 'optionalSurfaceIds'], 0);
   texts('conformance-profile', input, ['proofContract', 'surfaces', 0, 'preconditionedEnvironmentClasses'], 0);
   admits('conformance-profile', replace(input, [...profile, 'purpose'], ' \tPadded purpose.\u2003'), true, 'text/padded');
@@ -538,7 +578,8 @@ test('migration and workspace input clauses agree with schema and public CLI adm
   for (const path of [['nonClaims'], ['root', 'name'], ['scriptPolicy', 'exactRootScripts', 0, 'command'], ['dependencyPolicy', 'internalDependencyLabel']]) {
     admits('workspace-registry', replace(w, path, null), false, 'non-null optional/' + path.join('.'));
   }
-  for (const path of [['knownPackageNames'], ['scriptPolicy', 'selfTargetOptionNames'], ['scriptPolicy', 'targetNamePrefixes'], ['scriptPolicy', 'targetOptionNames'],
+  texts('workspace-registry', w, ['knownPackageNames'], 0);
+  for (const path of [['scriptPolicy', 'selfTargetOptionNames'], ['scriptPolicy', 'targetNamePrefixes'], ['scriptPolicy', 'targetOptionNames'],
     ['dependencyPolicy', 'internalNamePrefixes']]) texts('workspace-registry', w, path, 1);
   texts('workspace-registry', w, ['nonClaims'], 0);
   for (const value of [[], [' check ']]) admits('workspace-registry', replace(w, ['scriptPolicy', 'admittedRootScriptNames'], value), true, 'admitted-names');

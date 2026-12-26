@@ -1,6 +1,8 @@
 package commandoracle
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 
 	"github.com/research-engineering/agentic-proofkit/internal/app"
@@ -43,13 +45,13 @@ func evaluateCounterfeit(item counterfeitCase) string {
 		return evaluateEventMutation("attribute-duplicate")
 	case "event-attribute-missing":
 		return evaluateEventMutation("attribute-missing")
-	case "event-attribute-paused", "event-descendant-repause", "event-failed-build-on-pass",
+	case "event-attribute-paused", "event-descendant-repause", "event-elapsed-on-start", "event-failed-build-on-pass", "event-path-on-output",
 		"event-pause-after-attribute", "event-pause-after-resume":
 		return evaluateEventMutation(strings.TrimPrefix(item.MutationID, "event-"))
 	case "event-descendant-skip":
 		return evaluateEventMutation("descendant-skip")
-	case "event-output-spoof":
-		return evaluateEventMutation("output-spoof")
+	case "event-output-missing", "event-output-spoof", "event-output-type-unknown":
+		return evaluateEventMutation(strings.TrimPrefix(item.MutationID, "event-"))
 	case "event-package-pass-before-tests":
 		return evaluateEventMutation("package-pass-before-tests")
 	case "event-package-pass-missing":
@@ -124,8 +126,27 @@ func evaluateEventMutation(mutation string) string {
 		}
 		return ""
 	}
-	if got := observe(testEvent{Action: "start", Package: key.Package}); got != "" {
-		return got
+	// The production decoder owns metadata that the ledger never retains.
+	// Replay the same wire prefix for the positive case and each mutation.
+	start := map[string]any{"Action": "start", "Package": key.Package}
+	output := map[string]any{"Action": "output", "Package": key.Package, "Output": "example\n", "OutputType": "frame"}
+	switch mutation {
+	case "elapsed-on-start":
+		start["Elapsed"] = 1
+	case "output-missing":
+		delete(output, "Output")
+	case "output-type-unknown":
+		output["OutputType"] = "bogus"
+	case "path-on-output":
+		output["Path"] = "internal/sample/sample_test.go"
+	}
+	var prefix bytes.Buffer
+	encoder := json.NewEncoder(&prefix)
+	if encoder.Encode(start) != nil || encoder.Encode(output) != nil {
+		return "internal_error"
+	}
+	if err := parseEvents(&prefix, ledger); err != nil {
+		return DecisionID(err)
 	}
 	if mutation == "unknown-action" {
 		return decisionOrAdmit(ledger.observe(testEvent{Action: "counterfeit", Package: key.Package}))
@@ -185,8 +206,12 @@ func evaluateEventMutation(mutation string) string {
 		return decisionOrAdmit(ledger.observe(testEvent{Action: "skip", Package: key.Package, Test: key.Test}))
 	}
 	if mutation == "output-spoof" {
-		if got := observe(testEvent{Action: "output", Package: key.Package, Test: key.Test, Value: candidates[0].SourceMarker}); got != "" {
-			return got
+		// Exercise the real Output field before the decoder drops its text.
+		if encoder.Encode(map[string]any{"Action": "output", "Package": key.Package, "Test": key.Test, "Output": candidates[0].SourceMarker}) != nil {
+			return "internal_error"
+		}
+		if err := parseEvents(&prefix, ledger); err != nil {
+			return DecisionID(err)
 		}
 		return decisionOrAdmit(ledger.observe(testEvent{Action: "pass", Package: key.Package, Test: key.Test}))
 	}

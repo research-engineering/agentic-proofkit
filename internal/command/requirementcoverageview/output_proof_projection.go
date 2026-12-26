@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/research-engineering/agentic-proofkit/internal/command/requirementbinding"
 	"github.com/research-engineering/agentic-proofkit/internal/command/testevidenceinventory"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/compactproofcontract"
@@ -38,7 +39,34 @@ type admittedDeclaredWitnessRoute struct {
 	WitnessRouteID     string
 }
 
-func admitRequirementProofProjection(row map[string]any, proofMode string, entries []testevidenceinventory.Entry, context string) error {
+// A structured command declares at least one environment class. All of its
+// bindings must include that class. Conversely, any common class can witness
+// a possible declaration. The report does not retain the actual declaration.
+type commandEnvironmentSets map[string][][]string
+
+func (byCommand commandEnvironmentSets) validate() error {
+	for _, sets := range byCommand {
+		if len(sets) < 2 {
+			continue
+		}
+		// Each admitted list is sorted. Search from the shortest list without
+		// materializing the product of commands and environment classes.
+		shortest := slices.MinFunc(sets, func(a, b []string) int { return cmp.Compare(len(a), len(b)) })
+		if !slices.ContainsFunc(shortest, func(class string) bool {
+			for _, classes := range sets {
+				if _, found := slices.BinarySearch(classes, class); !found {
+					return false
+				}
+			}
+			return true
+		}) {
+			return fmt.Errorf("requirement coverage output scenarios sharing a command must have a common environment class")
+		}
+	}
+	return nil
+}
+
+func admitRequirementProofProjection(row map[string]any, proofMode string, entries []testevidenceinventory.Entry, byCommand commandEnvironmentSets, context string) error {
 	if proofMode == "compact" {
 		return admitCompactRequirementProofProjection(row, entries, stringValue(row["requirementId"]), context)
 	}
@@ -89,6 +117,9 @@ func admitRequirementProofProjection(row map[string]any, proofMode string, entri
 	for _, scenario := range scenarios {
 		expectedCommands = append(expectedCommands, scenario.commandIDs...)
 		expectedWitnesses = append(expectedWitnesses, scenario.witnessID)
+		for _, commandID := range scenario.commandIDs {
+			byCommand[commandID] = append(byCommand[commandID], scenario.environmentClasses)
+		}
 	}
 	if !slices.Equal(commandIDs, sortedUnique(expectedCommands)) {
 		return fmt.Errorf("%s commandIds are not derived from scenarios", context)
@@ -159,7 +190,6 @@ func admitCoverageScenarios(raw any, proofMode string, parentRequirementID strin
 		return nil, fmt.Errorf("%s must be an array", context)
 	}
 	result := make([]admittedCoverageScenario, 0, len(values))
-	previousID := ""
 	for index, rawScenario := range values {
 		record, ok := rawScenario.(map[string]any)
 		if !ok {
@@ -178,12 +208,10 @@ func admitCoverageScenarios(raw any, proofMode string, parentRequirementID strin
 		if err != nil {
 			return nil, err
 		}
-		if previousID != "" && previousID >= scenarioID {
-			return nil, fmt.Errorf("%s must be sorted and unique by scenarioId", context)
-		}
-		previousID = scenarioID
-
 		if proofMode == "compact" {
+			if index > 0 && result[index-1].scenarioID >= scenarioID {
+				return nil, fmt.Errorf("%s must be sorted and unique by scenarioId", context)
+			}
 			bindingVerifyCommands, err := admitProjectedCommands(record["bindingVerifyCommands"], scenarioContext+" bindingVerifyCommands")
 			if err != nil {
 				return nil, err
@@ -206,15 +234,11 @@ func admitCoverageScenarios(raw any, proofMode string, parentRequirementID strin
 			if scenarioSurfaceID != surfaceID {
 				return nil, fmt.Errorf("%s scenarioId must be scoped to surfaceId", scenarioContext)
 			}
-			bindingRecordID, err := admit.SHA256Ref(record["bindingRecordId"], scenarioContext+" bindingRecordId")
+			bindingRecordID, err := compactproofcontract.BindingRecordID(compactproofcontract.BindingIdentity{RequirementID: requirementID, ScenarioID: scenarioID, SurfaceID: surfaceID})
 			if err != nil {
 				return nil, err
 			}
-			expectedBindingRecordID, err := compactproofcontract.BindingRecordID(compactproofcontract.BindingIdentity{RequirementID: requirementID, ScenarioID: scenarioID, SurfaceID: surfaceID})
-			if err != nil {
-				return nil, err
-			}
-			if bindingRecordID != expectedBindingRecordID {
+			if record["bindingRecordId"] != bindingRecordID {
 				return nil, fmt.Errorf("%s bindingRecordId does not match its requirement, surface, and scenario identity", scenarioContext)
 			}
 			routes, err := admitDeclaredWitnessRoutes(record["declaredWitnessRoutes"], scenarioContext+" declaredWitnessRoutes")
@@ -248,19 +272,27 @@ func admitCoverageScenarios(raw any, proofMode string, parentRequirementID strin
 		if err != nil {
 			return nil, err
 		}
+		if len(commandIDs) == 0 || len(environmentClasses) == 0 {
+			return nil, fmt.Errorf("%s structured commandIds and environmentClasses must be non-empty", scenarioContext)
+		}
 		witnessID := stringValue(record["witnessId"])
-		witnessKind := stringValue(record["witnessKind"])
-		witnessPath := stringValue(record["witnessPath"])
 		if len(verifyCommands) != 0 {
 			return nil, fmt.Errorf("%s structured scenario must not project compact verify commands", scenarioContext)
 		}
 		if _, err := admit.RuleID(witnessID, scenarioContext+" witnessId"); err != nil {
 			return nil, err
 		}
-		if _, err := admit.RuleID(witnessKind, scenarioContext+" witnessKind"); err != nil {
+		// Each row retains one structured binding. The parent fixes requirementId.
+		if index > 0 {
+			previous := result[index-1]
+			if previous.scenarioID > scenarioID || previous.scenarioID == scenarioID && previous.witnessID >= witnessID {
+				return nil, fmt.Errorf("%s must be sorted and unique by scenarioId and witnessId", context)
+			}
+		}
+		if _, err := requirementbinding.WitnessKindShape().Admit(record["witnessKind"], scenarioContext+" witnessKind"); err != nil {
 			return nil, err
 		}
-		if _, err := admit.SafeRepoRelativePath(witnessPath, scenarioContext+" witnessPath"); err != nil {
+		if _, err := admit.RepoRelativePath(record["witnessPath"], scenarioContext+" witnessPath"); err != nil {
 			return nil, err
 		}
 		result = append(result, admittedCoverageScenario{
@@ -323,10 +355,6 @@ func admitDeclaredWitnessRoutes(raw any, context string) ([]admittedDeclaredWitn
 		if err := admit.KnownKeys(record, compactWitnessRouteKeys(), routeContext); err != nil {
 			return nil, err
 		}
-		bindingRecordID, err := admit.SHA256Ref(record["bindingRecordId"], routeContext+" bindingRecordId")
-		if err != nil {
-			return nil, err
-		}
 		requirementID, err := admit.RuleID(record["requirementId"], routeContext+" requirementId")
 		if err != nil {
 			return nil, err
@@ -342,30 +370,29 @@ func admitDeclaredWitnessRoutes(raw any, context string) ([]admittedDeclaredWitn
 		if scenarioSurfaceID != surfaceID {
 			return nil, fmt.Errorf("%s scenarioId must be scoped to surfaceId", routeContext)
 		}
-		expectedBindingRecordID, err := compactproofcontract.BindingRecordID(compactproofcontract.BindingIdentity{RequirementID: requirementID, ScenarioID: scenarioID, SurfaceID: surfaceID})
+		bindingRecordID, err := compactproofcontract.BindingRecordID(compactproofcontract.BindingIdentity{RequirementID: requirementID, ScenarioID: scenarioID, SurfaceID: surfaceID})
 		if err != nil {
 			return nil, err
 		}
-		if bindingRecordID != expectedBindingRecordID {
+		if record["bindingRecordId"] != bindingRecordID {
 			return nil, fmt.Errorf("%s bindingRecordId does not match its requirement, surface, and scenario identity", routeContext)
 		}
 		role, err := admit.Enum(record["role"], map[string]struct{}{compactproofcontract.FalsificationWitnessRole: {}, compactproofcontract.PositiveWitnessRole: {}}, routeContext+" role")
 		if err != nil {
 			return nil, err
 		}
-		selector, err := compactproofcontract.AdmitWitnessSelector(stringValue(record["selector"]), routeContext+" selector")
+		selector, err := compactproofcontract.AdmitWitnessSelector(record["selector"], routeContext+" selector")
 		if err != nil {
 			return nil, err
 		}
-		witnessRouteID, err := admit.SHA256Ref(record["witnessRouteId"], routeContext+" witnessRouteId")
+		if err := requireCanonicalWireString(record["selector"], selector, routeContext+" selector"); err != nil {
+			return nil, err
+		}
+		witnessRouteID, err := compactproofcontract.WitnessRouteID(bindingRecordID, role, selector)
 		if err != nil {
 			return nil, err
 		}
-		expectedRouteID, err := compactproofcontract.WitnessRouteID(bindingRecordID, role, selector)
-		if err != nil {
-			return nil, err
-		}
-		if witnessRouteID != expectedRouteID {
+		if record["witnessRouteId"] != witnessRouteID {
 			return nil, fmt.Errorf("%s witnessRouteId does not match its binding, role, and selector identity", routeContext)
 		}
 		if previousRouteID != "" && previousRouteID >= witnessRouteID {

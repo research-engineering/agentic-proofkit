@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/releasechannel"
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/releaseplatform"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/trustedpublisher"
 )
 
@@ -430,7 +431,7 @@ func TestPyPIRegistryEvidenceRequiresCanonicalAuthorityMetadata(t *testing.T) {
 
 func TestPyPIRegistryEvidenceAdmitsCompletePostPublishShape(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pypi-release.json")
-	writeFile(t, path, `{"artifactKind":"proofkit.pypi-registry-artifact-set.v1","schemaVersion":1,"authorityChannel":"pypi_registry_release","authorityValidator":"pypiregistry","registry":"https://pypi.org","source":"post-publish PyPI JSON API","packageName":"agentic-proofkit","packageVersion":"1.2.3","packages":[{"abiTag":"none","binarySha256":"bin","filename":"agentic_proofkit-1.2.3-py3-none-any.whl","name":"agentic-proofkit","packageType":"bdist_wheel","platformSuffix":"any","platformTag":"any","pythonTag":"py3","sha256":"def","url":"https://files.pythonhosted.org/packages/example.whl","version":"1.2.3","wheelTag":"py3-none-any"}],"nonClaims":["PyPI registry identity does not prove consumer installation."]}`)
+	writeFile(t, path, `{"artifactKind":"proofkit.pypi-registry-artifact-set.v1","schemaVersion":1,"authorityChannel":"pypi_registry_release","authorityValidator":"pypiregistry","registry":"https://pypi.org","source":"post-publish PyPI JSON API","packageName":"agentic-proofkit","packageVersion":"1.2.3","packages":[{"abiTag":"none","binarySha256":"bin","filename":"agentic_proofkit-1.2.3-py3-none-manylinux_2_17_x86_64.whl","name":"agentic-proofkit","packageType":"bdist_wheel","platformSuffix":"linux-x64","platformTag":"manylinux_2_17_x86_64","pythonTag":"py3","sha256":"def","url":"https://files.pythonhosted.org/packages/example.whl","version":"1.2.3","wheelTag":"py3-none-manylinux_2_17_x86_64"}],"nonClaims":["PyPI registry identity does not prove consumer installation."]}`)
 
 	out, err := optionalPyPIRegistrySet(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
@@ -649,10 +650,10 @@ func TestPyPIRegistryEvidenceRejectsDuplicateWheelSubstitution(t *testing.T) {
 	template := completePyPIRegistrySet().Packages[0]
 	local := &pythonPackageSet{PackageName: "agentic-proofkit", PackageVersion: "1.2.3"}
 	registryRecords := []pythonWheelRecord{}
-	for _, suffix := range []string{"any", "macosx_13_0_arm64", "manylinux_2_17_x86_64", "manylinux_2_17_aarch64"} {
+	for _, target := range releaseplatform.Targets() {
 		record := template
-		record.Filename = "agentic_proofkit-1.2.3-py3-none-" + suffix + ".whl"
-		record.PlatformSuffix = suffix
+		record.Filename = "agentic_proofkit-1.2.3-" + target.WheelTag + ".whl"
+		record.PlatformSuffix, record.PlatformTag, record.WheelTag = target.PlatformSuffix, target.PlatformTag, target.WheelTag
 		registryRecords = append(registryRecords, record)
 		record.PackageType, record.URL = "", ""
 		local.Packages = append(local.Packages, record)

@@ -591,6 +591,80 @@ func TestComposedCoverageMustRetainEachPathEvenWhenTheBindingIsMappedElsewhere(t
 	assertContainsFailure(t, report, "changed witness coverage missing binding "+id+" for "+negative)
 }
 
+func TestImpactCompositionPreservesExactPathIdentity(t *testing.T) {
+	const source = "docs/input.md"
+	for _, path := range []string{" " + source, source + " ", " "} {
+		t.Run("mirror/"+path, func(t *testing.T) {
+			input := validComposeInput(t)
+			input["generatedArtifactRules"] = []any{map[string]any{
+				"generatedPath": "docs/out.md ", "sourcePathPatterns": []any{source},
+			}}
+			for _, exact := range []bool{false, true} {
+				paths := []string{"docs/out.md ", path, path}
+				if exact {
+					paths = append(paths, source)
+				}
+				input["changedPathSources"] = []any{map[string]any{"sourceId": "diff", "paths": stringsToAny(paths)}}
+				output, code, err := Build(input)
+				if err != nil || code != 0 {
+					t.Fatalf("composition failed: %v, %d", err, code)
+				}
+				want := []string{"docs/out.md ", path}
+				if exact {
+					want = append(want, source)
+				}
+				sort.Strings(want)
+				assertStringArray(t, output["changedPaths"], want)
+				if output["generatedArtifactRules"].([]any)[0].(map[string]any)["generatedPath"] != "docs/out.md " {
+					t.Fatal("generated path lost its final space")
+				}
+				report, code, err := impact.Build(output)
+				if err != nil || (code == 0) != exact {
+					t.Fatalf("exact=%v: impact=%v, %d, %v", exact, report, code, err)
+				}
+				if !exact {
+					assertStringArray(t, report["failures"], []string{"changed generated mirror without source change: docs/out.md "})
+				}
+			}
+		})
+	}
+	for _, path := range []string{" tests/check.go", "tests/check.go ", "docs/risk-assessment.md", "inputs/task-validation.json"} {
+		t.Run("witness/"+path, func(t *testing.T) {
+			input := validComposeInput(t)
+			input["proofLikePathPolicy"].(map[string]any)["proofLikePathPatterns"] = []any{path}
+			input["changedPathSources"] = []any{map[string]any{"sourceId": "diff", "paths": []any{path}}}
+			for _, key := range []string{"baseCompactProofContract", "currentCompactProofContract"} {
+				binding := input[key].(map[string]any)["bindings"].([]any)[0].([]any)
+				binding[7] = witness(path+"::positive", 0)
+			}
+			output, code, err := Build(input)
+			if err != nil || code != 0 {
+				t.Fatalf("composition failed: %v, %d", err, code)
+			}
+			assertStringArray(t, output["proofLikePaths"], []string{path})
+			report, code, err := impact.Build(output)
+			if err != nil || code != 0 || len(report["obligations"].([]any)) != 1 {
+				t.Fatalf("impact=%v, %d, %v", report, code, err)
+			}
+			obligation := report["obligations"].([]any)[0].(map[string]any)
+			assertStringArray(t, obligation["changeReasons"], []string{"proof_witness_changed"})
+			if obligation["witnessRoutes"].([]any)[0].(map[string]any)["selector"] != path+"::positive" {
+				t.Fatalf("wrong witness route: %v", obligation)
+			}
+			// A move to a name differing only by whitespace is a binding delta
+			// even when neither witness file is in the caller's change set.
+			base := input["baseCompactProofContract"].(map[string]any)["bindings"].([]any)[0].([]any)
+			base[7] = witness("tests/check.go::positive", 0)
+			input["changedPathSources"] = []any{map[string]any{"sourceId": "diff", "paths": input["proofBindingSourcePaths"]}}
+			output, code, err = Build(input)
+			if err != nil || code != 0 {
+				t.Fatalf("binding move failed: %v, %d", err, code)
+			}
+			assertStringArray(t, output["changedBindingRecordIds"], []string{bindingRecordID(t, "REQ-PROOFKIT-IMPACT-001", "proofkit.impact.surface::scenario_one")})
+		})
+	}
+}
+
 func TestBuildRetainsUnicodeProofLikePaths(t *testing.T) {
 	input := validComposeInput(t)
 	input["changedPathSources"] = []any{map[string]any{"sourceId": "git_diff", "paths": []any{"tests/\u00e9preuve.go"}}}
@@ -609,6 +683,34 @@ func TestBuildRetainsUnicodeProofLikePaths(t *testing.T) {
 		t.Fatalf("impact.Build() exit=%d error=%v report=%#v, want unbound proof failure", reportExit, err, report)
 	}
 	assertContainsFailure(t, report, "proof changes without parent record need a rationale")
+}
+
+func TestUncoveredGeneratedPathsSurviveImpactAdmission(t *testing.T) {
+	for _, paths := range [][]string{
+		{" docs/generated.md", "docs/generated.md", "docs/generated.md "},
+		{"docs/risk-assessment.md", "inputs/task-validation.json"},
+		{" ", "\u00a0", "\u2003"},
+	} {
+		t.Run(paths[0], func(t *testing.T) {
+			input := validComposeInput(t)
+			policy := input["generatedArtifactPolicyState"].(map[string]any)
+			policy["uncoveredGeneratedPaths"] = stringsToAny(paths)
+			composed, code, err := Build(input)
+			if err != nil || code != 0 {
+				t.Fatalf("composition failed for %q: %d, %v", paths, code, err)
+			}
+			want := make([]string, len(paths))
+			for i, path := range paths {
+				want[i] = "uncovered generated artifact path: " + path
+			}
+			assertStringArray(t, composed["preexistingFailures"], want)
+			report, code, err := impact.Build(cloneAny(t, composed))
+			if err != nil || code != 1 || report["impactState"] != "failed" {
+				t.Fatalf("expected a downstream failure report: %d, %v", code, err)
+			}
+			assertStringArray(t, report["failures"], want)
+		})
+	}
 }
 
 func TestBuildProjectsGeneratedArtifactPolicyFailures(t *testing.T) {

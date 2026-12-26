@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -48,11 +47,7 @@ func installedREADMEWorkflowRoutes(content string) ([]string, error) {
 	return strings.Fields(blocks[0].commands[0]), nil
 }
 
-func verifyInstalledREADMEWorkflow(consumer string) (returnErr error) {
-	readme, err := os.ReadFile(filepath.Join(consumer, filepath.FromSlash(installedNPMPackageRelativeRoot), installedNPMReadmeRelativePath))
-	if err != nil {
-		return fmt.Errorf("read installed README workflow: %w", err)
-	}
+func verifyInstalledREADMEWorkflow(consumer string, readme []byte) (returnErr error) {
 	args, err := installedREADMEWorkflowRoutes(string(readme))
 	if err != nil {
 		return err

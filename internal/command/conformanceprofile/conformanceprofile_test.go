@@ -486,3 +486,91 @@ func TestMarkdownEscapesAdmittedEnvironmentClasses(t *testing.T) {
 		t.Fatalf("caller environment became Markdown syntax:\n%s", output)
 	}
 }
+
+func TestConformanceEffectiveWitnessFacts(t *testing.T) {
+	for _, test := range []struct {
+		name, bindingField, witnessField, failure string
+	}{
+		{"commands from witnesses", "verifyCommands", "", ""},
+		{"environments from witnesses", "requiredEnvironmentClasses", "", ""},
+		{"commands from binding", "", "verifyCommands", ""},
+		{"environments from binding", "", "environmentClasses", ""},
+		{"other witness cannot supply commands", "verifyCommands", "verifyCommands", "falsification witness has no effective verify commands"},
+		{"other witness cannot supply environments", "requiredEnvironmentClasses", "environmentClasses", "falsification witness has no effective environment classes"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := validConformanceProfileInput()
+			proof := input["proofContract"].(map[string]any)
+			binding := proof["bindings"].([]any)[0].(map[string]any)
+			if test.bindingField != "" {
+				binding[test.bindingField] = []any{}
+			}
+			if test.witnessField != "" {
+				binding["witnessRefs"].([]any)[0].(map[string]any)[test.witnessField] = []any{}
+			}
+			result, err := BuildProfile(input, "local")
+			if err != nil {
+				t.Fatal(err)
+			}
+			check, code, err := BuildVerification(input)
+			if err != nil || result.ExitCode != code {
+				t.Fatalf("profile and verification disagree: %#v %#v %v", result, check, err)
+			}
+			if test.failure == "" {
+				if code != 0 || result.ProfileReport.CommandCount == 0 || len(result.ProfileReport.EnvironmentClasses) != 1 {
+					t.Fatalf("effective facts lost: %#v", result.ProfileReport)
+				}
+			} else if code != 1 || !strings.Contains(strings.Join(result.ProfileReport.Failures, "\n"), test.failure) {
+				t.Fatalf("missing %q: %#v", test.failure, result.ProfileReport)
+			}
+		})
+	}
+}
+
+func TestConformanceChecksSelectedPreconditionedClasses(t *testing.T) {
+	for _, test := range []struct {
+		class, policy, want string
+		allowRemote         bool
+	}{
+		{"remote-ci", "allow_preconditioned", "unallowed environment remote-ci", false},
+		{"unknown-ci", "allow_preconditioned", "unknown environment class unknown-ci", false},
+		{"remote-ci", "allow_preconditioned", "", true},
+		{"remote-ci", "local_only", "local-only profile selects preconditioned surface", true},
+	} {
+		t.Run(test.policy+"/"+test.class, func(t *testing.T) {
+			input := validConformanceProfileInput()
+			policy := input["policy"].(map[string]any)
+			policy["knownEnvironmentClasses"] = []any{"local-go", "remote-ci"}
+			policy["failOnUnusedAllowedEnvironmentClass"] = false
+			profile := input["manifest"].(map[string]any)["profiles"].([]any)[0].(map[string]any)
+			profile["preconditionPolicy"] = test.policy
+			if test.allowRemote {
+				profile["allowedEnvironmentClasses"] = []any{"local-go", "remote-ci"}
+			}
+			input["proofContract"].(map[string]any)["surfaces"].([]any)[0].(map[string]any)["preconditionedEnvironmentClasses"] = []any{test.class}
+			result, err := BuildProfile(input, "local")
+			if err != nil || (result.ExitCode == 0) != (test.want == "") || !strings.Contains(strings.Join(result.ProfileReport.Failures, "\n"), test.want) {
+				t.Fatalf("profile precondition %q: %#v %v", test.want, result, err)
+			}
+		})
+	}
+}
+
+func TestConformancePreservesSelectorPath(t *testing.T) {
+	binding := conformanceBindingFixture("go test ./...", "surface.local::scenario")
+	ref := binding["witnessRefs"].([]any)[0].(map[string]any)
+	selector := " " + ref["selector"].(string)
+	ref["selector"] = selector
+	if _, err := bindingFrom(binding); err == nil {
+		t.Fatal("leading space in a selector path reused the original route")
+	}
+	id, err := compactproofcontract.WitnessRouteID(binding["bindingRecordId"].(string), ref["role"].(string), selector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref["witnessRouteId"] = id
+	got, err := bindingFrom(binding)
+	if err != nil || got.WitnessRefs[0].Selector != selector {
+		t.Fatalf("selector path lost: %#v %v", got, err)
+	}
+}

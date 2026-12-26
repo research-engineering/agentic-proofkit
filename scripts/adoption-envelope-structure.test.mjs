@@ -18,8 +18,9 @@ const aggregateCondition = (agent, manifest, mode, pilot) =>
 const guidanceIds = [0, 1, 2, 3, 4, 5, 6, 7].map(mask => `${String(mask + 3).padStart(2, '0')}-guidance-${mask.toString(2).padStart(3, '0')}`);
 const expected = {
   'adoption-contract-envelope/input': {
-    id: 'proofkit.adoption-contract-envelope.input.v4.json-schema', contractId: 'proofkit.adoption-contract-envelope.input.v4', schemaVersion: 2, rootType: 'object',
-    predecessor: 'proofkit.adoption-contract-envelope.input.v3.json-schema',
+    id: 'proofkit.adoption-contract-envelope.input.v5.json-schema', contractId: 'proofkit.adoption-contract-envelope.input.v5', schemaVersion: 2, rootType: 'object',
+    predecessors: ['proofkit.adoption-contract-envelope.input.v2.root-shape', 'proofkit.adoption-contract-envelope.input.v3.root-shape',
+      'proofkit.adoption-contract-envelope.input.v3.json-schema', 'proofkit.adoption-contract-envelope.input.v4.json-schema'],
     variants: [['01-adoption', ['--mode adoption']], ['02-bootstrap', ['--mode bootstrap']],
       ...guidanceIds.map((id, mask) => [id, [`--mode guidance; guidance-mode override=${Boolean(mask & 1)}, checked-scope override=${Boolean(mask & 2)}, touched-rule-id override=${Boolean(mask & 4)}`]]),
       ['11-pilot-all', ['--mode pilot --pilot all']], ['12-pilot-first', ['--mode pilot --pilot first', '--mode pilot without --pilot (defaults first)']],
@@ -27,7 +28,7 @@ const expected = {
   },
   'adoption-contract-envelope/output': {
     id: 'proofkit.adoption-contract-envelope.output.v2.json-schema', contractId: 'proofkit.adoption-contract-envelope.output.v2', schemaVersion: 1, rootType: 'union',
-    predecessor: 'proofkit.adoption-contract-envelope.output.v1.json-schema',
+    predecessors: ['proofkit.adoption-contract-envelope.output.v1.json-schema'],
     variants: [['01-adoption-report', [aggregateCondition('absent', 'absent', 'adoption', 'absent')]],
       ['02-bootstrap', [aggregateCondition('absent', 'absent', 'bootstrap', 'absent')]],
       ['03-bootstrap-agent', [aggregateCondition('present', 'absent', 'bootstrap', 'absent')]],
@@ -42,17 +43,17 @@ const expected = {
   },
   'adoption-workflow-plan/input': {
     id: 'proofkit.adoption-workflow-plan.input.v1.json-schema', contractId: 'proofkit.adoption-workflow-plan.input.v1', schemaVersion: 1, rootType: 'object',
-    predecessor: 'proofkit.adoption-workflow-plan.input.v1.root-shape',
+    predecessors: ['proofkit.adoption-workflow-plan.input.v1.root-shape'],
     variants: [['01-contract-envelope', ['--contract-envelope']], ['02-direct', ['without --contract-envelope']]],
   },
   'adoption-workflow-plan/output': {
     id: 'proofkit.adoption-workflow-plan.output.v2.json-schema', contractId: 'proofkit.adoption-workflow-plan.output.v2', schemaVersion: 1, rootType: 'object',
-    predecessor: 'proofkit.adoption-workflow-plan.output.v1.json-schema',
+    predecessors: ['proofkit.adoption-workflow-plan.output.v1.json-schema'],
     variants: [['01-agent-envelope', ['--agent-envelope']], ['02-workflow-plan', ['without --agent-envelope']]],
   },
   'pilot-admission/input': {
     id: 'proofkit.pilot-admission.input.v2.json-schema', contractId: 'proofkit.pilot-admission.input.v2', schemaVersion: 2, rootType: 'object',
-    predecessor: 'proofkit.pilot-admission.input.v2.root-shape',
+    predecessors: ['proofkit.pilot-admission.input.v2.root-shape'],
     variants: [['01-contract-all', ['--contract-envelope --pilot all']],
       ['02-contract-first', ['--contract-envelope --pilot first', '--contract-envelope without --pilot (defaults first)']],
       ['03-contract-stack-diverse', ['--contract-envelope --pilot stack-diverse', '--contract-envelope --stack-diverse']],
@@ -61,7 +62,7 @@ const expected = {
   },
   'pilot-admission/output': {
     id: 'proofkit.pilot-admission.output.v1.json-schema', contractId: 'proofkit.pilot-admission.output.v1', schemaVersion: 1, rootType: 'union',
-    predecessor: 'proofkit.pilot-admission.output.v1.root-shape',
+    predecessors: ['proofkit.pilot-admission.output.v1.root-shape'],
     variants: [['01-all', ['--contract-envelope --pilot all']], ['02-report', ['--contract-envelope --pilot first', '--contract-envelope --pilot stack-diverse',
       '--contract-envelope --stack-diverse', '--contract-envelope without --pilot (defaults first)', 'direct input']]],
   },
@@ -279,7 +280,9 @@ test('published identities, variant partitions and conditions are exact', () => 
     assert.equal(binding.schemaVersion, want.schemaVersion, key);
     assert.equal(binding.rootType, want.rootType, key); assert.equal(definition.rootType, want.rootType, key);
     assert.equal(definition.fieldTree.kind, 'structural_json_schema', key);
-    assert.equal(contract.contractDefinitions.some(row => row.definitionId === want.predecessor), false, key + ' predecessor retained');
+    for (const id of want.predecessors) {
+      assert.equal(contract.contractDefinitions.some(row => row.definitionId === id), false, key + ' predecessor retained: ' + id);
+    }
     assert.deepEqual(definition.fieldTree.variants.map(row => [row.variantId, row.when]), want.variants, key);
     for (const row of definition.fieldTree.variants) {
       const array = row.variantId === '01-all' || row.variantId === '07-pilot-all';

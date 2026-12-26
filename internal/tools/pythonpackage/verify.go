@@ -490,7 +490,7 @@ func verifyRecord(entries map[string]*zip.File, recordPath string) error {
 func verifyLocalPythonConsumer(recordsBySuffix map[string]wheelRecord, admittedWheels map[string][]byte) error {
 	target, err := currentTarget()
 	if err != nil {
-		return nil
+		return fmt.Errorf("local Python wheel smoke requires a supported platform: %w", err)
 	}
 	record, ok := recordsBySuffix[target.PlatformSuffix]
 	if !ok {
@@ -529,7 +529,7 @@ func verifyLocalPythonConsumer(recordsBySuffix map[string]wheelRecord, admittedW
 	if err != nil {
 		return fmt.Errorf("read source binary for installed wheel proof: %w", err)
 	}
-	return verifyInstalledPythonWheel(consumer, venvPython, wheelPath, expectedContract, expectedBinary, environment)
+	return verifyInstalledPythonWheel(consumer, venvPython, wheelPath, record.Version, expectedContract, expectedBinary, environment)
 }
 
 // materializeAdmittedWheel writes admitted wheel bytes to a private consumer
@@ -549,7 +549,7 @@ func materializeAdmittedWheel(consumer string, filename string, wheel []byte) (s
 	return path, nil
 }
 
-func verifyInstalledPythonWheel(consumer string, venvPython string, wheelPath string, expectedContract []byte, expectedBinary []byte, environment []string) error {
+func verifyInstalledPythonWheel(consumer string, venvPython string, wheelPath string, version string, expectedContract []byte, expectedBinary []byte, environment []string) error {
 	environment = pythonVerificationEnvironment(environment, nil)
 	if err := installPythonWheel(venvPython, wheelPath, environment); err != nil {
 		return err
@@ -579,6 +579,9 @@ func verifyInstalledPythonWheel(consumer string, venvPython string, wheelPath st
 	if !bytes.Contains(output, []byte("CLI/JSON is the public cross-language contract")) {
 		return fmt.Errorf("python console script smoke did not expose CLI contract")
 	}
+	if err := verifyInstalledPythonVersions(consumer, environment, venvPython, binPath, version); err != nil {
+		return err
+	}
 	if err := verifyInstalledPythonWorkflowSmokes(consumer, environment, venvPython, binPath); err != nil {
 		return err
 	}
@@ -587,6 +590,20 @@ func verifyInstalledPythonWheel(consumer string, venvPython string, wheelPath st
 	}
 	_, err = verifyInstalledPythonCarrier(consumer, environment, renderer, expectedContract, expectedBinary)
 	return err
+}
+
+func verifyInstalledPythonVersions(consumer string, environment []string, python, console, version string) error {
+	for _, candidate := range installedPythonWorkflowCarriers(consumer, environment, python, console) {
+		carrier := candidate.carrier
+		output, err := runCLIWithEnvironment(carrier.Directory, carrier.Environment, carrier.Executable, append(carrier.Prefix, "--version")...)
+		if err != nil {
+			return fmt.Errorf("run installed %s --version: %w", candidate.label, err)
+		}
+		if string(output) != packageName+" "+version+"\n" {
+			return fmt.Errorf("installed %s version differs from the package version", candidate.label)
+		}
+	}
+	return nil
 }
 
 func pipInstallArguments(wheelPath string) []string {

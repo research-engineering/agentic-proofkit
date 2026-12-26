@@ -615,8 +615,8 @@ func nativeStructures() []nativeStructure {
 		predecessors: []string{"proofkit.registry-consumer-proof-input-compose.input.v1.root-shape"}, commands: []string{"registry-consumer-proof-input-compose"},
 		schema: func() (map[string]any, error) { return registryconsumerinputcompose.InputStructure(), nil },
 	}, {
-		id: "proofkit.registry-consumer-proof-input-compose.output.v1.json-schema", direction: "output",
-		predecessors: []string{"proofkit.registry-consumer-proof-input-compose.output.v1.root-shape"}, commands: []string{"registry-consumer-proof-input-compose"},
+		id: "proofkit.registry-consumer-proof-input-compose.output.v2.json-schema", direction: "output", semanticVersion: 2,
+		predecessors: []string{"proofkit.registry-consumer-proof-input-compose.output.v1.root-shape", "proofkit.registry-consumer-proof-input-compose.output.v1.json-schema"}, commands: []string{"registry-consumer-proof-input-compose"},
 		schema: func() (map[string]any, error) { return registryconsumerinputcompose.OutputStructure(), nil },
 	}, {
 		id: "proofkit.producer-policy-self-proof.input.v1.json-schema", direction: "input",
@@ -731,8 +731,8 @@ func nativeStructures() []nativeStructure {
 		predecessors: []string{"proofkit.gradual-adoption.output.v1.root-shape"}, commands: []string{"gradual-adoption"},
 		schema: func() (map[string]any, error) { return gradualadoption.OutputStructure(), nil },
 	}, {
-		id: "proofkit.gradual-adoption-guidance.input.v2.json-schema", direction: "input", aggregateVersion: "1", semanticVersion: 2,
-		predecessors: []string{"proofkit.gradual-adoption-guidance.input.v1.root-shape", "proofkit.gradual-adoption-guidance.input.v1.json-schema"}, commands: []string{"gradual-adoption-guidance"},
+		id: "proofkit.gradual-adoption-guidance.input.v3.json-schema", direction: "input", aggregateVersion: "1", semanticVersion: 3,
+		predecessors: []string{"proofkit.gradual-adoption-guidance.input.v1.root-shape", "proofkit.gradual-adoption-guidance.input.v1.json-schema", "proofkit.gradual-adoption-guidance.input.v2.json-schema"}, commands: []string{"gradual-adoption-guidance"},
 		variants: gradualGuidanceInputVariants(),
 	}, {
 		id: "proofkit.gradual-adoption-guidance.output.v2.json-schema", direction: "output", aggregateVersion: "1", semanticVersion: 2,
@@ -845,12 +845,12 @@ func nativeStructures() []nativeStructure {
 			{id: "03-one-shot-submitted", when: "--open; --serve; --session-mode one-shot-question; state=submitted", schema: requirementbrowser.SubmittedOutputStructure},
 		},
 	}, {
-		id: "proofkit.capability-map-admission.input.v1.json-schema", direction: "input",
-		predecessors: []string{"proofkit.capability-map-admission.input.v1.root-shape"}, commands: []string{"capability-map-admission"},
+		id: "proofkit.capability-map-admission.input.v2.json-schema", direction: "input", semanticVersion: 2,
+		predecessors: []string{"proofkit.capability-map-admission.input.v1.json-schema"}, commands: []string{"capability-map-admission"},
 		schema: func() (map[string]any, error) { return capabilitymapadmission.InputStructure(), nil },
 	}, {
-		id: "proofkit.capability-map-admission.output.v1.json-schema", direction: "output",
-		predecessors: []string{"proofkit.capability-map-admission.output.v1.root-shape"}, commands: []string{"capability-map-admission"},
+		id: "proofkit.capability-map-admission.output.v2.json-schema", direction: "output", semanticVersion: 2,
+		predecessors: []string{"proofkit.capability-map-admission.output.v1.json-schema"}, commands: []string{"capability-map-admission"},
 		schema: func() (map[string]any, error) { return capabilitymapadmission.OutputStructure(), nil },
 	}, {
 		id: "proofkit.deployment-evidence-admission.input.v1.json-schema", direction: "input",
@@ -861,8 +861,8 @@ func nativeStructures() []nativeStructure {
 		predecessors: []string{"proofkit.deployment-evidence-admission.output.v1.root-shape"}, commands: []string{"deployment-evidence-admission"},
 		schema: func() (map[string]any, error) { return deploymentevidenceadmission.OutputStructure(), nil },
 	}, {
-		id: "proofkit.repo-profile-admission.input.v1.json-schema", direction: "input", optionalInputVersion: true,
-		predecessors: []string{"proofkit.repo-profile-admission.input.v1.root-shape"}, commands: []string{"repo-profile-admission"},
+		id: "proofkit.repo-profile-admission.input.v2.json-schema", direction: "input", optionalInputVersion: true, semanticVersion: 2,
+		predecessors: []string{"proofkit.repo-profile-admission.input.v1.json-schema"}, commands: []string{"repo-profile-admission"},
 		schema: func() (map[string]any, error) { return repoprofileadmission.InputStructure(), nil },
 	}, {
 		id: "proofkit.repo-profile-admission.output.v1.json-schema", direction: "output",
@@ -953,8 +953,8 @@ func nativeStructures() []nativeStructure {
 			}, schema: func() (map[string]any, error) { return pilotadmission.ReportStructure(), nil }},
 		},
 	}, {
-		id: "proofkit.adoption-contract-envelope.input.v4.json-schema", direction: "input", aggregateVersion: "2", semanticVersion: 4,
-		predecessors: []string{"proofkit.adoption-contract-envelope.input.v2.root-shape", "proofkit.adoption-contract-envelope.input.v3.root-shape", "proofkit.adoption-contract-envelope.input.v3.json-schema"}, commands: []string{"adoption-contract-envelope"},
+		id: "proofkit.adoption-contract-envelope.input.v5.json-schema", direction: "input", aggregateVersion: "2", semanticVersion: 5,
+		predecessors: []string{"proofkit.adoption-contract-envelope.input.v2.root-shape", "proofkit.adoption-contract-envelope.input.v3.root-shape", "proofkit.adoption-contract-envelope.input.v3.json-schema", "proofkit.adoption-contract-envelope.input.v4.json-schema"}, commands: []string{"adoption-contract-envelope"},
 		variants: adoptionContractInputVariants(),
 	}, {
 		id: "proofkit.adoption-contract-envelope.output.v2.json-schema", direction: "output", aggregateVersion: "1", semanticVersion: 2, conditionModel: "cli_flag_conjunction_v1",

@@ -1,23 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestPythonBuilderOutputBoundaryOrdinaryControl(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("PATH", "")
-	platform := writePythonBoundaryFixture(t, testPackageManifest("1.2.3"))
+	platform := writeVersionedPythonBoundaryFixture(t)
 	writePythonBoundaryFile(t, "artifacts/pypi/old-output", "old wheel")
 	writePythonBoundaryFile(t, "artifacts/unrelated", "unrelated artifact")
 	writePythonBoundaryFile(t, "artifacts/pypi/python-packages.json", "old report")
 
 	if err := run([]string{"build-current"}); err != nil {
-		t.Fatalf("ordinary build from synthetic binary and sources: %v", err)
+		t.Fatalf("ordinary build from versioned binary and sources: %v", err)
 	}
 	if _, err := os.Lstat("artifacts/pypi/old-output"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("ordinary build did not reset old output: %v", err)
@@ -37,6 +38,47 @@ func TestPythonBuilderOutputBoundaryOrdinaryControl(t *testing.T) {
 	}
 	if report.PackageVersion != "1.2.3" || len(report.Packages) != 1 || report.Packages[0].Filename != filepath.Base(wheel) {
 		t.Fatal("ordinary build did not replace the old report with the selected wheel")
+	}
+}
+
+func writeVersionedPythonBoundaryFixture(t *testing.T) target {
+	t.Helper()
+	manifest := testPackageManifest("1.2.3")
+	platform := writePythonBoundaryFixture(t, manifest)
+	writePythonBoundaryFile(t, "go.mod", "module github.com/research-engineering/agentic-proofkit\n\ngo 1.27\n")
+	writePythonBoundaryFile(t, "internal/app/app.go", "package app\nvar buildVersion = \"(devel)\"\nfunc Version() string { return buildVersion }\n")
+	writePythonBoundaryFile(t, "cmd/agentic-proofkit/main.go", "package main\nimport \"github.com/research-engineering/agentic-proofkit/internal/app\"\nfunc main(){println(app.Version())}\n")
+	binary, err := buildCLIReference(t.Context(), ".", t.TempDir(), platform, manifest.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(platform.BinaryPath, binary, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return platform
+}
+
+func TestPythonBuilderRejectsManifestVersionDrift(t *testing.T) {
+	t.Chdir(t.TempDir())
+	platform := writeVersionedPythonBoundaryFixture(t)
+	before, err := os.ReadFile(platform.BinaryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(testPackageManifest("1.2.4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePythonBoundaryFile(t, "package.json", string(manifest))
+	if err := run([]string{"build-current"}); err == nil || !strings.Contains(err.Error(), "differs from the current versioned source build") {
+		t.Fatalf("version-only change accepted or failed for another reason: %v", err)
+	}
+	after, err := os.ReadFile(platform.BinaryPath)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("reference build changed dist: %v", err)
+	}
+	if files, err := os.ReadDir("artifacts/pypi"); err != nil || len(files) != 0 {
+		t.Fatalf("inconsistent wheel or report emitted: %v, %v", files, err)
 	}
 }
 

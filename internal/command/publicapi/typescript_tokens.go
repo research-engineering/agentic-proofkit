@@ -1,6 +1,10 @@
 package publicapi
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 type tsTokenKind uint8
 
@@ -96,6 +100,13 @@ func (s *tsTokens) lex() tsToken {
 		if c == ' ' || c == '\t' || c == '\v' || c == '\f' {
 			s.pos++
 			continue
+		}
+		if c >= utf8.RuneSelf {
+			r, size := utf8.DecodeRuneInString(s.source[s.pos:])
+			if r == '\ufeff' || unicode.Is(unicode.Zs, r) {
+				s.pos += size
+				continue
+			}
 		}
 		if strings.HasPrefix(s.source[s.pos:], "//") {
 			s.pos += 2
@@ -244,7 +255,9 @@ func (s *tsTokens) quoted(quote byte) {
 			}
 			continue
 		}
-		if quote != '`' && tsLineWidth(s.source, s.pos) != 0 {
+		// LS and PS are literal content inside quoted strings, while
+		// they still delimit statements and line comments outside them.
+		if quote != '`' && (c == '\n' || c == '\r') {
 			s.fail("quoted strings must terminate before an unescaped newline")
 			return
 		}

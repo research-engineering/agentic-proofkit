@@ -64,7 +64,7 @@ func validateCIBrowserVisualJob(workflow githubWorkflow, referenceImage string) 
 		{Name: "Checkout", Uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", With: map[string]any{"persist-credentials": false}},
 		{Name: "Setup Node", Uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", With: map[string]any{"node-version": "26.11.1", "package-manager-cache": false}},
 		{Name: "Install verified npm", Uses: "./.github/actions/setup-verified-npm"},
-		{Name: "Setup Go", Uses: "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e", With: map[string]any{"go-version-file": "go.mod", "cache": true}},
+		{Name: "Setup Go", Uses: "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", With: map[string]any{"go-version-file": "go.mod", "cache": true}},
 		{Name: "Install locked browser tooling", Run: "npm ci --ignore-scripts"},
 		{Name: "Run visual reference proof", Run: "npm run browser:visual -- --require-reference-environment"},
 		{Name: "Upload visual reference captures", If: "${{ always() }}", Uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", With: map[string]any{

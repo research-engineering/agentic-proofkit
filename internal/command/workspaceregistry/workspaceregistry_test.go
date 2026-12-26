@@ -186,3 +186,78 @@ func TestAdmittedRootScriptNamesAbsenceIsNotAnEmptyAllowlist(t *testing.T) {
 		})
 	}
 }
+
+func TestDeclaredScriptOptionForms(t *testing.T) {
+	for _, test := range []struct {
+		command string
+		issue   string
+	}{
+		{"--filter @example/alpha test", ""},
+		{"--filter=@example/alpha test", ""},
+		{"--filter @example/missing test", "targets missing package @example/missing"},
+		{"--filter=@example/missing test", "targets missing package @example/missing"},
+		{"--filter='@example/missing'", "targets missing package @example/missing"},
+		{"--other-filter=@example/missing", ""},
+		{"--filter-extra=@example/missing", ""},
+		{"--filter=@external/other", ""},
+		{"--filter=@example/alpha --filter=@example/missing", "targets missing package @example/missing"},
+		{"--package=@example/alpha", ""},
+		{"--package @example/other", "must target itself, not @example/other"},
+		{"--package=@example/other", "must target itself, not @example/other"},
+	} {
+		t.Run(test.command, func(t *testing.T) {
+			input := validWorkspaceRegistryInput()
+			script := input["packages"].([]any)[0].(map[string]any)["scripts"].([]any)[0].(map[string]any)
+			script["command"] = "bun run " + test.command
+			r, code, err := Build(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.issue == "" {
+				if code != 0 || r.State != "passed" || len(r.Diagnostics) != 0 {
+					t.Fatalf("unexpected failure: %#v", r)
+				}
+			} else if code != 1 || r.State != "failed" || len(r.Diagnostics) != 1 || !strings.Contains(r.Diagnostics[0].Value.(string), test.issue) {
+				t.Fatalf("missing issue %q in %#v", test.issue, r)
+			}
+		})
+	}
+}
+
+func TestRootOnlyWorkspace(t *testing.T) {
+	for _, test := range []struct {
+		name                    string
+		packages, known, script bool
+	}{
+		{name: "root only"},
+		{name: "undeclared package", packages: true},
+		{name: "missing package", known: true},
+		{name: "root policy still enforced", script: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := validWorkspaceRegistryInput()
+			if !test.packages {
+				input["packages"] = []any{}
+			}
+			if !test.known {
+				input["knownPackageNames"] = []any{}
+			}
+			if !test.script {
+				input["root"].(map[string]any)["scripts"] = []any{}
+			} else {
+				input["root"].(map[string]any)["scripts"].([]any)[0].(map[string]any)["command"] = "bun run --filter=@example/missing test"
+			}
+			record, code, err := Build(input)
+			failed := test.packages || test.known || test.script
+			if err != nil || (code == 1) != failed || (record.State == "failed") != failed {
+				t.Fatalf("root-only admission: %#v %d %v", record, code, err)
+			}
+			if !failed && record.Summary["checkedItemCount"] != 0 {
+				t.Fatal("empty workspace acquired synthetic checks")
+			}
+			if err := OutputShape().CheckGenerated(record.JSONValue(), "workspace registry"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

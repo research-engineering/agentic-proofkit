@@ -38,20 +38,20 @@ func InputShape() jsonshape.Shape {
 	})
 	witness := func(role string) jsonshape.Shape {
 		return jsonshape.RequiredObject(witnessRefKeys, map[string]jsonshape.Shape{
-			"environmentClasses": texts(1), "resolutionOrderIndex": jsonshape.IntegerRange(0, compactproofcontract.MaxResolutionOrderIndex),
-			"role": jsonshape.StringLiteral(role), "selector": text, "verifyCommands": texts(1), "witnessRouteId": digestRefShape(),
+			"environmentClasses": texts(0), "resolutionOrderIndex": jsonshape.IntegerRange(0, compactproofcontract.MaxResolutionOrderIndex),
+			"role": jsonshape.StringLiteral(role), "selector": text, "verifyCommands": texts(0), "witnessRouteId": digestRefShape(),
 		})
 	}
 	falsification, positive := witness(compactproofcontract.FalsificationWitnessRole), witness(compactproofcontract.PositiveWitnessRole)
 	binding := jsonshape.RequiredObject(bindingKeys, map[string]jsonshape.Shape{
 		"bindingRecordId": digestRefShape(), "blockingStatus": id, "declaredMutationResistanceClaimId": id,
-		"invariantRole": id, "ownedInvariant": id, "requiredEnvironmentClasses": texts(1), "requirementId": id,
-		"scenarioId": scenarioShape(), "surfaceId": id, "verifyCommands": texts(1),
+		"invariantRole": id, "ownedInvariant": id, "requiredEnvironmentClasses": texts(0), "requirementId": id,
+		"scenarioId": scenarioShape(), "surfaceId": id, "verifyCommands": texts(0),
 		// Exactly one witness per role, in either caller order.
 		"witnessRefs": jsonshape.OneOf(jsonshape.Tuple(falsification, positive), jsonshape.Tuple(positive, falsification)),
 	})
 	surface := jsonshape.RequiredObject(surfaceKeys, map[string]jsonshape.Shape{
-		"preconditionedEnvironmentClasses": texts(0), "requiredEnvironmentClasses": texts(1), "surfaceId": id,
+		"preconditionedEnvironmentClasses": texts(0), "requiredEnvironmentClasses": texts(0), "surfaceId": id,
 	})
 	proofContract := jsonshape.RequiredObject(proofContractKeys, map[string]jsonshape.Shape{
 		"bindings": jsonshape.Array(binding, 0), "contractId": text, "declarationKind": jsonshape.StringLiteral(proofContractDeclarationKind),
@@ -67,7 +67,7 @@ func InputStructure() map[string]any {
 	binding := schema["properties"].(map[string]any)["proofContract"].(map[string]any)["properties"].(map[string]any)["bindings"].(map[string]any)["items"].(map[string]any)
 	scenario := binding["properties"].(map[string]any)["scenarioId"].(map[string]any)
 	scenario["allOf"] = []any{map[string]any{"pattern": ScenarioBoundShape().JSONSchema()["pattern"]}}
-	schema["description"] = "One record serves --list, --profile and --verify. Under --list and --profile a native admission refusal exits 1 with stderr and empty stdout; under --verify the same refusal becomes a failed verification report carrying the admission message, so this structure is the precondition for semantic verification rather than a --verify refusal predicate. All root, policy, manifest, profile, proof-contract, surface, binding and witness fields are required and nonnull except root profileId (optional nonnull text; the public CLI always selects the profile with --profile) and failOnUnusedAllowedEnvironmentClass (optional nonnull boolean, default true). Text trims Unicode whitespace, must be nonblank and contains no NUL. Policy, manifest, profile, surface-requirement, binding and witness lists are nonempty except optionalSurfaceIds and preconditionedEnvironmentClasses; manifest profiles, surfaces and bindings may be empty. Profile IDs are lowercase dash-separated RuleIDs and preconditionPolicy is a trimmed allow_preconditioned or local_only. Binding and witness route IDs are trimmed sha256 references; scenario IDs are trimmed surface_id::stable_anchor RuleID pairs whose components are each at most 256 bytes; every binding has exactly one falsification and one positive witness in either order. Native admission owns secret-like text, timestamp-like identifiers, already-sorted unique policy/manifest/profile lists after trimming, manifest equality with expectedManifest, local-within-known environment classes, required/optional surface disjointness, display-only commands, repository-relative witness selectors, scenario surface scoping, sorted unique surfaces and binding identities, binding surface references, canonical integer tokens and the v2 binding-record and witness-route identity digests. Commands are never executed."
+	schema["description"] = "One record serves --list, --profile and --verify. Under --list and --profile a native admission refusal exits 1 with stderr and empty stdout; under --verify the same refusal becomes a failed verification report carrying the admission message, so this structure is the precondition for semantic verification rather than a --verify refusal predicate. All root, policy, manifest, profile, proof-contract, surface, binding and witness fields are required and nonnull except root profileId (optional nonnull text; the public CLI always selects the profile with --profile) and failOnUnusedAllowedEnvironmentClass (optional nonnull boolean, default true). Ordinary text trims Unicode whitespace, must be nonblank and contains no NUL. Witness selector paths retain exact spelling. Policy, manifest and profile lists are nonempty except optionalSurfaceIds and profiles. Resolver surfaces, bindings and their command and environment lists may be empty. For each selected binding, each witness needs at least one command and one environment class from its own or the shared binding facts. Selected surface requirements and preconditions must be known and allowed. Surface declarations alone do not count as used environments. The local_only policy excludes preconditioned surfaces. Profile IDs are lowercase dash-separated RuleIDs and preconditionPolicy is a trimmed allow_preconditioned or local_only. Binding and witness route IDs are trimmed sha256 references; scenario IDs are trimmed surface_id::stable_anchor RuleID pairs whose components are each at most 256 bytes; every binding has exactly one falsification and one positive witness in either order. Native admission owns secret-like text, timestamp-like identifiers, already-sorted unique policy/manifest/profile lists after trimming, manifest equality with expectedManifest, local-within-known environment classes, required/optional surface disjointness, display-only commands, repository-relative witness selectors, scenario surface scoping, sorted unique surfaces and binding identities, binding surface references, canonical integer tokens and the v2 binding-record and witness-route identity digests. Commands are never executed."
 	return schema
 }
 

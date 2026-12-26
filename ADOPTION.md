@@ -54,6 +54,21 @@ Stable authority channel ids:
 | `pypi_registry_release` | PyPI JSON identity captured after publish or exact existing-byte match | consumer install proof, rollout |
 | `github_release_archive` | GitHub Release asset inventory, checksums, SBOM, and retained release metadata | package-manager dependency authority |
 
+For a local tarball pilot, keep `dependencyPinType=file_tarball` and
+`registryAuthority=null`. Omit the registry dry-run proof. Supply the actual
+manifest facts. A private package has no publish registry. The public Proofkit
+package uses `manifestPrivate=false` and the public npm registry. A manifest
+that permits publication gives the installation no registry authority.
+
+For the external consumer, keep the path and SHA-256 of the original npm pack
+metadata. Project its single record to `filename`, `name`, `version`, `shasum`,
+`integrity` and `files`. Omit npm's optional `id`. Build the list of file
+objects from the verified tarball, removing the leading `package/` component
+from each regular file path. Do not substitute a source-tree file list.
+Compute `releaseAuthorityOutputSha256` from the default pretty JSON output
+of `release-authority`, including its final newline. The compact layout
+represents the same report but has a different byte digest.
+
 Registry publication modes are:
 
 | Mode | Meaning | Non-claim |
@@ -293,6 +308,14 @@ Before the first adoption materialization, residue that adds `.agentic-proofkit/
 to the repository root changes its inventory, so an earlier adoption source plan
 is stale; rerun `adopt plan` before `adopt materialize plan`.
 An error after active publication preserves the known journal for recovery.
+Keep planned paths unchanged until recovery finishes. Before the ready
+marker the transaction has no authority to adopt a new directory. Afterwards
+a crash can leave one empty directory between its creation and the recording
+of its identity. Only the next directory after the verified creation prefix
+can occupy that gap. Creating an identical directory there outside the
+protocol cannot be distinguished from interrupted creation. A later directory
+without the required earlier records blocks recovery before action selection.
+
 Older empty or incomplete active state may lack a recoverable transaction ID:
 do not invent an ID or delete unknown entries to bypass the failure. The explicit
 repository transaction maintenance routes inspect and retain this evidence:
