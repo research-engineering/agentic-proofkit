@@ -1,8 +1,8 @@
 {
   "browserVersions": {
-    "chromium": "153.0.8010.12",
-    "firefox": "155.0",
-    "webkit": "26.6"
+    "chromium": "161.0.8219.4",
+    "firefox": "162.0.1",
+    "webkit": "27.2"
   },
   "image": {
     "indexDigest": "sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199",
@@ -18,14 +18,14 @@
   "observed": {
     "architecture": "aarch64",
     "dockerImage": {
-      "dockerImageName": "mcr.microsoft.com/playwright:v1.63.0-noble",
-      "driverVersion": "1.63.0"
+      "dockerImageName": "mcr.microsoft.com/playwright:v1.66.1-noble",
+      "driverVersion": "1.66.1"
     },
     "emulation": "none",
     "engines": {
-      "chromium": "1243",
-      "firefox": "1543",
-      "webkit": "2359"
+      "chromium": "1260",
+      "firefox": "1589",
+      "webkit": "2413"
     },
     "fontConfig": "sha256:5813e51e798ed34bdd02105f221499b368814bf181c792b249a579a36f3321e2",
     "fontMatches": {
@@ -48,8 +48,8 @@
       "fonts-tlwg-loma-otf": "1:0.7.3-1",
       "fonts-unifont": "1:15.1.01-1build1",
       "fonts-wqy-zenhei": "0.9.45-8",
-      "libfreetype6": "2.13.2+dfsg-1ubuntu0.1",
-      "libharfbuzz0b": "8.3.0-2build2"
+      "libfreetype6": "2.13.2+dfsg-1ubuntu0.2",
+      "libharfbuzz0b": "8.3.0-2ubuntu0.1"
     }
   },
   "schemaVersion": 1
