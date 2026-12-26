@@ -103,6 +103,37 @@ lookupTest("desktop layout does not acquire focus without user activation", asyn
   await expect(page.getByRole("searchbox")).toBeFocused();
 });
 
+// A native Tab can blur the window while Firefox still reports document.hasFocus().
+// Track the window itself and every page focus transfer during this one modal lifetime.
+function observeModalFocus(dialog) {
+  const events = new AbortController();
+  const {signal} = events;
+  let windowBlurred = false, escaped = false, changed = false;
+  const trackWindow = event => {
+    if (event.isTrusted && event.target === window) windowBlurred = event.type === "blur";
+  };
+  window.addEventListener("blur", trackWindow, {signal});
+  window.addEventListener("focus", trackWindow, {signal});
+  document.addEventListener("focusin", event => {
+    if (!dialog.contains(event.target)) escaped = true;
+  }, {capture: true, signal});
+  const lifetime = new MutationObserver(() => { changed = true; });
+  lifetime.observe(dialog, {attributes: true, attributeFilter: ["open"]});
+  return {
+    read() {
+      const active = document.activeElement;
+      const documentFocused = document.hasFocus();
+      const inside = documentFocused && !windowBlurred && dialog.contains(active) && active.matches(":focus");
+      const chrome = (!documentFocused || windowBlurred) && active === document.body && !document.querySelector(":focus");
+      return {modal: dialog.matches(":modal") && !changed, escaped, inside, chrome, documentFocused, windowBlurred};
+    },
+    stop() {
+      events.abort();
+      lifetime.disconnect();
+    },
+  };
+}
+
 test("mobile inspector commits source selection, contains focus, and preserves the draft through resize", async ({lookupURL, axePage: page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await openWorkspace(page, lookupURL);
@@ -138,13 +169,21 @@ test("mobile inspector commits source selection, contains focus, and preserves t
   await question.fill("Keep the source-bound coordinates.");
   await expect(page.locator("#selected-context li")).toHaveText("\u{1f9ed}");
   const focusStates = [];
-  for (let index = 0; index < 10; index += 1) {
-    await page.keyboard.press("Tab");
-    focusStates.push(await inspector.evaluate(element => ({documentFocused: document.hasFocus(), inside: element.contains(document.activeElement), body: document.activeElement === document.body})));
+  const observer = await inspector.evaluateHandle(observeModalFocus);
+  try {
+    for (let index = 0; index < 10; index += 1) {
+      await page.keyboard.press("Tab");
+      focusStates.push(await observer.evaluate(probe => probe.read()));
+    }
+  } finally {
+    await observer.evaluate(probe => probe.stop());
+    await observer.dispose();
   }
   // W3C H102 permits native modal focus in the dialog or browser chrome.
-  expect(focusStates.filter(state => state.documentFocused).length).toBeGreaterThanOrEqual(3);
-  for (const state of focusStates) expect(state.documentFocused ? state.inside : state.body).toBe(true);
+  for (const [index, state] of focusStates.entries()) {
+    expect(state.modal && !state.escaped && (state.inside || state.chrome), `Tab ${index + 1}: ${JSON.stringify(state)}`).toBe(true);
+  }
+  expect(focusStates.filter(state => state.inside).length).toBeGreaterThanOrEqual(3);
   await question.focus();
   const accessibility = await analyzeAxe(page);
   expect(accessibility.violations).toEqual([]);
