@@ -155,9 +155,9 @@ func TestCIBrowserMatrixRejectsWeakenedMatrixGate(t *testing.T) {
 		name   string
 		mutate func(*githubWorkflow)
 	}{
-		{"unpinned image tag", withContainer(func(container map[string]any) { container["image"] = "mcr.microsoft.com/playwright:v1.63.0-noble" })},
+		{"unpinned image tag", withContainer(func(container map[string]any) { container["image"] = "mcr.microsoft.com/playwright:v1.66.1-noble" })},
 		{"platform manifest digest instead of the index", withContainer(func(container map[string]any) {
-			container["image"] = "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:a0f4498920a5dbac63196d9140ed738ef00470f27e2e74029abd8850b7bd5717"
+			container["image"] = "mcr.microsoft.com/playwright:v1.66.1-noble@sha256:741f0fb6d90c109928b4b38fa577acc2e2205993c6c4ed2a297ce0d14b2d1fc7"
 		})},
 		{"root container user", withContainer(func(container map[string]any) { container["options"] = "--ipc=host --init" })},
 		{"container removed", withJob(func(job *githubJob) { job.Container, job.containerPresent = nil, false })},

@@ -67,16 +67,23 @@ with `fission.webContentIsolationStrategy=1` instead of the bundle default `0`.
 With it, no navigation completion failure (a navigation the driver never reports
 as finished) has been observed, and it replaces no browser binary and weakens no
 CSP, navigation assertion or retry. Without it, Firefox runs of the 1.62.1
-bundle and, under host load, of the pinned 1.63.0 bundle reproduced that
+bundle and, under host load, of the 1.63.0 bundle reproduced that
 failure, so the preference stays until its removal is qualified. Both bundles
 predate the Firefox channel-identity repair
 ([microsoft/playwright@e5d880b](https://github.com/microsoft/playwright/commit/e5d880b05f9a1d7fb5d17dd031b53739e5e39c0e),
 Firefox r1551, first released in 1.64.0); 1.63.0 ships Firefox r1543.
-The engine fixture checks the requested launch policy. Keep the exact stable SDK,
-the preference and all three engine gates until a complete qualification admits
-a successor that contains the r1551 repair and lacks the WebKit select/CSP
-regression. Remove the preference only when at least five complete Firefox runs
-of that successor without it, interleaved with control runs that keep it and
+The engine fixture checks the requested launch policy. Keep the SDK pinned
+exactly, the preference enabled and all three engine gates intact. For each
+stable SDK update, check the Firefox revision against r1551 and exercise
+native WebKit selects under the workspace CSP. Require all three engines to
+pass with zero retries and no unexpected console errors or policy violations.
+Check the version of fast-uri bundled into playwright-core against OSV
+using the version identified in `lib/utilsBundle.js.LICENSE`. Require zero
+published advisories for that version. A lockfile override cannot change
+the inlined copy.
+
+Remove the preference only when at least five complete Firefox runs
+of the pinned SDK without it, interleaved with control runs that keep it and
 including runs under host load at least as high as the 1.63.0 complete run that
 reproduced the failure (1-minute load average median 19 on 8 CPUs), all pass
 with zero retries and no navigation completion failure, and update the fixture
@@ -116,7 +123,7 @@ cd proofkit-visual
 git checkout <admitting commit>
 docker run --rm --platform linux/arm64 --user 1001 --ipc=host --init \
   -v "$PWD":/work -w /work \
-  mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27 \
+  mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
   bash -euo pipefail -c '
     git config --global --add safe.directory /work
     tools="$(mktemp -d)"
