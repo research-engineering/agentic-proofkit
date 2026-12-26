@@ -19,7 +19,7 @@ type securityScannerPermissionExpectation struct {
 	providerJobs        map[string]map[string]string
 }
 
-const expectedCodeQLCommit = "9b3254085494b55a0f7c4c2b3d2d52cc712ce370"
+const expectedCodeQLCommit = "819595899d1cfe1cc8699600736abce75d59edb3"
 
 func validateCodeQLActionPins(workflow githubWorkflow, expected map[string]int) error {
 	observed := map[string]int{}
