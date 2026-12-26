@@ -6,7 +6,7 @@ import {dirname, join, relative, resolve} from "node:path";
 import test from "node:test";
 import {fileURLToPath} from "node:url";
 
-import {createScanner, LanguageVariant, SyntaxKind} from "typescript/unstable/ast";
+import {createScanner, LanguageVariant, SyntaxKind} from "typescript/ast";
 
 import {analyzeAxe, assertAxeTestComplete, axeConfigureOptions, axeDistributionSource, axeDistributionVersion, axeRunOptions, initializeAxe} from "../tests/browser/axe-harness.mjs";
 import {navigateWorkspace} from "../tests/browser/workspace-navigation-harness.mjs";
@@ -646,8 +646,8 @@ function localModuleSpecifiers(path) {
   // This context-free scanner does not rescan template continuations or
   // regular expression literals, so it can read a "#" outside a string or
   // template: after a template substitution, inside a regular expression or
-  // bare. When no identifier start follows that "#", it returns an empty
-  // private identifier without advancing, forever; refuse such a source
+  // bare. When no identifier start follows that "#", it can return a
+  // private identifier without advancing. Refuse such a source
   // instead of collecting tokens until the heap is exhausted.
   let end = -1;
   for (let kind = scanner.scan(); kind !== SyntaxKind.EndOfFile; kind = scanner.scan()) {
