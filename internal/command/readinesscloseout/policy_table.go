@@ -17,7 +17,7 @@ const (
 	maxPotentialPolicyCells = 128 << 10
 )
 
-func parseRows(markdownText string) (parsedRows, error) {
+func parseRows(markdownText string, readinessSections []string) (parsedRows, error) {
 	if len(markdownText) > maxPolicyMarkdownBytes {
 		return parsedRows{}, fmt.Errorf("readiness closeout markdownText exceeds the %d-byte table parsing limit", maxPolicyMarkdownBytes)
 	}
@@ -29,19 +29,27 @@ func parseRows(markdownText string) (parsedRows, error) {
 	document := parser.New(parser.WithExtensions(extension.NewTableParser())).Parse(source)
 	rowsByID := map[string]backlogRow{}
 	duplicates := []string{}
-	section := ""
+	// Each H1-H6 opens a subtree ending at the next peer or ancestor.
+	// Keep only selected headings so an unrelated child inherits its scope.
+	var selected [6]string
 	for node := document.FirstChild(); node != nil; node = node.NextSibling() {
 		switch block := node.(type) {
 		case *ast.Heading:
-			if block.Level < 3 {
-				section = ""
-			} else if block.Level == 3 {
-				section = literalBlockText(block, source)
+			clear(selected[block.Level-1:])
+			title := literalBlockText(block, source)
+			if _, found := slices.BinarySearch(readinessSections, title); found {
+				selected[block.Level-1] = title
 			}
 		case *tableast.Table:
 			body := readinessTableBody(block, source)
 			if body == nil {
 				continue
+			}
+			section := ""
+			for _, title := range selected {
+				if title != "" {
+					section = title
+				}
 			}
 			for row := body.FirstChild(); row != nil; row = row.NextSibling() {
 				cells := readinessCells(row, source)
@@ -147,8 +155,13 @@ func readinessCells(row ast.Node, source []byte) [4]string {
 
 func literalBlockText(block ast.BlockNode, source []byte) string {
 	segments := block.Source()
-	if len(segments) == 0 {
-		return ""
+	if len(segments) == 1 {
+		return strings.TrimSpace(string(segments[0].Bytes(source)))
 	}
-	return strings.TrimSpace(string(segments[0].Bytes(source)))
+	// Setext headings may span multiple lines.
+	lines := make([]string, len(segments))
+	for i, segment := range segments {
+		lines[i] = strings.TrimSpace(string(segment.Bytes(source)))
+	}
+	return strings.Join(lines, " ")
 }

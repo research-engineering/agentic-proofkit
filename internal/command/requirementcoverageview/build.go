@@ -1,10 +1,13 @@
 package requirementcoverageview
 
 import (
+	"cmp"
+	"slices"
+	"sort"
+
 	"github.com/research-engineering/agentic-proofkit/internal/command/requirementsourceadmission"
 	"github.com/research-engineering/agentic-proofkit/internal/command/testevidenceinventory"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
-	"sort"
 )
 
 func build(raw any) (map[string]any, error) {
@@ -250,37 +253,64 @@ func buildCommandCoverage(input compositeInput, entriesByCommand map[string][]te
 	}
 	return result
 }
-func buildDeadZones(input compositeInput, entries []testevidenceinventory.Entry) []map[string]any {
-	ownerSet := mapSet(input.CoverageUniverse.OwnerIDs)
-	requirementOwners := map[string]struct{}{}
-	for _, requirement := range scopedSourceRequirements(input.Source, ownerSet) {
-		requirementOwners[requirement.OwnerID] = struct{}{}
-	}
-	testPaths := map[string]struct{}{}
+
+// Code and specification surfaces bind by requirement owner. Test surfaces
+// bind by the exact inventory owner/path pair, even for an unmapped test.
+type surfaceBindings struct {
+	requirementOwners map[string]struct{}
+	testSurfaces      map[[2]string]struct{}
+}
+
+func indexSurfaceBindings(entries []testevidenceinventory.Entry) surfaceBindings {
+	bound := surfaceBindings{requirementOwners: map[string]struct{}{}, testSurfaces: map[[2]string]struct{}{}}
 	for _, entry := range entries {
-		testPaths[entry.SourcePath] = struct{}{}
+		bound.testSurfaces[[2]string{entry.OwnerID, entry.SourcePath}] = struct{}{}
+	}
+	return bound
+}
+
+func (bound surfaceBindings) contains(kind, ownerID, path string) bool {
+	if kind == "unbound_test_surface" {
+		_, found := bound.testSurfaces[[2]string{ownerID, path}]
+		return found
+	}
+	_, found := bound.requirementOwners[ownerID]
+	return found
+}
+
+func buildDeadZones(input compositeInput, entries []testevidenceinventory.Entry) []map[string]any {
+	universe := input.CoverageUniverse
+	bound := indexSurfaceBindings(entries)
+	for _, requirement := range scopedSourceRequirements(input.Source, mapSet(universe.OwnerIDs)) {
+		bound.requirementOwners[requirement.OwnerID] = struct{}{}
 	}
 	deadZones := []map[string]any{}
-	for _, item := range input.CoverageUniverse.CodeSurfaces {
-		if _, ok := requirementOwners[item.OwnerID]; !ok {
-			deadZones = append(deadZones, deadZone("unbound_code_surface", item))
+	for _, group := range []struct {
+		kind  string
+		items []surface
+	}{
+		{"unbound_code_surface", universe.CodeSurfaces},
+		{"unbound_spec_surface", universe.SpecSurfaces},
+		{"unbound_test_surface", universe.TestSurfaces},
+	} {
+		for _, item := range group.items {
+			if !bound.contains(group.kind, item.OwnerID, item.Path) {
+				deadZones = append(deadZones, deadZone(group.kind, item))
+			}
 		}
 	}
-	for _, item := range input.CoverageUniverse.SpecSurfaces {
-		if _, ok := requirementOwners[item.OwnerID]; !ok {
-			deadZones = append(deadZones, deadZone("unbound_spec_surface", item))
-		}
-	}
-	for _, item := range input.CoverageUniverse.TestSurfaces {
-		if _, ok := testPaths[item.Path]; !ok {
-			deadZones = append(deadZones, deadZone("unbound_test_surface", item))
-		}
-	}
-	sort.Slice(deadZones, func(left, right int) bool {
-		return stringValue(deadZones[left]["surfaceId"]) < stringValue(deadZones[right]["surfaceId"])
-	})
+	slices.SortFunc(deadZones, compareDeadZones)
 	return deadZones
 }
+
+// Surface IDs are unique within each declared surface kind.
+func compareDeadZones(a, b map[string]any) int {
+	return cmp.Or(
+		cmp.Compare(a["surfaceId"].(string), b["surfaceId"].(string)),
+		cmp.Compare(a["deadZoneKind"].(string), b["deadZoneKind"].(string)),
+	)
+}
+
 func deadZone(kind string, item surface) map[string]any {
 	return map[string]any{"deadZoneKind": kind, "ownerId": item.OwnerID, "path": item.Path, "surfaceId": item.SurfaceID}
 }
@@ -306,7 +336,7 @@ func ownerScopeFailures(input compositeInput, ownerSet map[string]struct{}) []st
 	if input.Inventory != nil {
 		for _, entry := range input.Inventory.Inventory.Entries {
 			if !inOwnerScope(entry.OwnerID, ownerSet) {
-				failures = append(failures, "inventory_entry_owner_outside_scope:"+entry.TestID+":"+entry.OwnerID)
+				failures = append(failures, "inventory_entry_owner_outside_scope:"+testevidenceinventory.DiagnosticTuple(entry.TestID, entry.OwnerID))
 			}
 		}
 	}
@@ -407,7 +437,7 @@ func unknownRefs(testID string, kind string, refs []string, known map[string]str
 	failures := []string{}
 	for _, ref := range refs {
 		if _, ok := known[ref]; !ok {
-			failures = append(failures, kind+":"+testID+":"+ref)
+			failures = append(failures, kind+":"+testevidenceinventory.DiagnosticTuple(testID, ref))
 		}
 	}
 	return failures

@@ -17,7 +17,7 @@ func requirementOutputShape() jsonshape.Shape {
 	scenario := jsonshape.Object(
 		jsonshape.Required("commandIds", jsonshape.Array(id, 1)), jsonshape.Required("environmentClasses", jsonshape.Array(id, 1)),
 		jsonshape.Required("scenarioId", id), jsonshape.Required("witnessId", id),
-		jsonshape.Required("witnessKind", jsonshape.Enum(witnessKinds)), jsonshape.Required("witnessPath", text),
+		jsonshape.Required("witnessKind", WitnessKindShape()), jsonshape.Required("witnessPath", text),
 		jsonshape.Optional("witnessSelectors", jsonshape.Array(jsonshape.Object(jsonshape.Required("command", text), jsonshape.Required("selector", text)), 1)),
 	)
 	return jsonshape.Object(

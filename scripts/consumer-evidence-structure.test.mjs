@@ -18,8 +18,9 @@ assert.equal(baseline.observations.length, 72);
 const contract = JSON.parse(readFileSync(process.env.PROOFKIT_CONSUMER_EVIDENCE_CONTRACT || new URL('proofkit/cli-contract.v2.json', root)));
 const ajv = new Ajv2020({strict: false, validateFormats: false});
 const validators = Object.fromEntries(commands.map(command => [command, Object.fromEntries(['input', 'output'].map(direction => {
-  const version = direction === 'input' ? 2 : 1;
+  const version = direction === 'input' || command === composer ? 2 : 1;
   const id = `proofkit.${command}.${direction}.v${version}.json-schema`, binding = contract.commands.find(x => x.command === command)[direction + 'Contract'];
+  assert.equal(binding.schemaVersion, 1, `${command}/${direction}/wire-header`);
   assert.equal(binding.contractId, `proofkit.${command}.${direction}.v${version}`); assert.equal(binding.rootDefinitionRef, id);
   const variants = contract.contractDefinitions.find(x => x.definitionId === id).fieldTree.variants;
   assert.equal(variants.length, 1);
@@ -40,12 +41,15 @@ const declaredStreamDeltas = Object.freeze([Object.freeze({
   reason: 'AGENTS.md and CONTRIBUTING.md are not packed files, so external-consumer no longer requires them.',
   command: external, row: 'pack-empty-files',
   removedRequiredFiles: Object.freeze(['AGENTS.md', 'CONTRIBUTING.md']),
+}), Object.freeze({
+  id: 'F22',
+  reason: 'Missing preconditions prevent registry-consumer from evaluating the input.',
+  command: composer, row: 'missing-preconditions',
 })]);
 const missingPackedFile = 'npm pack metadata missing required packed file: ';
 const failureRuleID = index => `proofkit.${external}.failure.${String(index + 1).padStart(3, '0')}`;
 // Returns the predecessor stdout implied by the declared delta, or null when the
-// current bytes do not carry exactly that delta: contiguous missing-file failures
-// without the removed files, which the predecessor listed in byte order.
+// current bytes do not carry exactly the declared change for that row.
 function predecessorStdout(row, stdout) {
   const delta = declaredStreamDeltas.find(item => item.command === row.command && item.row === row.name);
   if (!delta) return stdout;
@@ -53,6 +57,12 @@ function predecessorStdout(row, stdout) {
   try { record = JSON.parse(stdout); } catch { return null; }
   if (JSON.stringify(record, null, 2) + '\n' !== stdout) return null;
   const failures = record.ruleResults;
+  if (delta.id === 'F22') {
+    if (failures.length !== 1 || failures[0].status !== 'failed' || failures[0].ruleId !== `proofkit.${composer}.preconditions`) return null;
+    failures.push({diagnostics: [], message: 'registry-consumer input composition is accepted by registry-consumer',
+      ruleId: `proofkit.${composer}.accepted`, status: 'passed'});
+    return JSON.stringify(record, null, 2) + '\n';
+  }
   if (!failures.every((item, index) => item.ruleId === failureRuleID(index) && item.message.startsWith(missingPackedFile))) return null;
   const messages = failures.map(item => item.message);
   const removed = delta.removedRequiredFiles.map(file => missingPackedFile + file);
@@ -94,7 +104,7 @@ test('consumer structures conserve72actual predecessor streams and process class
 
 test('the F01 stream delta is exact and limited to its row', () => {
   const [delta] = declaredStreamDeltas;
-  assert.equal(declaredStreamDeltas.length, 1);
+  assert.deepEqual(declaredStreamDeltas.map(x => x.id), ['F01', 'F22']);
   const row = baseline.observations.find(item => item.command === delta.command && item.name === delta.row);
   const current = invoke(row.command, row.input, row.argv).stdout;
   assert.notEqual(hash(current), row.stdoutSHA256, 'the declared delta must still be needed');
@@ -191,7 +201,12 @@ test('composer distinguishes precondition-only failure from downstream-only reje
   const absent = output(composer, missing); assert.equal(absent.status, 1); assert.equal(absent.record.state, 'failed');
   assert.equal(absent.record.registryConsumerInput, null); assert.equal(absent.record.summary.failureCount, 6);
   assert.equal(absent.record.summary.blockedPreconditionCount, 0);
-  assert.deepEqual(absent.record.ruleResults.map(x => [x.ruleId, x.status]), [[`proofkit.${composer}.preconditions`, 'failed'], [`proofkit.${composer}.accepted`, 'passed']]);
+  assert.deepEqual(absent.record.ruleResults.map(x => [x.ruleId, x.status]), [[`proofkit.${composer}.preconditions`, 'failed']]);
+  const row = baseline.observations.find(x => x.command === composer && x.name === 'missing-preconditions');
+  const current = invoke(row.command, row.input, row.argv).stdout;
+  assert.notEqual(hash(current), row.stdoutSHA256);
+  assert.ok(conservesPredecessor(row, current));
+  assert.equal(conservesPredecessor(row, current.replace('"failureCount": 6', '"failureCount": 5')), false);
   const invalidChild = structuredClone(input); invalidChild.releaseAuthorityInput.package.artifactPath = 'artifacts/package/other-1.2.3.tgz';
   const release = invoke('release-authority', invalidChild.releaseAuthorityInput);
   assert.equal(release.status, 0); assert.equal(release.stderr, ''); assert.equal(JSON.parse(release.stdout).state, 'passed');
@@ -201,6 +216,10 @@ test('composer distinguishes precondition-only failure from downstream-only reje
   assert.equal(rejected.record.summary.blockedPreconditionCount, 0);
   assert.deepEqual(rejected.record.ruleResults.map(x => [x.ruleId, x.status]), [[`proofkit.${composer}.preconditions`, 'passed'], [`proofkit.${composer}.failure.001`, 'failed']]);
   assert.equal(rejected.record.ruleResults[1].message, 'composed registry-consumer input must be accepted by registry-consumer');
+  invalidChild.preconditions.shift();
+  const skipped = output(composer, invalidChild);
+  assert.equal(skipped.status, 1); assert.equal(skipped.record.registryConsumerInput, null);
+  assert.deepEqual(skipped.record.ruleResults.map(x => [x.ruleId, x.status]), [[`proofkit.${composer}.preconditions`, 'failed']]);
 });
 
 const at = (value, path) => path.reduce((current, key) => current[key], value);
@@ -402,7 +421,7 @@ test('output domains distinguish exact states literals counts and empty diagnost
       [['ruleResults', index, 'status'], 'passed'], [['ruleResults', index, 'message'], acceptedMessages[command]]];
     if (command === composer) {
       literals.push([['ruleResults', 0, 'ruleId'], 'proofkit.registry-consumer-proof-input-compose.preconditions']);
-      for (const value of ['passed', 'failed', 'blocked']) assert.equal(valid(replace(record, ['ruleResults', 0, 'status'], value)), true);
+      for (const value of ['passed', 'failed', 'blocked']) assert.equal(valid(replace(record, ['ruleResults', 0, 'status'], value)), value === 'passed');
       assert.equal(valid(replace(record, ['ruleResults', 0, 'status'], 'unknown')), false);
       for (const field of ['blockedPreconditionCount', 'failureCount']) {
         assert.equal(valid(replace(record, ['summary', field], 0)), true);

@@ -114,11 +114,12 @@ func Build(raw any) (map[string]any, int, error) {
 }
 
 func buildOutput(input input) (map[string]any, int) {
-	blockers, failures := findings(input)
+	blockers, missing := preconditionFindings(input.Preconditions)
+	failures := semanticFailures(input)
 	state := "passed"
 	if len(blockers) > 0 {
 		state = "blocked"
-	} else if len(failures) > 0 {
+	} else if len(missing) > 0 || len(failures) > 0 {
 		state = "failed"
 	}
 	var registryInput any
@@ -138,13 +139,13 @@ func buildOutput(input input) (map[string]any, int) {
 		"compositionKind":       compositionKind,
 		"nonClaims":             admit.StringSliceToAny(nonClaims(input.NonClaims)),
 		"registryConsumerInput": registryInput,
-		"ruleResults":           ruleResults(blockers, failures),
+		"ruleResults":           ruleResults(blockers, missing, failures, registryInput != nil),
 		"schemaVersion":         1,
 		"state":                 state,
 		"summary": map[string]any{
 			"blockedPreconditionCount": len(blockers),
 			"dependencySpec":           input.DependencySpec,
-			"failureCount":             len(failures),
+			"failureCount":             len(missing) + len(failures),
 			"packageName":              input.PackageName,
 			"packageVersion":           input.PackageVersion,
 			"registryUrl":              input.RegistryURL,
@@ -436,13 +437,12 @@ func admitPreconditions(raw any) ([]precondition, error) {
 	return result, nil
 }
 
-func findings(input input) ([]string, []string) {
-	blockers, failures := preconditionFindings(input.Preconditions)
-	failures = append(failures, packageFailures(input)...)
+func semanticFailures(input input) []string {
+	failures := packageFailures(input)
 	failures = append(failures, registryMetadataFailures(input)...)
 	failures = append(failures, lockFailures(input)...)
 	failures = append(failures, releaseAuthorityFailures(input)...)
-	return blockers, failures
+	return failures
 }
 
 func preconditionFindings(preconditions []precondition) ([]string, []string) {
@@ -620,16 +620,16 @@ func composeRegistryConsumerInput(input input) map[string]any {
 	}
 }
 
-func ruleResults(blockers []string, failures []string) []any {
+func ruleResults(blockers, missing, failures []string, accepted bool) []any {
 	results := []any{}
 	preconditionStatus := "passed"
 	preconditionMessage := "registry consumer proof input compose preconditions are available"
 	if len(blockers) > 0 {
 		preconditionStatus = "blocked"
-		preconditionMessage = strings.Join(blockers, "; ")
-	} else if matches := matchingFailures(failures, "precondition"); len(matches) > 0 {
+		preconditionMessage = strings.Join(append(blockers, missing...), "; ")
+	} else if len(missing) > 0 {
 		preconditionStatus = "failed"
-		preconditionMessage = strings.Join(matches, "; ")
+		preconditionMessage = strings.Join(missing, "; ")
 	}
 	results = append(results, map[string]any{
 		"diagnostics": []any{},
@@ -637,8 +637,7 @@ func ruleResults(blockers []string, failures []string) []any {
 		"ruleId":      preconditionRuleID,
 		"status":      preconditionStatus,
 	})
-	semanticFailures := nonMatchingFailures(failures, "precondition")
-	if len(semanticFailures) == 0 && len(blockers) == 0 {
+	if accepted {
 		results = append(results, map[string]any{
 			"diagnostics": []any{},
 			"message":     acceptedMessage,
@@ -647,7 +646,7 @@ func ruleResults(blockers []string, failures []string) []any {
 		})
 		return results
 	}
-	for index, failure := range semanticFailures {
+	for index, failure := range failures {
 		results = append(results, map[string]any{
 			"diagnostics": []any{},
 			"message":     failure,
@@ -656,26 +655,6 @@ func ruleResults(blockers []string, failures []string) []any {
 		})
 	}
 	return results
-}
-
-func matchingFailures(failures []string, marker string) []string {
-	result := []string{}
-	for _, failure := range failures {
-		if strings.Contains(failure, marker) {
-			result = append(result, failure)
-		}
-	}
-	return result
-}
-
-func nonMatchingFailures(failures []string, marker string) []string {
-	result := []string{}
-	for _, failure := range failures {
-		if !strings.Contains(failure, marker) {
-			result = append(result, failure)
-		}
-	}
-	return result
 }
 
 func nonClaims(values []string) []string {

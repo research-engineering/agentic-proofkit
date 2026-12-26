@@ -24,6 +24,48 @@ type directoryOwnership struct {
 	TransactionID string
 }
 
+// Each mkdir must be acknowledged before the next mkdir or any file
+// publication starts. Verify the entire suffix before choosing a direction:
+// advancing the prefix could otherwise make a later directory appear reachable.
+// The single possible interrupted mkdir still relies on cooperative writers.
+func (plan Plan) verifyDirectoryProgress(root *os.Root, published int) error {
+	var prefix []directoryOwnership
+	for index, directory := range plan.CreatedDirectories {
+		record, recorded, err := loadDirectoryOwnership(root, plan, index)
+		if err != nil {
+			return err
+		}
+		if recorded && index == len(prefix) {
+			prefix = append(prefix, record)
+			continue
+		}
+		if recorded || published > 0 {
+			return errTargetSnapshotChanged
+		}
+		exists, err := plan.exactRouteExists(root, directory)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		if index != len(prefix) {
+			return errTargetSnapshotChanged
+		}
+		// An unacknowledged mkdir cannot survive rollback of its predecessors.
+		for _, prior := range prefix {
+			identity, present, err := plan.inspectOwnedTargetDirectory(root, prior.Path)
+			if err != nil {
+				return err
+			}
+			if !present || identity != prior.Identity {
+				return errTargetSnapshotChanged
+			}
+		}
+	}
+	return nil
+}
+
 func (runtime engine) ensureTargetDirectories(root *os.Root, plan Plan) error {
 	writeOwnership := runtime.directoryOwnershipWrite
 	if writeOwnership == nil {
@@ -72,7 +114,9 @@ func (runtime engine) ensureTargetDirectories(root *os.Root, plan Plan) error {
 	return nil
 }
 
-func removeCreatedDirectories(root *os.Root, plan Plan) error {
+// Only a ready, nonterminal transaction may have stopped between mkdir and
+// recording ownership. Every other phase requires an existing ownership record.
+func removeCreatedDirectories(root *os.Root, plan Plan, recoverUnrecorded bool) error {
 	for index := len(plan.CreatedDirectories) - 1; index >= 0; index-- {
 		directory := plan.CreatedDirectories[index]
 		record, recorded, err := loadDirectoryOwnership(root, plan, index)
@@ -80,6 +124,9 @@ func removeCreatedDirectories(root *os.Root, plan Plan) error {
 			return err
 		}
 		if !recorded {
+			if !recoverUnrecorded {
+				continue
+			}
 			if err := discardOwnedTemporaryFile(root, directoryOwnershipTempPath(index)); err != nil {
 				return err
 			}
@@ -94,17 +141,10 @@ func removeCreatedDirectories(root *os.Root, plan Plan) error {
 			if err := writeDirectoryOwnership(root, index, record); err != nil {
 				return err
 			}
-			recorded = true
 		}
 		identity, exists, err := plan.inspectOwnedTargetDirectory(root, directory)
 		if err != nil {
 			return err
-		}
-		if !recorded {
-			if exists {
-				return fmt.Errorf("repository target directory lacks transaction ownership")
-			}
-			continue
 		}
 		if !exists {
 			continue

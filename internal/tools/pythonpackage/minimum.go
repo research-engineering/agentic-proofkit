@@ -285,36 +285,30 @@ func runMinimumPython(ctx context.Context) (receipt minimumReceipt, err error) {
 	if err := put(wheelPath, wheel, false); err != nil {
 		return receipt, err
 	}
+	binary, err := buildCLIReference(ctx, root, work, native, manifest.Version)
+	if err != nil {
+		return receipt, err
+	}
+	if err := minimumCheckDigest(binary, snapshot.Wheel.BinarySha256); err != nil {
+		return receipt, fmt.Errorf("wheel binary differs from the current source build: %w", err)
+	}
+	if err := put(native.BinaryPath, binary, true); err != nil {
+		return receipt, err
+	}
 	buildEnvironment, err := minimumBuildEnvironment(native, os.Environ())
 	if err != nil {
 		return receipt, err
 	}
-	output := filepath.Join(work, "build-output")
-	cliBuild, err := releaseplatform.BinaryBuildArgs(manifest.Version, output)
+	runnerBuild := []string{"build", "-p=1", "-trimpath", "-buildvcs=false", "-ldflags=-buildid=", "-o", filepath.Join(work, "runner"), "./internal/tools/pythonpackage"}
+	if _, err := minimumCommand(ctx, root, buildEnvironment, "go", runnerBuild...); err != nil {
+		return receipt, err
+	}
+	runner, err := artifactfile.ReadBounded(work, "runner", maximumWheelBinaryBytes)
 	if err != nil {
 		return receipt, err
 	}
-	runnerBuild := []string{"-trimpath", "-buildvcs=false", "-ldflags=-buildid=", "-o", output, "./internal/tools/pythonpackage"}
-	for _, build := range []struct {
-		path string
-		args []string
-	}{{native.BinaryPath, cliBuild}, {"runner", runnerBuild}} {
-		args := append([]string{"build", "-p=1"}, build.args...)
-		if _, err := minimumCommand(ctx, root, buildEnvironment, "go", args...); err != nil {
-			return receipt, err
-		}
-		content, err := artifactfile.ReadBounded(work, "build-output", maximumWheelBinaryBytes)
-		if err != nil {
-			return receipt, err
-		}
-		if build.path == native.BinaryPath {
-			if err := minimumCheckDigest(content, snapshot.Wheel.BinarySha256); err != nil {
-				return receipt, fmt.Errorf("wheel binary differs from the current source build: %w", err)
-			}
-		}
-		if err := put(build.path, content, true); err != nil {
-			return receipt, err
-		}
+	if err := put("runner", runner, true); err != nil {
+		return receipt, err
 	}
 	pip, err := minimumDownloadPip(ctx)
 	if err != nil {

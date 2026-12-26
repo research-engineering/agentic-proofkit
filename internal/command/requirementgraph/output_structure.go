@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/research-engineering/agentic-proofkit/internal/command/requirementbinding"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/jsonshape"
 )
@@ -16,7 +17,7 @@ func OutputStructure() map[string]any {
 		graphOutputNode("specification_coverage", jsonshape.Enum(specificationNodeKinds)),
 		graphOutputNode("proof_coverage", jsonshape.StringLiteral("scenario"),
 			jsonshape.Required("requirementId", text), jsonshape.Required("scenarioId", text),
-			jsonshape.Required("witnessId", text), jsonshape.Required("witnessKind", text),
+			jsonshape.Required("witnessId", text), jsonshape.Required("witnessKind", requirementbinding.WitnessKindShape()),
 			jsonshape.Required("witnessPath", text)),
 		graphOutputNode("native_execution_coverage", jsonshape.StringLiteral("execution_evidence"),
 			jsonshape.Required("authorityClass", jsonshape.Enum(executionAuthorities)),

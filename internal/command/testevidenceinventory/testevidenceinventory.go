@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/admit"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/report"
@@ -272,8 +273,8 @@ func Evaluate(raw any) (Result, error) {
 			"proofRouteCandidateCount":                     countEvidenceClass(inventory.Entries, "proof_route_candidate"),
 			"declaredSemanticFalsifierRouteCount":          countEvidenceClass(inventory.Entries, EvidenceClassDeclaredSemanticFalsifierRoute),
 			"sourceCount":                                  inventory.SourceCount,
-			"incompleteDeclaredOracleMetadataFailureCount": countContains(failures, "incomplete_declared_oracle_metadata"),
-			"wrongBoundaryFailureCount":                    countContains(failures, "wrong_evidence_boundary"),
+			"incompleteDeclaredOracleMetadataFailureCount": countPrefix(failures, "incomplete_declared_oracle_metadata:"),
+			"wrongBoundaryFailureCount":                    countPrefix(failures, "wrong_evidence_boundary:"),
 			"warningCount":                                 len(warnings),
 		},
 		Diagnostics: []report.Diagnostic{
@@ -529,6 +530,13 @@ func entries(raw any) ([]Entry, error) {
 	return result, nil
 }
 
+// Inventory inputs permit whitespace after the anchor. Leading whitespace
+// belongs to the filename. Output replay and other selector owners stay strict.
+func admitInventorySelector(raw any, path, context string) (string, error) {
+	text, _ := raw.(string)
+	return admit.TestSelector(strings.TrimRightFunc(text, unicode.IsSpace), path, context)
+}
+
 func admitEntry(raw any) (Entry, error) {
 	record, ok := raw.(map[string]any)
 	if !ok {
@@ -541,19 +549,12 @@ func admitEntry(raw any) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	selector, err := admit.DisplayOnlyCommandText(record["selector"], fmt.Sprintf("test evidence inventory %s selector", testID))
+	sourcePath, err := admit.RepoRelativePath(record["sourcePath"], fmt.Sprintf("test evidence inventory %s sourcePath", testID))
 	if err != nil {
 		return Entry{}, err
 	}
-	sourceText, err := admit.NonEmptyText(record["sourcePath"], fmt.Sprintf("test evidence inventory %s sourcePath", testID))
+	selector, err := admitInventorySelector(record["selector"], sourcePath, fmt.Sprintf("test evidence inventory %s selector", testID))
 	if err != nil {
-		return Entry{}, err
-	}
-	sourcePath, err := admit.SafeRepoRelativePath(sourceText, fmt.Sprintf("test evidence inventory %s sourcePath", testID))
-	if err != nil {
-		return Entry{}, err
-	}
-	if err := admit.StructuredSelectorSourcePath(selector, sourcePath, fmt.Sprintf("test evidence inventory %s selector", testID)); err != nil {
 		return Entry{}, err
 	}
 	ownerID, err := admit.RuleID(record["ownerId"], fmt.Sprintf("test evidence inventory %s ownerId", testID))
@@ -762,7 +763,7 @@ func classify(inventory Inventory) ([]string, []string) {
 		}
 		if entry.Falsifier != nil && len(entry.Falsifier.Supersedes) > 0 && entry.Oracle == nil {
 			// Equivalence includes oracle kind, even for an advisory candidate.
-			failures = append(failures, "invalid_falsifier_supersession:"+entry.TestID+":missing_oracle")
+			failures = append(failures, "invalid_falsifier_supersession:"+DiagnosticTuple(entry.TestID, "missing_oracle"))
 		}
 		if entry.EvidenceClass == "routing_smoke_nonclaim" {
 			if len(entry.RequirementRefs) > 0 || len(entry.OwnerInvariantRefs) > 0 {
@@ -775,7 +776,7 @@ func classify(inventory Inventory) ([]string, []string) {
 			warnings = append(warnings, fmt.Sprintf("proof_route_candidate:%s", entry.TestID))
 		}
 		for _, finding := range entry.QualityFindings {
-			diagnostic := fmt.Sprintf("quality_finding:%s:%s:%s", finding.Class, entry.TestID, finding.FindingID)
+			diagnostic := "quality_finding:" + finding.Class + ":" + DiagnosticTuple(entry.TestID, finding.FindingID)
 			if finding.Severity == "failure" {
 				failures = append(failures, diagnostic)
 			} else {
@@ -834,23 +835,23 @@ func classifyFalsifierSupersession(entries []falsifierLedgerEntry) []string {
 		owned := containsString(entry.DeclarationRefs, entry.DeclarationRef)
 		for _, supersededID := range entry.Supersedes {
 			if entry.DeclarationRef == "" {
-				failures = append(failures, fmt.Sprintf("invalid_falsifier_supersession:%s:missing_supersession_declaration:%s", entry.TestID, supersededID))
+				failures = append(failures, "invalid_falsifier_supersession:"+DiagnosticTuple(entry.TestID, "missing_supersession_declaration", supersededID))
 				invalidFalsifierIDs[entry.FalsifierID] = struct{}{}
 				continue
 			}
 			if !owned {
-				failures = append(failures, fmt.Sprintf("invalid_falsifier_supersession:%s:unowned_supersession_declaration:%s", entry.TestID, entry.DeclarationRef))
+				failures = append(failures, "invalid_falsifier_supersession:"+DiagnosticTuple(entry.TestID, "unowned_supersession_declaration", entry.DeclarationRef))
 				invalidFalsifierIDs[entry.FalsifierID] = struct{}{}
 				continue
 			}
 			superseded, ok := byID[supersededID]
 			if !ok {
-				failures = append(failures, fmt.Sprintf("invalid_falsifier_supersession:%s:unknown:%s", entry.TestID, supersededID))
+				failures = append(failures, "invalid_falsifier_supersession:"+DiagnosticTuple(entry.TestID, "unknown", supersededID))
 				invalidFalsifierIDs[entry.FalsifierID] = struct{}{}
 				continue
 			}
 			if superseded.Key != entry.Key {
-				failures = append(failures, fmt.Sprintf("invalid_falsifier_supersession:%s:cross_equivalence:%s", entry.TestID, supersededID))
+				failures = append(failures, "invalid_falsifier_supersession:"+DiagnosticTuple(entry.TestID, "cross_equivalence", supersededID))
 				invalidFalsifierIDs[entry.FalsifierID] = struct{}{}
 				continue
 			}
@@ -871,15 +872,15 @@ func classifyFalsifierSupersession(entries []falsifierLedgerEntry) []string {
 		}
 		switch {
 		case len(active) == 0 && len(group) > 0:
-			failures = append(failures, fmt.Sprintf("invalid_falsifier_supersession:%s:no_active_equivalence_owner", group[0].TestID))
+			failures = append(failures, "invalid_falsifier_supersession:"+DiagnosticTuple(group[0].TestID, "no_active_equivalence_owner"))
 		case len(active) > 1:
 			sort.Slice(active, func(left, right int) bool { return active[left].TestID < active[right].TestID })
 			for index := 1; index < len(active); index++ {
-				failures = append(failures, fmt.Sprintf("declared_duplicate_falsifier:%s:%s", active[0].TestID, active[index].TestID))
+				failures = append(failures, "declared_duplicate_falsifier:"+DiagnosticTuple(active[0].TestID, active[index].TestID))
 			}
 		case valid:
 			if blocked := blockedBySupersessionCycle(group, active[0], byID, incoming); blocked != "" {
-				failures = append(failures, "invalid_falsifier_supersession:"+blocked+":blocked_by_cycle")
+				failures = append(failures, "invalid_falsifier_supersession:"+DiagnosticTuple(blocked, "blocked_by_cycle"))
 			}
 		}
 	}
@@ -1117,16 +1118,6 @@ func countEvidenceClass(entries []Entry, evidenceClass string) int {
 	count := 0
 	for _, entry := range entries {
 		if entry.EvidenceClass == evidenceClass {
-			count++
-		}
-	}
-	return count
-}
-
-func countContains(values []string, fragment string) int {
-	count := 0
-	for _, value := range values {
-		if strings.Contains(value, fragment) {
 			count++
 		}
 	}

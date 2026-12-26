@@ -1,6 +1,7 @@
 package requirementcoverageview
 
 import (
+	"github.com/research-engineering/agentic-proofkit/internal/command/requirementbinding"
 	"github.com/research-engineering/agentic-proofkit/internal/command/requirementsourceadmission"
 	"github.com/research-engineering/agentic-proofkit/internal/command/testevidenceinventory"
 	"github.com/research-engineering/agentic-proofkit/internal/kernel/compactproofcontract"
@@ -96,19 +97,19 @@ func coverageTestShape() jsonshape.Shape {
 func coverageScenarioShape(mode string) jsonshape.Shape {
 	text, texts := jsonshape.String(), jsonshape.Array(jsonshape.String(), 0)
 	fields := []jsonshape.Property{
-		jsonshape.Required("scenarioId", text), jsonshape.Required("environmentClasses", texts), jsonshape.Required("verifyCommands", texts),
+		jsonshape.Required("scenarioId", text), jsonshape.Required("verifyCommands", texts),
 	}
 	if mode == "compact" {
-		for _, name := range []string{"bindingRecordId", "requirementId", "surfaceId"} {
-			fields = append(fields, jsonshape.Required(name, text))
-		}
-		fields = append(fields, jsonshape.Required("bindingVerifyCommands", texts), jsonshape.Required("requiredEnvironmentClasses", texts),
+		fields = append(fields, jsonshape.Required("bindingRecordId", coverageDigestShape),
+			jsonshape.Required("requirementId", text), jsonshape.Required("surfaceId", text),
+			jsonshape.Required("environmentClasses", texts),
+			jsonshape.Required("bindingVerifyCommands", texts), jsonshape.Required("requiredEnvironmentClasses", texts),
 			jsonshape.Required("declaredWitnessRoutes", jsonshape.Array(coverageWitnessRouteShape(), 0)))
 	} else {
-		fields = append(fields, jsonshape.Required("commandIds", texts))
-		for _, name := range []string{"witnessId", "witnessKind", "witnessPath"} {
-			fields = append(fields, jsonshape.Required(name, text))
-		}
+		fields = append(fields, jsonshape.Required("commandIds", jsonshape.Array(text, 1)),
+			jsonshape.Required("environmentClasses", jsonshape.Array(text, 1)),
+			jsonshape.Required("witnessId", text), jsonshape.Required("witnessKind", requirementbinding.WitnessKindShape()),
+			jsonshape.Required("witnessPath", text))
 	}
 	return jsonshape.Object(fields...)
 }
@@ -116,13 +117,14 @@ func coverageScenarioShape(mode string) jsonshape.Shape {
 func coverageWitnessRouteShape() jsonshape.Shape {
 	text, texts := jsonshape.String(), jsonshape.Array(jsonshape.String(), 0)
 	fields := []jsonshape.Property{
+		jsonshape.Required("bindingRecordId", coverageDigestShape), jsonshape.Required("witnessRouteId", coverageDigestShape),
 		jsonshape.Required("environmentClasses", texts), jsonshape.Required("verifyCommands", texts),
 		jsonshape.Required("resolutionOrderIndex", jsonshape.IntegerMinimum(0)),
 		jsonshape.Required("role", jsonshape.Enum(map[string]struct{}{
 			compactproofcontract.FalsificationWitnessRole: {}, compactproofcontract.PositiveWitnessRole: {},
 		})),
 	}
-	for _, name := range []string{"bindingRecordId", "requirementId", "scenarioId", "selector", "surfaceId", "witnessRouteId"} {
+	for _, name := range []string{"requirementId", "scenarioId", "selector", "surfaceId"} {
 		fields = append(fields, jsonshape.Required(name, text))
 	}
 	return jsonshape.Object(fields...)

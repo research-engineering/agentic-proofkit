@@ -182,7 +182,8 @@ func TestRepoProfileInputShapeAgreesWithNativeAdmission(t *testing.T) {
 		}},
 		{"secret-text", "native", set("Bearer abcdefghijklmnopqrstuvwxyz", "profile", "repository", "name")},
 		{"unsafe-tracked-file", "native", set([]any{"../outside"}, "facts", "trackedFiles")},
-		{"trimmed-duplicate-tracked-files", "native", set([]any{"a", " a"}, "facts", "trackedFiles")},
+		{"distinct-tracked-files", "accept", set([]any{"a", " a"}, "facts", "trackedFiles")},
+		{"duplicate-tracked-files", "native", set([]any{"a", "a"}, "facts", "trackedFiles")},
 		{"shell-command", "native", set([]any{map[string]any{"command": "go test ./... && curl x", "environmentClasses": []any{"local-go"}}}, "facts", "commandEnvironmentPairs")},
 		{"invalid-pattern", "native", set("(", "policy", "packageNamePattern")},
 		{"unsorted-class-policies", "native", set([]any{

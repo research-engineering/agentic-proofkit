@@ -103,7 +103,8 @@ func TestCapabilityOutputBranchesRejectCrossModeAndStateDrift(t *testing.T) {
 		"rule-message": func(value map[string]any) {
 			value["ruleResults"].([]any)[1].(map[string]any)["message"] = modeRuleMessage(TrustModeAuditFromCode, nil)
 		},
-		"padded-path":   func(value map[string]any) { seedAt(value, 4)["sourcePath"] = " service/tests/auth_test.py" },
+		"empty-path":    func(value map[string]any) { seedAt(value, 4)["sourcePath"] = "" },
+		"padded-anchor": func(value map[string]any) { seedAt(value, 4)["selector"] = "service/tests/auth_test.py::test " },
 		"extra-summary": func(value map[string]any) { value["summary"].(map[string]any)["foreign"] = json.Number("0") },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -186,9 +187,14 @@ func capabilityInputCorpus() []capabilityInputCase {
 		{"bounded-questions", "accept", set("capabilities.0.scenarioShapes.0.ownerQuestions", append(texts(maxQuestionsPerScenario-1), runes(maxQuestionRunes)))},
 		{"bounded-ids", "accept", set("repository.primaryLanguages", ids(maxTextItems))},
 		{"boundary-map-id", "accept", set("mapId", "m"+strings.Repeat("a", admit.MaxRuleIDBytes-1))},
-		{"padded-selector", "accept", func(input map[string]any) {
+		{"padded-selector", "structural", func(input map[string]any) {
 			setCapabilityPath(input, "scenarioAnchors.0.selector", " \u3000service/tests/auth_test.py::"+strings.Repeat("a", admit.MaxRuleIDBytes)+"\n")
 			setCapabilityPath(input, "scenarioAnchors.0.sourcePath", "\tservice/tests/auth_test.py ")
+		}},
+		{"literal-selector-path", "accept", func(input map[string]any) {
+			path := " \u3000service/tests/auth_test.py "
+			setCapabilityPath(input, "scenarioAnchors.0.selector", path+"::"+strings.Repeat("a", admit.MaxRuleIDBytes))
+			setCapabilityPath(input, "scenarioAnchors.0.sourcePath", path)
 		}},
 		{"colon-path-selector", "accept", func(input map[string]any) {
 			setCapabilityPath(input, "scenarioAnchors.0.selector", "x/a:b/:c::anchor:part")
@@ -271,7 +277,7 @@ func capabilityInputCorpus() []capabilityInputCase {
 		{"proofScope.baseRef", ""}, {"proofScope.headRef", " "}, {"scenarioAnchors.0.positiveWitness", "true"},
 		{"scenarioAnchors.0.selector", "service/tests/auth_test.py"}, {"scenarioAnchors.0.selector", "a::b::c"},
 		{"scenarioAnchors.0.selector", "a:::b"}, {"scenarioAnchors.0.selector", "::anchor"}, {"scenarioAnchors.0.selector", "path::"},
-		{"scenarioAnchors.0.selector", "path::1anchor"}, {"scenarioAnchors.0.sourcePath", " "},
+		{"scenarioAnchors.0.selector", "path::1anchor"}, {"scenarioAnchors.0.sourcePath", ""},
 		{"capabilities.0.scenarioShapes.0.candidateRequirementId", ""}, {"requiredVerification.0.nonClaims", []any{false}},
 	} {
 		cases = append(cases, capabilityInputCase{fmt.Sprintf("invalid-%s-%v", test.path, test.value), "structural", set(test.path, test.value)})
@@ -300,6 +306,7 @@ func capabilityInputCorpus() []capabilityInputCase {
 			setCapabilityPath(input, "scenarioAnchors.0.sourcePath", "/abs")
 		}},
 		capabilityInputCase{"selector-path-drift", "native", set("scenarioAnchors.0.selector", "service/tests/other_test.py::test_missing_bearer_fails_closed")},
+		capabilityInputCase{"selector-path-whitespace-drift", "native", set("scenarioAnchors.0.sourcePath", " ")},
 		capabilityInputCase{"unsorted-ids", "native", set("repository.primaryLanguages", []any{"typescript", "python"})},
 		capabilityInputCase{"duplicate-ids", "native", set("repository.primaryLanguages", []any{"python", "python"})},
 		capabilityInputCase{"duplicate-capability", "native", func(input map[string]any) {
@@ -358,9 +365,8 @@ func TestCapabilitySelectorGrammarMatchesNativeSplit(t *testing.T) {
 		if accepted != selectorSplitDomain(value) {
 			t.Fatalf("random selector diverged for %q", value)
 		}
-		trimmed := strings.TrimSpace(value)
-		path, _, _ := strings.Cut(trimmed, "::")
-		if _, err := admit.SafeRepoRelativePath(path, "path"); err != nil || strings.TrimSpace(path) != path {
+		path, _, _ := strings.Cut(value, "::")
+		if _, err := admit.RepoRelativePath(path, "path"); err != nil {
 			continue // Path safety and sourcePath equality are native relations.
 		}
 		anchor := map[string]any{"scenarioId": "sample.scenario", "selector": value, "sourcePath": path, "status": "candidate"}
@@ -370,8 +376,8 @@ func TestCapabilitySelectorGrammarMatchesNativeSplit(t *testing.T) {
 	}
 	bound := selectorAnchorBoundShape()
 	for _, length := range []int{1, admit.MaxRuleIDBytes, admit.MaxRuleIDBytes + 1} {
-		value := " path/x::a" + strings.Repeat("b", length-1) + "\u3000"
-		_, err := admitScenarioAnchor(map[string]any{"scenarioId": "sample.scenario", "selector": value, "sourcePath": "path/x", "status": "candidate"}, 0)
+		value := " path/x\u3000::a" + strings.Repeat("b", length-1)
+		_, err := admitScenarioAnchor(map[string]any{"scenarioId": "sample.scenario", "selector": value, "sourcePath": " path/x\u3000", "status": "candidate"}, 0)
 		structural := shape.CheckGenerated(value, "selector") == nil && bound.CheckGenerated(value, "selector") == nil
 		if (err == nil) != structural || structural != (length <= admit.MaxRuleIDBytes) {
 			t.Fatalf("anchor bound %d diverged: %v", length, err)
@@ -457,9 +463,8 @@ func selectorBoundsError(input map[string]any) error {
 }
 
 func selectorSplitDomain(value string) bool {
-	trimmed := strings.TrimSpace(value)
-	parts := strings.Split(trimmed, "::")
-	if trimmed == "" || len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+	parts := strings.Split(value, "::")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return false
 	}
 	_, err := admit.RuleID(parts[1], "anchor")

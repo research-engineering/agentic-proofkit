@@ -18,13 +18,18 @@ func TestBindingPathIdentityAgreesWithPublicOwner(t *testing.T) {
 	const scenario = "proofkit.spec-proof-core.source-conversion-installed-carrier"
 	const supplement = "proofkit.test.canonical-supplement"
 	root := filepath.Join("..", "..", "..")
-	for _, tc := range []struct{ name, path, refusal, canonical string }{
-		{"distinct", "AGENTS.md", "", "AGENTS.md"},
-		{"exact", primary, "binding is duplicated", primary},
-		{"trailing", primary + " ", "binding witness path must use canonical witness framing", primary},
-		{"leading", " " + primary, "binding witness path must use canonical witness framing", primary},
-		{"unicode-framing", primary + "\u2003", "binding witness path must use canonical witness framing", primary},
-		{"dot", "./" + primary, "binding witness path ", ""},
+	// Self-hosted witnesses have a stricter framing policy. The public owner
+	// must preserve every admitted path exactly, including surrounding spaces.
+	for _, tc := range []struct {
+		name, path, metricRefusal string
+		publicReject              bool
+	}{
+		{"distinct", "AGENTS.md", "", false},
+		{"exact", primary, "binding is duplicated", false},
+		{"trailing", primary + " ", "binding witness path must use canonical witness framing", false},
+		{"leading", " " + primary, "binding witness path must use canonical witness framing", false},
+		{"unicode-framing", primary + "\u2003", "binding witness path must use canonical witness framing", false},
+		{"dot", "./" + primary, "binding witness path ", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, err := readAnyJSON(filepath.Join(root, "proofkit", "requirement-bindings.json"))
@@ -56,15 +61,15 @@ func TestBindingPathIdentityAgreesWithPublicOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 			metricErr := validateBindingWitnessSelectorsAtRoot(root, metricInput)
-			if tc.refusal == "" && metricErr != nil || tc.refusal != "" && (metricErr == nil || !strings.Contains(metricErr.Error(), tc.refusal)) {
-				t.Fatalf("metric path identity: %v, expected %q", metricErr, tc.refusal)
+			if tc.metricRefusal == "" && metricErr != nil || tc.metricRefusal != "" && (metricErr == nil || !strings.Contains(metricErr.Error(), tc.metricRefusal)) {
+				t.Fatalf("metric path identity: %v, expected %q", metricErr, tc.metricRefusal)
 			}
 			publicInput, err := admission.DecodeJSON(bytes.NewReader(wire), int64(len(wire)))
 			if err != nil {
 				t.Fatal(err)
 			}
 			result, err := requirementbinding.Build(publicInput)
-			if tc.canonical == "" {
+			if tc.publicReject {
 				if err == nil {
 					t.Fatal("public owner admitted a noncanonical dot path")
 				}
@@ -77,8 +82,8 @@ func TestBindingPathIdentityAgreesWithPublicOwner(t *testing.T) {
 			for _, binding := range result.Input.Bindings {
 				if binding.WitnessID == supplement {
 					matches++
-					if binding.WitnessPath != tc.canonical {
-						t.Fatal("public canonical path differs from the independent expected identity")
+					if binding.WitnessPath != tc.path {
+						t.Fatalf("public witness path = %q, want exact path %q", binding.WitnessPath, tc.path)
 					}
 				}
 			}

@@ -40,6 +40,7 @@ import (
 	"github.com/research-engineering/agentic-proofkit/internal/tools/packagearchive"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/packageartifactrecord"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/releasechange"
+	"github.com/research-engineering/agentic-proofkit/internal/tools/releaseevidence"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/retainedevidence"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/sbomsubjects"
 )
@@ -110,35 +111,33 @@ type packRecord struct {
 	Version   string `json:"version"`
 }
 
-type pythonPackageSet struct {
-	ArtifactKind   string        `json:"artifactKind"`
-	SchemaVersion  int           `json:"schemaVersion"`
-	PackageName    string        `json:"packageName"`
-	PackageVersion string        `json:"packageVersion"`
-	Packages       []pythonWheel `json:"packages"`
+type pythonPackageSet = releaseevidence.CandidateSet
+
+type pythonWheel = releaseevidence.Wheel
+
+type manifestPack struct {
+	packRecord
+	SHA256 string `json:"sha256,omitempty"`
 }
 
-type pythonWheel struct {
-	AbiTag         string `json:"abiTag"`
-	BinarySha256   string `json:"binarySha256"`
-	Filename       string `json:"filename"`
-	Name           string `json:"name"`
-	PlatformSuffix string `json:"platformSuffix"`
-	PlatformTag    string `json:"platformTag"`
-	PythonTag      string `json:"pythonTag"`
-	Sha256         string `json:"sha256"`
-	Version        string `json:"version"`
-	WheelTag       string `json:"wheelTag"`
+type releaseAsset struct {
+	Filename string `json:"filename"`
+	SHA256   string `json:"sha256"`
 }
 
 type releaseManifest struct {
-	ArtifactKind string           `json:"artifactKind"`
-	Channels     []releaseChannel `json:"channels"`
-	NonClaims    []string         `json:"nonClaims"`
-	Package      packageJSON      `json:"package"`
+	SchemaVersion           int                         `json:"schemaVersion"`
+	LocalPackEvidence       []manifestPack              `json:"localPackEvidence"`
+	RegistryInstallEvidence *releaseevidence.NPMInstall `json:"registryInstallEvidence"`
+	ArtifactKind            string                      `json:"artifactKind"`
+	Channels                []releaseChannel            `json:"channels"`
+	NonClaims               []string                    `json:"nonClaims"`
+	Package                 packageJSON                 `json:"package"`
 }
 
 type releaseChannel struct {
+	Assets             []releaseAsset    `json:"assets"`
+	Packages           json.RawMessage   `json:"packages"`
 	AuthorityChannel   releasechannel.ID `json:"authorityChannel"`
 	AuthorityValidator string            `json:"authorityValidator"`
 	Kind               string            `json:"kind"`
@@ -453,13 +452,13 @@ func buildInput(root string) (completionInput, error) {
 	if err != nil {
 		return completionInput{}, err
 	}
-	npmCriterion, npmSubjects := packageArtifactCriterion(root, manifest)
-	wheelCriterion, wheels := pythonArtifactCriterion(root, manifest, npmSubjects)
+	npmCriterion, npm := packageArtifactCriterion(root, manifest)
+	wheelCriterion, wheels := pythonArtifactCriterion(root, manifest, npm.subjects)
 	release := readReleaseManifest(root)
 	criteria := []criterion{
 		npmCriterion,
 		wheelCriterion,
-		releaseManifestCriterion(root, manifest, release, npmSubjects, wheels),
+		releaseManifestCriterion(root, manifest, release, npm, wheels),
 		releaseChannelClassificationCriterion(release, manifest),
 		selfEvidence,
 		registryPublicationNonClaimCriterion(),
@@ -478,14 +477,14 @@ func buildInput(root string) (completionInput, error) {
 	}, nil
 }
 
-func packageArtifactCriterion(root string, manifest packageJSON) (criterion, map[string]string) {
+func packageArtifactCriterion(root string, manifest packageJSON) (criterion, npmEvidence) {
 	packPath := "artifacts/package/npm-pack.json"
-	tarballName, nameOK := npmTarballName(manifest.Name, manifest.Version)
+	tarballName, nameOK := releaseevidence.NPMTarballName(manifest.Name, manifest.Version)
 	evidence := []string{"package.json", packPath}
 	if nameOK {
 		evidence = append(evidence, filepath.ToSlash(filepath.Join("artifacts", "package", tarballName)))
 	}
-	subjects, ok := verifyPackRecords(root, packPath, manifest)
+	npm, ok := verifyPackRecords(root, packPath, manifest)
 	return blockingCriterion(
 		"proofkit.release_closeout.package_artifacts",
 		"Local npm package artifact and npm pack metadata must exist for the current package version.",
@@ -494,14 +493,14 @@ func packageArtifactCriterion(root string, manifest packageJSON) (criterion, map
 		[]string{"npm:package:artifact", "internal/tools/packageverify"},
 		[]string{"npm pack metadata is missing, invalid, or does not describe the current package.", "The current package tarball is missing or empty."},
 		[]string{"This criterion does not claim npm registry publication or consumer installation."},
-	), subjects
+	), npm
 }
 
 func pythonArtifactCriterion(root string, manifest packageJSON, npmSubjects map[string]string) (criterion, []pythonWheel) {
 	path := "artifacts/pypi/python-packages.json"
 	packages, ok := readPythonPackageSet(root, path, manifest, npmSubjects)
 	evidence := []string{path, "artifacts/package/npm-pack.json"}
-	if filename, valid := npmTarballName(manifest.Name, manifest.Version); valid {
+	if filename, valid := releaseevidence.NPMTarballName(manifest.Name, manifest.Version); valid {
 		evidence = append(evidence, "artifacts/package/"+filename)
 	}
 	for _, item := range packages {
@@ -518,7 +517,7 @@ func pythonArtifactCriterion(root string, manifest packageJSON, npmSubjects map[
 	), packages
 }
 
-func releaseManifestCriterion(root string, manifest packageJSON, release releaseManifestEvidence, npmSubjects map[string]string, wheels []pythonWheel) criterion {
+func releaseManifestCriterion(root string, manifest packageJSON, release releaseManifestEvidence, npm npmEvidence, wheels []pythonWheel) criterion {
 	evidence := []string{
 		ciProvenancePath,
 		releasechange.RecordPath,
@@ -530,17 +529,30 @@ func releaseManifestCriterion(root string, manifest packageJSON, release release
 		"artifacts/release/sbom.cdx.json",
 	}
 	evidence = append(evidence, retainedReleaseEvidenceRefs(root)...)
-	validManifest := release.matches(manifest)
+	pypiPublished, validManifest := release.matches(root, manifest, npm, wheels)
 	notesDigest := ""
-	if validManifest {
-		notesDigest = releaseNotesDigest(root, manifest)
+	// Registry file presence and digests were checked together by matches.
+	// Do not infer a different result from a later stat or a file's length.
+	if validManifest && allFilesExist(root, evidence) {
+		for _, channel := range release.record.Channels {
+			if channel.Status != "published" {
+				continue
+			}
+			switch channel.AuthorityChannel {
+			case releasechannel.RegistryRelease:
+				evidence = append(evidence, npmModePath, npmSetPath, npmRegistryPackPath)
+				evidence = append(evidence, releaseevidence.NPMInstallPaths("artifacts/registry")...)
+			case releasechannel.PyPIRegistryRelease:
+				evidence = append(evidence, pypiModePath, pypiSetPath)
+			}
+		}
+		notesDigest = releaseNotesDigest(root, manifest, pypiPublished)
 	}
 	ok := validManifest && notesDigest != "" &&
-		releaseChecksumInventoriesMatch(root, manifest, npmSubjects, wheels, []string{
+		releaseChecksumInventoriesMatch(root, manifest, npm.subjects, wheels, release.record.Channels, []string{
 			release.sha256 + "  release-manifest.json", notesDigest + "  release-notes.md",
 		}) &&
-		retainedReleaseEvidenceMatches(root) &&
-		allFilesExist(root, evidence)
+		retainedReleaseEvidenceMatches(root)
 	return blockingCriterion(
 		"proofkit.release_closeout.manifest_and_sbom",
 		"Release manifest, version-bound change-record notes, package and metadata checksums, and SBOM file subjects must match the admitted current package and binary bytes.",
@@ -1623,38 +1635,16 @@ func evidenceRefsIfSatisfied(status string, refs []string) []string {
 	return []string{}
 }
 
-func npmTarballName(name string, version string) (string, bool) {
-	filename := strings.Replace(strings.Replace(name, "@", "", 1), "/", "-", 1) + "-" + version + ".tgz"
-	if filename == "" || filepath.Base(filename) != filename || filepath.Clean(filename) != filename || !filepath.IsLocal(filename) {
-		return "", false
-	}
-	return filename, true
-}
-
 func readPythonPackageSet(root string, path string, manifest packageJSON, npmSubjects map[string]string) ([]pythonWheel, bool) {
-	packages, _, err := readReleaseJSON[pythonPackageSet](root, path)
-	remaining := make(map[string]releaseplatform.Target)
-	for _, target := range releaseplatform.Targets() {
-		remaining[target.PlatformSuffix] = target
-	}
-	if err != nil || packages.ArtifactKind != "proofkit.python-package-set.v1" || packages.SchemaVersion != 1 ||
-		packages.PackageName != pythonPackageName || packages.PackageVersion != manifest.Version || len(packages.Packages) != len(remaining) {
+	packages, err := releaseevidence.ReadCandidateSet(root, path)
+	if err != nil || packages.PackageName != pythonPackageName || packages.PackageVersion != manifest.Version {
 		return nil, false
 	}
-	// The package tool's single-platform smoke is separate from release
-	// closeout. Each record must consume a distinct target from the full set.
-	prefix := strings.ReplaceAll(pythonPackageName, "-", "_") + "-" + manifest.Version + "-"
+	// The shared candidate reader has already required one row per release
+	// target. Independently bind each archive to its npm binary here.
 	for _, item := range packages.Packages {
-		target, ok := remaining[item.PlatformSuffix]
-		if !ok {
-			return nil, false
-		}
-		delete(remaining, item.PlatformSuffix)
-		if item.Name != pythonPackageName || item.Version != manifest.Version ||
-			item.PlatformTag != target.PlatformTag || item.WheelTag != target.WheelTag ||
-			item.PythonTag+"-"+item.AbiTag+"-"+item.PlatformTag != target.WheelTag ||
-			item.Filename != prefix+target.WheelTag+".whl" ||
-			!isSHA256(item.Sha256) || !isSHA256(item.BinarySha256) ||
+		target, ok := releaseplatform.TargetByPlatformSuffix(item.PlatformSuffix)
+		if !ok || !isSHA256(item.Sha256) || !isSHA256(item.BinarySha256) ||
 			item.BinarySha256 != npmSubjects[target.BinaryPath] || !pythonWheelBytesMatch(root, item) {
 			return nil, false
 		}
@@ -1717,8 +1707,8 @@ func pythonWheelBytesMatch(rootPath string, wheel pythonWheel) bool {
 	return statErr == nil && pathErr == nil && pathAfter.Mode()&os.ModeSymlink == 0 && os.SameFile(before, after) && os.SameFile(after, pathAfter) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
 }
 
-func releaseChecksumInventoriesMatch(root string, manifest packageJSON, npmSubjects map[string]string, wheels []pythonWheel, metadataLines []string) bool {
-	npmFilename, ok := npmTarballName(manifest.Name, manifest.Version)
+func releaseChecksumInventoriesMatch(root string, manifest packageJSON, npmSubjects map[string]string, wheels []pythonWheel, channels []releaseChannel, metadataLines []string) bool {
+	npmFilename, ok := releaseevidence.NPMTarballName(manifest.Name, manifest.Version)
 	npmDigest := npmSubjects["artifacts/package/"+npmFilename]
 	if !ok || npmDigest == "" || len(wheels) == 0 {
 		return false
@@ -1727,6 +1717,7 @@ func releaseChecksumInventoriesMatch(root string, manifest packageJSON, npmSubje
 	// Keep repository-relative path order: npm tarball, wheels by filename, then SBOM.
 	wheels = slices.Clone(wheels)
 	slices.SortFunc(wheels, func(a, b pythonWheel) int { return strings.Compare(a.Filename, b.Filename) })
+	assets := map[string]string{npmFilename: npmDigest}
 	subjectLines := make([]string, 0, len(wheels)+2)
 	subjectLines = append(subjectLines, fmt.Sprintf("%s  %s", npmDigest, npmFilename))
 	for _, wheel := range wheels {
@@ -1735,6 +1726,7 @@ func releaseChecksumInventoriesMatch(root string, manifest packageJSON, npmSubje
 			return false
 		}
 		subjects[path] = wheel.Sha256
+		assets[wheel.Filename] = wheel.Sha256
 		subjectLines = append(subjectLines, fmt.Sprintf("%s  %s", wheel.Sha256, wheel.Filename))
 	}
 	sbom, err := artifactfile.ReadBounded(root, "artifacts/release/sbom.cdx.json", sbomsubjects.MaxBytes)
@@ -1743,7 +1735,9 @@ func releaseChecksumInventoriesMatch(root string, manifest packageJSON, npmSubje
 	}
 	sbomDigest := sha256.Sum256(sbom)
 	archiveLines := append(subjectLines, fmt.Sprintf("%x  sbom.cdx.json", sbomDigest))
-	return checksumFileMatches(root, "artifacts/release/checksums.sha256", archiveLines) &&
+	assets["sbom.cdx.json"] = hex.EncodeToString(sbomDigest[:])
+	return manifestAssetsMatch(channels, assets) &&
+		checksumFileMatches(root, "artifacts/release/checksums.sha256", archiveLines) &&
 		checksumFileMatches(root, "artifacts/release/sbom-subjects.sha256", subjectLines) &&
 		checksumFileMatches(root, "artifacts/release/metadata-checksums.sha256", metadataLines)
 }

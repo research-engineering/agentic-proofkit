@@ -53,7 +53,9 @@ denial, and package artifact behavior only.
   match source-built artifacts, npm offline transport proves package resolution
   plus one multi-token route, and direct execution under the exact admitted npm
   launcher profile proves exhaustive family, leaf, preset, continuation, and README
-  onboarding closure without claiming registry publication.
+  onboarding closure without claiming registry publication. Direct and offline
+  npm execution report the candidate version. The installed README is checked
+  from one verified snapshot.
 - `REQ-PROOFKIT-PACKAGE-004`: CI package-gate receipts used as merge evidence
   are admitted through a declared producer policy and proof-receipt shape
   validator instead of current-build output alone, and each fixed subprocess
@@ -72,7 +74,9 @@ denial, and package artifact behavior only.
   routes through the active absolute interpreter, direct execution of the
   root/family/leaf help chain and emitted agent-route argv with npm absent from
   `PATH`, and an owner-checked README platform projection with explicit
-  non-claims until PyPI publication.
+  non-claims until PyPI publication. The builder compares each executable with
+  a fresh build for the selected platform and version. Native checks verify
+  the installed module and console versions and require a supported host.
 - `REQ-PROOFKIT-PACKAGE-007`: package-public Markdown records release-channel
   state only, excludes source-checkout contributor routes, closes admitted
   package references, and must not embed exact per-version provider facts that

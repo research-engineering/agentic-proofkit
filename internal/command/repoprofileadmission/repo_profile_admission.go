@@ -190,9 +190,6 @@ func verify(raw any) (admissionResult, error) {
 		}
 	}
 
-	if _, err := admit.PreserveSortedText(input.Profile.Proofs.RetiredProofLikePaths, "repo profile proofs.retiredProofLikePaths", true); err != nil {
-		failures = append(failures, err.Error())
-	}
 	for _, item := range input.Profile.Proofs.RetiredProofLikePaths {
 		safePath, ok := safePathOrFailure(item, "repo profile retired proof-like path", &failures)
 		if ok {
@@ -418,11 +415,11 @@ func admitDocuments(raw any) (documents, error) {
 		}
 		artifacts = append(artifacts, artifact)
 	}
-	policyPath, err := stringField(record, "policyPath", "repo profile documents")
+	policyPath, err := pathText(record["policyPath"], "repo profile documents.policyPath")
 	if err != nil {
 		return documents{}, err
 	}
-	routerPath, err := stringField(record, "routerPath", "repo profile documents")
+	routerPath, err := pathText(record["routerPath"], "repo profile documents.routerPath")
 	if err != nil {
 		return documents{}, err
 	}
@@ -441,7 +438,7 @@ func admitRequirements(raw any) (requirements, error) {
 	if err := admit.KnownKeys(record, requirementsKeys, "repo profile requirements"); err != nil {
 		return requirements{}, err
 	}
-	specGlobs, err := stringArray(record["specGlobs"], "repo profile requirements.specGlobs", false, true)
+	specGlobs, err := pathArray(record["specGlobs"], "repo profile requirements.specGlobs", false)
 	if err != nil {
 		return requirements{}, err
 	}
@@ -463,11 +460,11 @@ func admitProofs(raw any) (proofs, error) {
 	if err := admit.KnownKeys(record, proofsKeys, "repo profile proofs"); err != nil {
 		return proofs{}, err
 	}
-	proofLikePaths, err := stringArray(record["proofLikePaths"], "repo profile proofs.proofLikePaths", false, true)
+	proofLikePaths, err := pathArray(record["proofLikePaths"], "repo profile proofs.proofLikePaths", false)
 	if err != nil {
 		return proofs{}, err
 	}
-	retiredProofLikePaths, err := stringArray(record["retiredProofLikePaths"], "repo profile proofs.retiredProofLikePaths", true, true)
+	retiredProofLikePaths, err := pathArray(record["retiredProofLikePaths"], "repo profile proofs.retiredProofLikePaths", true)
 	if err != nil {
 		return proofs{}, err
 	}
@@ -475,7 +472,7 @@ func admitProofs(raw any) (proofs, error) {
 	if err != nil {
 		return proofs{}, err
 	}
-	bindingPath, err := stringField(record, "bindingPath", "repo profile proofs")
+	bindingPath, err := pathText(record["bindingPath"], "repo profile proofs.bindingPath")
 	if err != nil {
 		return proofs{}, err
 	}
@@ -571,7 +568,7 @@ func parseCommandMatcher(raw any, index int) (commandMatcher, error) {
 		matcher.HasAllowedArgv = true
 	}
 	if value, ok := record["allowedTestPathGlobs"]; ok {
-		globs, err := stringArray(value, fmt.Sprintf("command matcher #%d allowedTestPathGlobs", index), false, true)
+		globs, err := pathArray(value, fmt.Sprintf("command matcher #%d allowedTestPathGlobs", index), false)
 		if err != nil {
 			return commandMatcher{}, err
 		}
@@ -603,7 +600,7 @@ func admitFacts(raw any) (facts, error) {
 		if err != nil {
 			return facts{}, err
 		}
-		// Both source lists are already normalized, sorted and unique.
+		// Both source lists are sorted and unique by exact path.
 		if prior, ok := docsArtifacts[artifact.Path]; ok &&
 			(prior.Generator != artifact.Generator || !slices.Equal(prior.SourceOfTruth, artifact.SourceOfTruth)) {
 			return facts{}, fmt.Errorf("repo profile docs policy has conflicting generated artifact declarations for one path")
@@ -739,15 +736,15 @@ func parseGeneratedArtifact(raw any, context string) (generatedArtifact, error) 
 	if err := admit.KnownKeys(record, generatedArtifactKeys, context); err != nil {
 		return generatedArtifact{}, err
 	}
-	sourceOfTruth, err := stringArray(record["sourceOfTruth"], context+" sourceOfTruth", false, true)
+	sourceOfTruth, err := pathArray(record["sourceOfTruth"], context+" sourceOfTruth", false)
 	if err != nil {
 		return generatedArtifact{}, err
 	}
-	artifactPath, err := stringField(record, "path", context)
+	artifactPath, err := pathText(record["path"], context+".path")
 	if err != nil {
 		return generatedArtifact{}, err
 	}
-	generator, err := stringField(record, "generator", context)
+	generator, err := pathText(record["generator"], context+".generator")
 	if err != nil {
 		return generatedArtifact{}, err
 	}
@@ -911,23 +908,40 @@ func validateMatchers(matchers []commandMatcher, failures *[]string) [][]pathpat
 			*failures = append(*failures, fmt.Sprintf("command matcher %s must not declare allowedArgv", matcher.ID))
 		}
 		if matcher.HasAllowedArgv {
-			validateAllowedArgv(matcher, failures)
+			if err := validateLiteralArgv(matcher.AllowedArgv, "command matcher "+matcher.ID+" allowedArgv"); err != nil {
+				*failures = append(*failures, err.Error())
+			}
 		}
 	}
 	return compiled
 }
 
-func validateAllowedArgv(matcher commandMatcher, failures *[]string) {
-	if len(matcher.AllowedArgv) == 0 {
-		*failures = append(*failures, fmt.Sprintf("command matcher %s allowedArgv must be a non-empty argv array", matcher.ID))
-		return
+// AdmitLiteralArgv lets the scaffold apply the same literal grammar as
+// structural admission before emitting a caller-owned matcher. Admission
+// itself reports grammar failures separately from malformed input.
+func AdmitLiteralArgv(raw any, context string) ([]string, error) {
+	argv, err := parseOptionalArgv(raw, context)
+	if err != nil {
+		return nil, err
 	}
-	for _, token := range matcher.AllowedArgv {
-		if token == "" || argvUnsafePattern.MatchString(token) || isShellControlToken(token) || argvQuotePattern.MatchString(token) {
-			*failures = append(*failures, fmt.Sprintf("command matcher %s allowedArgv must contain literal argv tokens only", matcher.ID))
-			return
+	for _, token := range argv {
+		if admit.ContainsSecretLikeValue(token) {
+			return nil, fmt.Errorf("%s must not contain secret-like values", context)
 		}
 	}
+	if err := validateLiteralArgv(argv, context); err != nil {
+		return nil, err
+	}
+	return argv, nil
+}
+
+func validateLiteralArgv(argv []string, context string) error {
+	for _, token := range argv {
+		if strings.TrimSpace(token) != token || argvUnsafePattern.MatchString(token) || isShellControlToken(token) || argvQuotePattern.MatchString(token) {
+			return fmt.Errorf("%s must contain literal argv tokens only", context)
+		}
+	}
+	return nil
 }
 
 func validateEnvironmentDeclarations(input input, failures *[]string) {
@@ -1177,22 +1191,45 @@ func sortUniqueStringArray(raw any, context string) ([]string, error) {
 	return sorted, nil
 }
 
-func sortedUniquePaths(raw any, context string) ([]string, error) {
-	values, err := arrayOfNonEmptyStrings(raw, context, true)
-	if err != nil {
-		return nil, err
+// Profile paths keep their exact spelling until verification, where malformed
+// paths and unmatched globs produce failed reports. Tracked facts additionally
+// require canonical paths during admission.
+func pathText(raw any, context string) (string, error) {
+	value, ok := raw.(string)
+	if !ok || strings.TrimSpace(value) == "" {
+		return "", fmt.Errorf("%s must be non-empty text", context)
 	}
-	paths := make([]string, 0, len(values))
-	for index, value := range values {
-		pathValue, err := safeRepoRelativePath(value, fmt.Sprintf("%s entry #%d", context, index+1))
+	if admit.ContainsSecretLikePathValue(value) {
+		return "", fmt.Errorf("%s must not contain secret-like values", context)
+	}
+	return value, nil
+}
+
+func pathArray(raw any, context string, allowEmpty bool) ([]string, error) {
+	items, ok := raw.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be an array", context)
+	}
+	paths := make([]string, len(items))
+	for index, item := range items {
+		value, err := pathText(item, context)
 		if err != nil {
 			return nil, err
 		}
-		paths = append(paths, pathValue)
+		paths[index] = value
 	}
-	sort.Strings(paths)
-	if len(paths) != len(toSet(paths)) {
-		return nil, fmt.Errorf("%s must be unique", context)
+	return paths, preserveSortedUnique(paths, context, allowEmpty)
+}
+
+func sortedUniquePaths(raw any, context string) ([]string, error) {
+	paths, err := admit.NormalizeSortedPathArray(raw, context, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
+		if strings.TrimSpace(path) == "" {
+			return nil, fmt.Errorf("%s must contain nonblank paths", context)
+		}
 	}
 	return paths, nil
 }

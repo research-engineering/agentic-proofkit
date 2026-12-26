@@ -1,9 +1,48 @@
 package selectivegateplan
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestPlanFailureReadmissionPreservesPathMessages(t *testing.T) {
+	const prefix = "proof-like path changed without requirement witness binding: "
+	for _, path := range []string{"docs/a.go ", "docs/risk-assessment.md"} {
+		t.Run(path, func(t *testing.T) {
+			input := validPlanInput()
+			input["proofLikePathPatterns"] = []any{"docs/**"}
+			input["changedPaths"] = []any{"docs/a.go", path}
+			plan, code, err := Build(input)
+			if err != nil || code != 1 || plan["planState"] != "fail_closed" {
+				t.Fatalf("unbound proof-like paths: %v, %d, %v", plan, code, err)
+			}
+			wire := jsonRoundTrip(t, plan)
+			projection, err := AdmitEvidencePlan(wire)
+			want := []string{prefix + "docs/a.go", prefix + path}
+			if err != nil || projection.PlanState != "fail_closed" || !slices.Equal(projection.Failures, want) {
+				t.Fatalf("readmission: %q, %v", projection.Failures, err)
+			}
+			wire["failures"] = []any{want[1], want[1]}
+			if _, err := AdmitEvidencePlan(wire); err == nil {
+				t.Fatal("duplicate failure was accepted")
+			}
+			wire["failures"] = []any{prefix + "inputs/task-validation.json"}
+			if _, err := AdmitEvidencePlan(wire); err == nil {
+				t.Fatal("unbound caller failure bypassed prose admission")
+			}
+			input["changedPaths"] = []any{}
+			clean, code, err := Build(input)
+			if err != nil || code != 0 {
+				t.Fatalf("control: %d, %v", code, err)
+			}
+			if admitted, err := AdmitEvidencePlan(jsonRoundTrip(t, clean)); err != nil || admitted.PlanState != "ok" || len(admitted.Failures) != 0 {
+				t.Fatalf("control readmission: %v, %v", admitted, err)
+			}
+		})
+	}
+}
 
 func TestOutputRelationsPreserveNativeSuccessfulAndFailedPlans(t *testing.T) {
 	for _, kind := range []string{"minimal", "covered", "uncovered", "preexisting", "scan-collision", "fallback-collision"} {
@@ -23,6 +62,53 @@ func TestOutputRelationsPreserveNativeSuccessfulAndFailedPlans(t *testing.T) {
 			projection, err := AdmitEvidencePlan(jsonRoundTrip(t, output))
 			if err != nil || projection.PlanState != want {
 				t.Fatalf("native wire output not closed: %v %v", projection.PlanState, err)
+			}
+		})
+	}
+}
+
+func TestSharedGeneratedPathKeepsEachRuleCommand(t *testing.T) {
+	const output, sourceA, sourceB = "docs/combined.md", "schemas/a.json", "schemas/b.json"
+	const sourceReason, outputReason = "generated_artifact_source_changed", "generated_artifact_generated_artifact_changed"
+	for _, tc := range []struct {
+		name  string
+		paths []any
+		want  map[string]string
+		exit  int
+	}{
+		{"unrelated", []any{"README.md"}, map[string]string{}, 0},
+		{"first", []any{sourceA}, map[string]string{"build a": sourceReason}, 0},
+		{"second", []any{sourceB}, map[string]string{"build b": sourceReason}, 0},
+		{"both", []any{sourceA, sourceB}, map[string]string{"build a": sourceReason, "build b": sourceReason}, 0},
+		{"output", []any{output}, map[string]string{"build a": outputReason, "build b": outputReason}, 1},
+		{"partial", []any{output, sourceA}, map[string]string{"build a": sourceReason, "build b": outputReason}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := validPlanInput()
+			input["changedPaths"] = tc.paths
+			input["generatedArtifactRules"] = []any{
+				map[string]any{"command": "build a", "generator": "first", "path": output, "sourceOfTruthPatterns": []any{sourceA}},
+				map[string]any{"command": "build b", "generator": "second", "path": output, "sourceOfTruthPatterns": []any{sourceB}},
+			}
+			plan, code, err := Build(input)
+			if err != nil || code != tc.exit {
+				t.Fatalf("plan failed: %v, %d", err, code)
+			}
+			admitted, err := AdmitEvidencePlan(jsonRoundTrip(t, plan))
+			if err != nil || len(admitted.Generated) != len(tc.want) {
+				t.Fatalf("generated obligations: %v, %v", admitted.Generated, err)
+			}
+			got := map[string]string{}
+			for _, cmd := range admitted.RequiredCommands {
+				if cmd["id"] == "generated-artifact" {
+					got[cmd["command"].(string)] = cmd["reason"].(string)
+				}
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("generated commands: %v, want %v", got, tc.want)
+			}
+			if code != 0 && !slices.Equal(admitted.Failures, []string{"changed generated artifact without source change: " + output}) {
+				t.Fatalf("unexpected failures: %v", admitted.Failures)
 			}
 		})
 	}

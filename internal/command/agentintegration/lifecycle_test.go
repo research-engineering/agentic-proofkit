@@ -322,3 +322,48 @@ func TestLifecycleRejectsChangedIdentityAndLocalEdits(t *testing.T) {
 		})
 	}
 }
+
+func TestLifecycleInterleavedInstallationRequiresReviewedReceipt(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	codex := checkTestDocument(t, "codex")
+	plan := func(doc Document) repositorytransaction.Plan {
+		t.Helper()
+		candidate, err := PlanLifecycle(ctx, root, doc, OperationInstall)
+		if err != nil || candidate.transaction == nil || !lifecycleHasChanges(*candidate.transaction) {
+			t.Fatalf("expected a changing plan: %v", err)
+		}
+		return *candidate.transaction
+	}
+	install := func(doc Document) repositorytransaction.Plan {
+		t.Helper()
+		tx := plan(doc)
+		receipt, err := ApplyLifecycle(ctx, root, doc, OperationInstall, tx.TransactionID, tx.DesiredStateID)
+		if err != nil || receipt.ExitCode() != 0 || receipt.result == nil || receipt.result.State != repositorytransaction.StateApplied {
+			t.Fatalf("install: %#v %v", receipt, err)
+		}
+		return tx
+	}
+	// Suspend after recognition. Installing the other tool creates the
+	// shared baseline directory, changing only the reviewed before state.
+	first := plan(codex)
+	install(checkTestDocument(t, "claude"))
+	actual := install(codex)
+	if first.TransactionID == actual.TransactionID || first.DesiredStateID != actual.DesiredStateID {
+		t.Fatal("interleaving did not isolate the transaction identity")
+	}
+	before := checkTree(t, root)
+	result, err := repositorytransaction.Apply(ctx, root, first)
+	original, err := applyLifecycleResult(LifecycleReceipt{tool: codex.tool, operation: OperationInstall, expectedTransactionID: first.TransactionID, expectedDesiredStateID: first.DesiredStateID}, result, err)
+	if err != nil || original.ExitCode() != 1 || original.state != "blocked" || original.failure != "transaction_identity_mismatch" || original.result != nil {
+		t.Fatalf("wrong acknowledgement: %#v %v", original, err)
+	}
+	retry, err := ApplyLifecycle(ctx, root, codex, OperationInstall, first.TransactionID, first.DesiredStateID)
+	if err != nil || !reflect.DeepEqual(original, retry) {
+		t.Fatalf("inconsistent retry: %#v %v", retry, err)
+	}
+	valid, err := ApplyLifecycle(ctx, root, codex, OperationInstall, actual.TransactionID, actual.DesiredStateID)
+	if err != nil || valid.ExitCode() != 0 || valid.result == nil || valid.result.State != repositorytransaction.StateAlreadySatisfied {
+		t.Fatalf("actual acknowledgement: %#v %v", valid, err)
+	}
+	checkUnchanged(t, root, before)
+}

@@ -76,6 +76,88 @@ func TestBuildKeepsOriginalPositionsInUnsortedEvidenceLists(t *testing.T) {
 	}
 }
 
+func TestDeploymentKeepsIndependentFindingsInMixedLists(t *testing.T) {
+	const prefix = "evidence.facts[0]."
+	for _, tc := range []struct {
+		field  string
+		values []any
+		block  string
+		fail   string
+	}{
+		{"sourceCommits", []any{"bad", nil}, "[1]", "[0] must be a 40-character lowercase git commit SHA"},
+		{"sourceCommits", []any{nil, "bad"}, "[0]", "[1] must be a 40-character lowercase git commit SHA"},
+		{"imageRefs", []any{false, "example.test/app:latest"}, "[0]", "[1] must be pinned by digest with @sha256:<64 hex>"},
+		{"refs", []any{"localhost/build", " "}, "[1]", "[0] must not use local, loopback, or temporary development evidence"},
+		{"sourceCommits", []any{nil, strings.Repeat("a", 40)}, "[0]", ""},
+	} {
+		t.Run(tc.field+tc.block, func(t *testing.T) {
+			input := validDeploymentEvidenceInput()
+			fact := input["evidence"].(map[string]any)["facts"].([]any)[0].(map[string]any)
+			delete(fact, "imageRefs")
+			delete(fact, "sourceCommits")
+			fact[tc.field] = tc.values
+			record, code, err := Build(input)
+			if err != nil || code != 1 {
+				t.Fatalf("exit=%d err=%v", code, err)
+			}
+			blockers := []any{prefix + tc.field + tc.block + " must be non-empty text"}
+			failures := []any{}
+			state, safety := "blocked", "passed"
+			if tc.fail != "" {
+				failures = append(failures, prefix+tc.field+tc.fail)
+				state, safety = "failed", "failed"
+			}
+			if record.State != state || record.RuleResults[1].Status != safety || record.RuleResults[2].Status != "failed" ||
+				!slices.Equal(record.Diagnostics[0].Value.([]any), blockers) || !slices.Equal(record.Diagnostics[1].Value.([]any), failures) {
+				t.Fatalf("mixed evidence: state=%s diagnostics=%v", record.State, record.Diagnostics)
+			}
+		})
+	}
+	input := validDeploymentEvidenceInput()
+	evidence := input["evidence"].(map[string]any)
+	evidence["nonClaims"] = append(evidence["nonClaims"].([]any), nil)
+	record, code, err := Build(input)
+	if err != nil || code != 1 || record.State != "blocked" ||
+		!slices.Equal(record.Diagnostics[0].Value.([]any), []any{"evidence.nonClaims[1] must be non-empty text"}) {
+		t.Fatalf("valid claim alongside malformed text: exit=%d err=%v diagnostics=%v", code, err, record.Diagnostics)
+	}
+}
+
+func TestDeploymentChecksEndpointPolicyIndependentlyOfURL(t *testing.T) {
+	const prefix = "evidence.facts[0].urls[0]."
+	for _, tc := range []struct{ kind, url, expires, want string }{
+		{"temporary", "", "1979-12-31T23:59:59Z", "expiresAt must be after policy.endpointEvaluationTime"},
+		{"temporary", "invalid", "1979-12-31T23:59:59Z", "expiresAt must be after policy.endpointEvaluationTime"},
+		{"temporary", "", "1980-01-01T00:00:01Z", ""},
+		{"stable", "", "1980-01-01T00:00:01Z", "expiresAt must be omitted for stable endpoints"},
+	} {
+		input := validDeploymentEvidenceInput()
+		fact := input["evidence"].(map[string]any)["facts"].([]any)[0].(map[string]any)
+		endpoint := map[string]any{"endpointId": "test", "endpointKind": tc.kind, "expiresAt": tc.expires}
+		if tc.kind == "temporary" {
+			endpoint["temporaryEndpointApprovalRef"], endpoint["replacementPlanRef"] = "approval", "plan"
+		}
+		if tc.url != "" {
+			endpoint["url"] = tc.url
+		}
+		fact["urls"] = []any{endpoint}
+		record, code, err := Build(input)
+		if err != nil || code != 1 {
+			t.Fatalf("exit=%d err=%v", code, err)
+		}
+		if tc.url == "" && !slices.Contains(record.Diagnostics[0].Value.([]any), prefix+"url must be non-empty text") {
+			t.Fatalf("missing URL blocker: %v", record.Diagnostics)
+		}
+		if tc.want == "" {
+			if record.State != "blocked" || record.RuleResults[1].Status != "passed" {
+				t.Fatalf("unexpired without URL: state=%s diagnostics=%v", record.State, record.Diagnostics)
+			}
+		} else if record.State != "failed" || record.RuleResults[1].Status != "failed" || !slices.Contains(record.Diagnostics[1].Value.([]any), any(prefix+tc.want)) {
+			t.Fatalf("%s URL %q: state=%s diagnostics=%v", tc.kind, tc.url, record.State, record.Diagnostics)
+		}
+	}
+}
+
 func TestBuildRedactsSecretLikeUnknownEvidenceFields(t *testing.T) {
 	input := validDeploymentEvidenceInput()
 	input["evidence"].(map[string]any)["api_key=ghp_secretvalue"] = "ignored"

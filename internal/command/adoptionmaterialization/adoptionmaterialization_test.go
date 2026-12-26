@@ -133,6 +133,23 @@ func TestMaterializationNestedLegacyTransactionRemainsDescriptive(t *testing.T) 
 	}
 	wire := jsonRoundTripValue(t, plan.JSONValue()).(map[string]any)
 	transaction := wire["transaction"].(map[string]any)
+	bindLegacyTransaction(t, transaction)
+	retained, err := AdmitPlanOutput(wire)
+	if err != nil || retained.Transaction.JSONValue()["schemaVersion"] != json.Number("1") {
+		t.Fatalf("nested legacy admission: %v", err)
+	}
+	if _, err := repositorytransaction.Apply(context.Background(), root, retained.Transaction); err == nil {
+		t.Fatal("nested descriptive legacy plan gained native authority")
+	}
+	transaction["schemaVersion"] = json.Number("3")
+	if _, err := AdmitPlanOutput(wire); err == nil {
+		t.Fatal("nested version forgery retained old identities")
+	}
+}
+
+func bindLegacyTransaction(t *testing.T, transaction map[string]any) {
+	t.Helper()
+	var err error
 	transaction["schemaVersion"] = json.Number("1")
 	targets := []any{}
 	for _, raw := range transaction["operations"].([]any) {
@@ -153,16 +170,62 @@ func TestMaterializationNestedLegacyTransactionRemainsDescriptive(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	retained, err := AdmitPlanOutput(wire)
-	if err != nil || retained.Transaction.JSONValue()["schemaVersion"] != json.Number("1") {
-		t.Fatalf("nested legacy admission: %v", err)
+}
+
+func TestMaterializationLegacyPlanUsesHistoricalTargetPrefixes(t *testing.T) {
+	// These distinct legacy directory keys merge under canonical caseless
+	// matching. The current manifest and a retained v1 plan differ intentionally.
+	const binding = "docs/s\u015b/binding.json"
+	const previous = "docs/t/inventory.json"
+	const historical = "docs/\u00df\u0301/inventory.json"
+	root := t.TempDir()
+	raw := validRequest(t, root)
+	raw["requirementProofBinding"].(map[string]any)["path"] = binding
+	source := raw["requirementSources"].([]any)[0].(map[string]any)
+	materializationSourceMember(source)["fields"].(map[string]any)["proofBindingRefs"] = []any{binding}
+	raw["testEvidenceInventory"].(map[string]any)["path"] = previous
+	plan, err := BuildPlan(t.Context(), raw, root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := repositorytransaction.Apply(context.Background(), root, retained.Transaction); err == nil {
-		t.Fatal("nested descriptive legacy plan gained native authority")
+	for i, route := range plan.Manifest.Routes {
+		if route.Path == previous {
+			plan.Manifest.Routes[i].Path = historical
+		}
 	}
-	transaction["schemaVersion"] = json.Number("3")
-	if _, err := AdmitPlanOutput(wire); err == nil {
-		t.Fatal("nested version forgery retained old identities")
+	plan.Manifest.ManifestID, err = digest.StableJSONSHA256Ref(plan.Manifest.identityValue())
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := stablejson.Marshal(plan.Manifest.JSONValue())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := plan.JSONValue()
+	tx := wire["transaction"].(map[string]any)
+	dirs := tx["createdDirectories"].([]any)
+	for i, dir := range dirs {
+		if dir == "docs/t" {
+			dirs[i] = "docs/\u00df\u0301"
+		}
+	}
+	for _, raw := range tx["operations"].([]any) {
+		op := raw.(map[string]any)
+		switch op["path"] {
+		case previous:
+			op["path"] = historical
+		case ProjectManifestPath:
+			after := op["after"].(map[string]any)
+			after["sha256"] = digest.SHA256BytesRef(content)
+			after["byteCount"] = json.Number(fmt.Sprint(len(content)))
+		}
+	}
+	bindLegacyTransaction(t, tx)
+	if _, err := AdmitPlanOutput(wire); err != nil {
+		t.Fatalf("legacy plan: %v", err)
+	}
+	if _, err := AdmitManifest(plan.Manifest.JSONValue()); err == nil {
+		t.Fatal("standalone manifest admitted conflicting current prefixes")
 	}
 }
 

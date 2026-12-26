@@ -124,7 +124,7 @@ func TestPublishedDefinitionsExpandToNativeOwnersAndSaveBytes(t *testing.T) {
 // shared publication of its native owner; coherently rehashed tampering with
 // the shared form itself is refused like any other drift.
 func TestCheckRefusesTamperedSharedPublication(t *testing.T) {
-	owner, ok := nativeStructureOwner("proofkit.capability-map-admission.output.v1.json-schema")
+	owner, ok := nativeStructureOwner("proofkit.capability-map-admission.output.v2.json-schema")
 	if !ok {
 		t.Fatal("missing owner")
 	}

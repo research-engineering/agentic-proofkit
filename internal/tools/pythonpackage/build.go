@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/research-engineering/agentic-proofkit/internal/kernel/releaseplatform"
 	"github.com/research-engineering/agentic-proofkit/internal/tools/artifactfile"
 )
 
@@ -57,9 +59,18 @@ func buildPythonPackagesForTargets(selectedTargets []target) error {
 	if err := artifactfile.ResetDirectory(".", filepath.ToSlash(outputDir)); err != nil {
 		return err
 	}
+	work, err := os.MkdirTemp("", "proofkit-wheel-reference-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
 	records := make([]wheelRecord, 0, len(selectedTargets))
 	for _, target := range selectedTargets {
-		record, err := buildWheel(outputDir, manifest, target)
+		reference, err := buildCLIReference(context.Background(), ".", work, target, manifest.Version)
+		if err != nil {
+			return err
+		}
+		record, err := buildWheel(outputDir, manifest, target, reference)
 		if err != nil {
 			return err
 		}
@@ -87,10 +98,31 @@ func buildPythonPackagesForTargets(selectedTargets []target) error {
 	return os.WriteFile(filepath.Join(outputDir, "python-packages.json"), append(content, '\n'), 0o644)
 }
 
-func buildWheel(outputDir string, manifest packageJSON, target target) (wheelRecord, error) {
+// A trimpath build omits its linker flags from Go's build settings. Rebuild
+// with the versioned release recipe to check even foreign binaries without
+// executing them or replacing the candidate in dist.
+func buildCLIReference(ctx context.Context, root, work string, platform target, version string) ([]byte, error) {
+	environment, err := minimumBuildEnvironment(platform, os.Environ())
+	if err != nil {
+		return nil, err
+	}
+	args, err := releaseplatform.BinaryBuildArgs(version, filepath.Join(work, "build-output"))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := minimumCommand(ctx, root, environment, "go", append([]string{"build", "-p=1"}, args...)...); err != nil {
+		return nil, fmt.Errorf("build CLI reference for %s: %w", platform.PlatformSuffix, err)
+	}
+	return artifactfile.ReadBounded(work, "build-output", maximumWheelBinaryBytes)
+}
+
+func buildWheel(outputDir string, manifest packageJSON, target target, reference []byte) (wheelRecord, error) {
 	binary, err := readPlatformBinary(target.BinaryPath)
 	if err != nil {
 		return wheelRecord{}, fmt.Errorf("read platform binary %s: %w", target.BinaryPath, err)
+	}
+	if !bytes.Equal(binary, reference) {
+		return wheelRecord{}, fmt.Errorf("platform binary %s differs from the current versioned source build", target.PlatformSuffix)
 	}
 	entries, err := wheelEntries(manifest, target, binary)
 	if err != nil {

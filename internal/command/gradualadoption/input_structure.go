@@ -45,7 +45,7 @@ func GuidanceInputStructure() map[string]any {
 		"scopeEvidence": evaluatedJSON("Scope evidence is projected with collected failures; mode/scope compatibility remains native evaluation."),
 		"sourceReport":  sourceReportStructure(),
 	}
-	return inputDescription(structureObject(guidanceInputKeys, fields, "agentGuidance", "modernization", "ownerRoute", "scopeEvidence"), "Only identity, mode, nonClaims and sourceReport have hard input constraints. NonClaims are sorted unique secret-safe text; sourceReport rules retain ID/status only, ignoring optional JSON payloads. Blocked rule IDs join blockedPreconditions even when the source reports passed. In enforce-touched only checked rules apply unless the report itself is blocked. A skipped report requires explicit skipped rules wholly outside the touched scope. Individual skipped rules alone do not block a passed source. Mode options are valid only with the contract envelope on the public CLI. Enforcement policy and actionability are native evaluation, not input refusal.")
+	return inputDescription(structureObject(guidanceInputKeys, fields, "agentGuidance", "modernization", "ownerRoute", "scopeEvidence"), "Only identity, mode, nonClaims and sourceReport have hard input constraints. NonClaims are sorted unique secret-safe text; sourceReport rules retain ID/status only, ignoring optional JSON payloads. Blocked rule IDs join blockedPreconditions even when the source reports passed. In enforce-touched only checked rules apply unless the report itself is blocked. With touched scope, a selector or failed source rule of the form <sourceReport.reportKind>.failure.NNN (three or more digits) produces a failed report when the source kind starts with proofkit. This positional check applies only to the source report's own kind. Regenerate the source with named checks or check all rules. A skipped report requires explicit skipped rules wholly outside the touched scope. Individual skipped rules alone do not block a passed source. Mode options are valid only with the contract envelope on the public CLI. Enforcement policy and actionability are native evaluation, not input refusal.")
 }
 
 func BootstrapInputStructure() map[string]any {
@@ -115,7 +115,7 @@ func GuidanceContractInputStructure(modeOverride, scopeOverride, touchedOverride
 		"guidance": structureOpenObject(guidanceFields, guidanceOptional...),
 		"input":    InputStructure(), "schema": jsonshape.StringLiteral("proofkit.gradual-adoption-profile.v1").JSONSchema(),
 	}
-	return inputDescription(structureObject([]string{"guidance", "input", "schema"}, fields), "Exactly schema, guidance and input are admitted; bootstrap is rejected. Envelope guidance/scope objects permit extra members. Overrides replace only the selected value, not the object requirement. Native nonempty text, display commands, sorted IDs, mode/scope relations and option values remain authoritative.")
+	return inputDescription(structureObject([]string{"guidance", "input", "schema"}, fields), "Exactly schema, guidance and input are admitted; bootstrap is rejected. Envelope guidance/scope objects permit extra members. Overrides replace only the selected value, not the object requirement. Native nonempty text, display commands, sorted IDs, mode/scope relations and option values remain authoritative. In enforce-touched with touched scope, legacy proofkit.gradual-adoption.failure.NNN selectors fail evaluation; select checks by name or check all rules.")
 }
 
 func sourceReportStructure() map[string]any {

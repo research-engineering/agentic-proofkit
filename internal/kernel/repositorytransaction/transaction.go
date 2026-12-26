@@ -69,7 +69,17 @@ func (runtime engine) apply(ctx context.Context, rootPath string, plan Plan) (Re
 	if err := ctx.Err(); err != nil {
 		return Result{}, fmt.Errorf("repository transaction apply cancelled: %w", err)
 	}
-	lock, err := acquireTransactionLock(root)
+	var lock *transactionLock
+	if prefix == changed && changed > 0 {
+		// A retry has no authority to create missing control state.
+		var exists bool
+		lock, exists, err = acquireExistingTransactionLock(root)
+		if err == nil && !exists {
+			return Result{}, ErrReplayMismatch
+		}
+	} else {
+		lock, err = acquireTransactionLock(root)
+	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -87,6 +97,9 @@ func (runtime engine) apply(ctx context.Context, rootPath string, plan Plan) (Re
 		return Result{}, fmt.Errorf("repository transaction target snapshot changed")
 	}
 	if prefix == changed {
+		if changed > 0 {
+			return confirmAppliedReceipt(root, plan.TransactionID, plan.DesiredStateID)
+		}
 		return Result{AppliedCountKnown: true, State: StateAlreadySatisfied, TransactionID: plan.TransactionID}, nil
 	}
 	if prefix != 0 {
@@ -128,7 +141,12 @@ func (runtime engine) apply(ctx context.Context, rootPath string, plan Plan) (Re
 	if err := discardTerminalReceipt(root); err != nil {
 		return Result{FailureClass: "terminal_replacement_failed", State: StateRecoveryRequired, TransactionID: plan.TransactionID}, nil
 	}
-	if err := runtime.callFault(faultAfterReady, -1); err != nil {
+	readyErr := runtime.callFault(faultAfterReady, -1)
+	// A fresh apply has not attempted any target mkdir yet.
+	if err := verifyCreatedDirectories(root, plan); err != nil {
+		return Result{AppliedCountKnown: true, FailureClass: "directory_cleanup_failed", State: StateRecoveryRequired, TransactionID: plan.TransactionID}, nil
+	}
+	if readyErr != nil {
 		return runtime.rollbackAfterFailure(context.WithoutCancel(ctx), root, plan, "injected_apply_failure")
 	}
 	if err := runtime.applyForward(ctx, root, plan, 0); err != nil {

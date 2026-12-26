@@ -330,7 +330,7 @@ func tsInitializer(s *tsTokens) error {
 	}
 }
 
-func tsDecoratedClassValue(s *tsTokens) error {
+func tsDecorators(s *tsTokens) error {
 	for s.at("@") && s.err == nil {
 		s.take()
 		if s.at("(") {
@@ -353,8 +353,12 @@ func tsDecoratedClassValue(s *tsTokens) error {
 			}
 		}
 	}
-	if s.err != nil {
-		return s.err
+	return s.err
+}
+
+func tsDecoratedClassValue(s *tsTokens) error {
+	if err := tsDecorators(s); err != nil {
+		return err
 	}
 	if !s.at("class") {
 		return unsupportedTypeScriptSourceGrammar("decorated initializer requires a class")
