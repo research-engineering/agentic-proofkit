@@ -32,7 +32,7 @@ test("browser accessibility harness closes direct audit topology", async () => {
       snapshots: true,
       sources: true,
     });
-    assert.equal(axeDistributionVersion, "4.14.0");
+    assert.equal(axeDistributionVersion, "4.14.1");
     assert(axeDistributionSource.length > 0);
     const exactConfigureOptions = {
       allowedOrigins: ["<same_origin>"],
@@ -344,7 +344,7 @@ test("browser accessibility harness closes direct audit topology", async () => {
       await assert.rejects(analyzeAxe(rejected.page), /exactly the main frame/);
       assert.equal(rejected.calls.evaluate.length, 0);
     }
-    for (const version of ["absent", "4.12.0"]) {
+    for (const version of ["absent", "4.12.0", "4.14.0"]) {
       const rejected = createHarnessPage({version});
       await assert.rejects(analyzeAxe(rejected.page), /was not initialized/);
       assert.equal(rejected.calls.configure.length, 0);
@@ -367,6 +367,7 @@ test("browser accessibility harness closes direct audit topology", async () => {
       {name: "other", version: axeDistributionVersion},
       {name: "axe-core"},
       {name: "axe-core", version: "4.12.0"},
+      {name: "axe-core", version: "4.14.0"},
     ]) {
       const rejected = createHarnessPage({testEngine});
       await assert.rejects(analyzeAxe(rejected.page), /unexpected test engine/);
