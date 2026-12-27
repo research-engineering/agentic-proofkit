@@ -43,6 +43,29 @@ func TestBuildRejectsUnknownReceiptStatus(t *testing.T) {
 	}
 }
 
+func TestReceiptV2RejectsUnboundValueEvidence(t *testing.T) {
+	input := validProofReceiptInput()
+	if _, report, code, err := Evaluate(input); err != nil || code != 0 || report.State != "passed" {
+		t.Fatalf("control: state=%q exit=%d error=%v", report.State, code, err)
+	}
+	// A receipt's artifact digest does not bind a metric or its baseline.
+	for _, field := range []struct{ key, value string }{
+		{"metricId", "duration"},
+		{"observedValue", "1.25"},
+		{"baselineEvidenceRef", testDigest("baseline")},
+	} {
+		t.Run(field.key, func(t *testing.T) {
+			raw := validProofReceiptInput()
+			raw["receipts"].([]any)[0].(map[string]any)[field.key] = field.value
+			projection, report, code, err := Evaluate(raw)
+			if err == nil || err.Error() != "proof receipt admission receipt has unsupported field(s): 1" ||
+				code != 1 || report.State != "" || len(projection.Receipts) != 0 {
+				t.Fatalf("unbound %s: state=%q exit=%d error=%v", field.key, report.State, code, err)
+			}
+		})
+	}
+}
+
 func TestProofReceiptPreservesDistinctPathReferences(t *testing.T) {
 	input := validProofReceiptInput()
 	row := input["receipts"].([]any)[0].(map[string]any)

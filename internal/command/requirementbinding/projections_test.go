@@ -2,6 +2,7 @@ package requirementbinding
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -277,6 +278,7 @@ func TestBuildProofSliceSelectsRequirementsAndRejectsFailedReport(t *testing.T) 
 }
 
 func TestProofSliceSelectsExactPaths(t *testing.T) {
+	t.Run("shared witness after a path change", checkSharedWitnessRoutesAfterPathChange)
 	for _, field := range []struct{ list, key string }{{"bindings", "witnessPath"}, {"requirements", "specPath"}} {
 		for _, path := range []string{" specs/test.go", "specs/test.go "} {
 			input := validRequirementBindingInput()
@@ -306,6 +308,58 @@ func TestProofSliceSelectsExactPaths(t *testing.T) {
 				t.Fatal("duplicate path was accepted")
 			}
 		}
+	}
+}
+
+func checkSharedWitnessRoutesAfterPathChange(t *testing.T) {
+	input := validRequirementBindingInput()
+	rows := input["bindings"].([]any)
+	first, second := rows[0].(map[string]any), rows[1].(map[string]any)
+	const oldPath, newPath = "internal/test_one.go", "internal/test_split.go"
+	// Both routes share the kind, command, environment, witness ID and
+	// initially even the file. The two selectors still have distinct owners.
+	second["witnessId"], second["witnessPath"] = first["witnessId"], oldPath
+	for i, name := range []string{"TestOne", "TestTwo"} {
+		rows[i].(map[string]any)["witnessSelectors"] = []any{
+			map[string]any{"selector": name, "command": "go test ./internal -run '^" + name + "$'"},
+		}
+	}
+	check := func(path string, want ...map[string]any) {
+		t.Helper()
+		input["selection"] = map[string]any{"changedPaths": []any{path}}
+		slice, code, err := BuildProofSlice(input)
+		if err != nil || code != 0 {
+			t.Fatalf("select %q: exit=%d, error=%v", path, code, err)
+		}
+		got := slice.(map[string]any)["selectedRequirements"].([]any)
+		if len(got) != len(want) {
+			t.Fatalf("select %q: got %d requirements, want %d", path, len(got), len(want))
+		}
+		for i, binding := range want {
+			req := got[i].(map[string]any)
+			scenarios := req["scenarios"].([]any)
+			if req["requirementId"] != binding["requirementId"] || len(scenarios) != 1 {
+				t.Fatalf("select %q: unexpected route for %v", path, binding["requirementId"])
+			}
+			for _, key := range []string{"scenarioId", "witnessId", "witnessPath", "witnessSelectors"} {
+				if !reflect.DeepEqual(scenarios[0].(map[string]any)[key], binding[key]) {
+					t.Fatalf("select %q: %v lost %s", path, req["requirementId"], key)
+				}
+			}
+		}
+	}
+	check(oldPath, first, second)
+	check(newPath)
+	first["witnessPath"] = newPath
+	check(oldPath, second)
+	check(newPath, first)
+
+	// Keeping both paths under one requirement/scenario/witness key is invalid.
+	previous := maps.Clone(first)
+	previous["witnessPath"] = oldPath
+	input["bindings"] = append(rows, previous)
+	if slice, code, err := BuildProofSlice(input); err == nil || code != 1 || slice != nil || !strings.Contains(err.Error(), "duplicate binding scenario/witness") {
+		t.Fatalf("ambiguous route returned a slice: exit=%d error=%v", code, err)
 	}
 }
 

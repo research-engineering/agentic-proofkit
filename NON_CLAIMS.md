@@ -22,6 +22,8 @@ This repository state does not claim:
 - command pass evidence;
 - receipt authenticity;
 - proof freshness;
+- a measured improvement over a baseline from an admitted receipt,
+  a compact proof route or an evidence graph alone;
 - merge approval;
 - rollout approval;
 - deployment approval;
