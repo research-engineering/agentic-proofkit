@@ -15,8 +15,8 @@ func TestNPMPackDisablesLifecycleScripts(t *testing.T) {
 		t.Fatal("native hook witness requires the repository npm toolchain")
 	}
 	version, err := exec.Command(npm, "--version").Output()
-	if err != nil || string(bytes.TrimSpace(version)) != "12.2.0" {
-		t.Fatal("native hook witness requires pinned npm 12.2.0")
+	if err != nil || string(bytes.TrimSpace(version)) != "12.2.3" {
+		t.Fatal("native hook witness requires pinned npm 12.2.3")
 	}
 	t.Chdir(t.TempDir())
 	t.Setenv("npm_config_cache", t.TempDir())

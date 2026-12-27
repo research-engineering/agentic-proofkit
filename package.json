@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT AND BSD-3-Clause AND ISC",
   "sideEffects": false,
-  "packageManager": "npm@12.2.0",
+  "packageManager": "npm@12.2.3",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
@@ -89,7 +89,7 @@
   ],
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "axe-core": "4.14.1",
     "typescript": "7.1.2"
   }

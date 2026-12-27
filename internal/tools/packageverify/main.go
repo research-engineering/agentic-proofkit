@@ -600,8 +600,8 @@ func verifyRootManifestBoundary(artifact rootPackageArtifact) error {
 	if manifest.License != "MIT AND BSD-3-Clause AND ISC" {
 		return fmt.Errorf("root package license must be MIT AND BSD-3-Clause AND ISC, got %s", manifest.License)
 	}
-	if manifest.PackageManager != "npm@12.2.0" {
-		return fmt.Errorf("root package packageManager must be npm@12.2.0, got %s", manifest.PackageManager)
+	if manifest.PackageManager != "npm@12.2.3" {
+		return fmt.Errorf("root package packageManager must be npm@12.2.3, got %s", manifest.PackageManager)
 	}
 	if manifest.Type != "module" {
 		return fmt.Errorf("root package type must be module, got %s", manifest.Type)
@@ -609,7 +609,7 @@ func verifyRootManifestBoundary(artifact rootPackageArtifact) error {
 	if manifest.SideEffects {
 		return fmt.Errorf("root package sideEffects must be false")
 	}
-	expectedDevDependencies := map[string]string{"@playwright/test": "1.66.1", "ajv": "8.20.0", "axe-core": "4.14.1", "typescript": "7.1.2"}
+	expectedDevDependencies := map[string]string{"@playwright/test": "1.66.1", "ajv": "8.21.0", "axe-core": "4.14.1", "typescript": "7.1.2"}
 	if !maps.Equal(manifest.DevDependencies, expectedDevDependencies) {
 		return fmt.Errorf("root package devDependencies must equal the source-only proof toolchain")
 	}

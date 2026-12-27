@@ -26,10 +26,10 @@ import (
 )
 
 const (
-	minimumPipVersion = "26.2.1"
-	minimumPipFile    = "pip-26.2.1-py3-none-any.whl"
-	minimumPipSHA256  = "71138adf1f4ca900cdb7d289c21b7494329f2332b6d85f0e1c42108c0384ed3e"
-	minimumPipURL     = "https://files.pythonhosted.org/packages/f3/6e/1736e5b4ae2b778ef2f81c47d797de9f891d4d8acb047a24ca37a60294dd/pip-26.2.1-py3-none-any.whl"
+	minimumPipVersion = "26.3.1"
+	minimumPipFile    = "pip-26.3.1-py3-none-any.whl"
+	minimumPipSHA256  = "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"
+	minimumPipURL     = "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl"
 	minimumPython     = "3.11.0"
 	minimumTimeout    = 5 * time.Minute
 )

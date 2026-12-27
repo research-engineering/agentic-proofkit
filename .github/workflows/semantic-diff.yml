@@ -30,8 +30,8 @@ jobs:
       SEM_LOCAL: "1"
       SEM_NO_TELEMETRY: "1"
       SEM_NO_UPDATE_CHECK: "1"
-      SEM_VERSION: v0.24.0
-      SEM_LINUX_X86_64_SHA256: 90f31b67a351aa2ec6492167d35c5636e9128bee9c528529219423c146831a4e
+      SEM_VERSION: v0.30.1
+      SEM_LINUX_X86_64_SHA256: a673a8448d24294ea63c2a366dbc425beeb63b7653322094f6b4d4345406ffb9
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

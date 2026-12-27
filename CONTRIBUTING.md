@@ -128,21 +128,21 @@ docker run --rm --platform linux/arm64 --user 1001 --ipc=host --init \
     git config --global --add safe.directory /work
     tools="$(mktemp -d)"
     cd "$tools"
-    curl -fsSLO https://nodejs.org/dist/v26.11.1/node-v26.11.1-linux-arm64.tar.gz
+    curl -fsSLO https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.gz
     curl -fsSLO https://go.dev/dl/go1.27.5.linux-arm64.tar.gz
-    curl -fsSLO https://registry.npmjs.org/npm/-/npm-12.2.0.tgz
+    curl -fsSLO https://registry.npmjs.org/npm/-/npm-12.2.3.tgz
     sha256sum -c - <<SUMS
-170454fb022f5e9b5f6cc76c25fa32ef5100895be44eb04e92f9780591491bbf  node-v26.11.1-linux-arm64.tar.gz
+445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5  node-v26.15.1-linux-arm64.tar.gz
 6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb  go1.27.5.linux-arm64.tar.gz
-6666b48816b39b86c3febac7b51a4ee4de6c5ca589c382ad8004b6b113f86677  npm-12.2.0.tgz
+fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe897  npm-12.2.3.tgz
 SUMS
-    tar -xzf node-v26.11.1-linux-arm64.tar.gz
+    tar -xzf node-v26.15.1-linux-arm64.tar.gz
     tar -xzf go1.27.5.linux-arm64.tar.gz
-    tar -xzf npm-12.2.0.tgz
+    tar -xzf npm-12.2.3.tgz
     mkdir bin
     printf "#!/bin/sh\nexec node %s/package/bin/npm-cli.js \"\$@\"\n" "$tools" > bin/npm
     chmod +x bin/npm
-    export PATH="$tools/bin:$tools/node-v26.11.1-linux-arm64/bin:$tools/go/bin:$PATH"
+    export PATH="$tools/bin:$tools/node-v26.15.1-linux-arm64/bin:$tools/go/bin:$PATH"
     cd /work
     npm ci --ignore-scripts
     npm run browser:visual -- --require-reference-environment'
