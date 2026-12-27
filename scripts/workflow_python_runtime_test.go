@@ -13,7 +13,7 @@ import (
 
 const setupPythonActionRepository = "actions/setup-python"
 const pinnedSetupPythonUses = setupPythonActionRepository + "@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
-const pinnedPythonRuntime = "3.15.0"
+const pinnedPythonRuntime = "3.15.3"
 
 // A run step depends on the host Python when it invokes python3 directly or
 // runs a repository command whose Go tests or wheel verifiers exec python3.

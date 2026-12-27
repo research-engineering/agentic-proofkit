@@ -359,7 +359,9 @@ func TestGeneratedTypeScriptAdapterExecutesCoreSemantics(t *testing.T) {
 				"text symlink parent cwd cwd-components: filesystem component order differs from direct Node spawn",
 				"no-input symlink parent cwd cwd-components: filesystem component order differs from direct Node spawn",
 			}},
-			{"native output root", "const admittedCwd = realpathSync.native(cwd);", "const admittedCwd = realpathSync(cwd);", []string{
+			// Both realpath APIs can agree on alias/.. (Node 26.15.1).
+			// Force the actual fault by collapsing .. before following the alias.
+			{"native output root", "const admittedCwd = realpathSync.native(cwd);", "const admittedCwd = realpathSync.native(resolve(cwd));", []string{
 				"json symlink parent output cwd-components: output escaped the physical Node cwd",
 				"text symlink parent output cwd-components: output escaped the physical Node cwd",
 			}},
@@ -1117,6 +1119,7 @@ for (const prefix of ["cwd-components", semanticRoot]) {
   const direct = spawnSync(fakeProofkitPath, ["execution-options-probe"], {cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]});
   assert.equal(direct.status, 0, direct.stderr);
   const expectedCwd = JSON.parse(direct.stdout).cwd;
+  assert.notEqual(expectedCwd, resolve(cwd), "fixture must distinguish physical and lexical cwd");
   for (const kind of ["json", "text", "no-input"]) snapshotCase(kind + " symlink parent cwd " + prefix, () => {
     const options = {binaryPath: fakeProofkitPath, cwd};
     const result = kind === "no-input" ? runProofkitNoInputJsonCommand("execution-options-probe", [], options) :

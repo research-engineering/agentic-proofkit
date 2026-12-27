@@ -256,13 +256,13 @@ func TestVerifyRootManifestBoundaryRejectsDevDependencyDrift(t *testing.T) {
 		{
 			name: "missing schema validator",
 			patch: func(manifest string) string {
-				return strings.Replace(manifest, "    \"ajv\": \"8.20.0\",\n", "", 1)
+				return strings.Replace(manifest, "    \"ajv\": \"8.21.0\",\n", "", 1)
 			},
 		},
 		{
 			name: "wrong schema validator version",
 			patch: func(manifest string) string {
-				return strings.Replace(manifest, "\"ajv\": \"8.20.0\"", "\"ajv\": \"8.19.0\"", 1)
+				return strings.Replace(manifest, "\"ajv\": \"8.21.0\"", "\"ajv\": \"8.19.0\"", 1)
 			},
 		},
 		{
@@ -2177,12 +2177,12 @@ func packageManifestFixture(repositoryURL string) string {
   "name": "@research-engineering/agentic-proofkit",
   "version": "1.2.3",
   "license": "MIT AND BSD-3-Clause AND ISC",
-  "packageManager": "npm@12.2.0",
+  "packageManager": "npm@12.2.3",
   "type": "module",
   "sideEffects": false,
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "axe-core": "4.14.1",
     "typescript": "7.1.2"
   },

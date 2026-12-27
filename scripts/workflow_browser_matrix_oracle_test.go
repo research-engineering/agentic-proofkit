@@ -73,7 +73,7 @@ func validateCIBrowserMatrixJob(workflow githubWorkflow, referenceImage string) 
 	}
 	expected := []githubStep{
 		{Name: "Checkout", Uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", With: map[string]any{"persist-credentials": false}},
-		{Name: "Setup Node", Uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", With: map[string]any{"node-version": "26.11.1", "package-manager-cache": false}},
+		{Name: "Setup Node", Uses: "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", With: map[string]any{"node-version": "26.15.1", "package-manager-cache": false}},
 		{Name: "Install verified npm", Uses: "./.github/actions/setup-verified-npm"},
 		{Name: "Setup Go", Uses: "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", With: map[string]any{"go-version-file": "go.mod", "cache": true}},
 		{Name: "Install locked browser tooling", Run: "npm ci --ignore-scripts"},

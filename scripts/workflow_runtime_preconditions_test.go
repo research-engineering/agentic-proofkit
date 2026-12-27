@@ -32,7 +32,7 @@ func TestCISourceQualityInstallsPythonBeforeLifecycleTests(t *testing.T) {
 	if setup.Uses != pinnedSetupPythonUses {
 		t.Fatalf("Setup Python uses=%q, want %q", setup.Uses, pinnedSetupPythonUses)
 	}
-	if got := withString(setup.With, "python-version"); got != "3.15.0" {
-		t.Fatalf("Setup Python python-version=%q, want 3.15.0", got)
+	if got := withString(setup.With, "python-version"); got != "3.15.3" {
+		t.Fatalf("Setup Python python-version=%q, want 3.15.3", got)
 	}
 }

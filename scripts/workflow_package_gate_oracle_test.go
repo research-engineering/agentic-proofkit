@@ -20,12 +20,12 @@ import (
 const mergeSatisfyingProducerEnv = "PROOFKIT_MERGE_SATISFYING_PRODUCER"
 
 const requiredPlatformSmokeOwnerCommand = "go run ./internal/tools/packagebuild current && ./dist/agentic-proofkit --help >/dev/null && go run ./internal/tools/pythonpackage build-current && go run ./internal/tools/pythonpackage verify-current"
-const setupVerifiedNPMActionSHA256 = "e5b863b6c0c9fac02ed3e00708d760cb3bc3ef6dc33c138b6ca13670d5895339"
-const ciSourceQualityStepInventorySHA256 = "c75913127cde7e7c431228278c0baf44f86c805d736dc23c75df05547135252d"
-const ciBrowserRuntimeStepInventorySHA256 = "1dc0366b6730f3122147ed7903500cb6f1d50c3b8bd0ae8d0e31f03f0205fe8f"
-const ciBrowserVisualStepInventorySHA256 = "923c290af48df52f0eb84881d93288257b403f2bc6bb88e0cecce170083cbdd6"
-const ciBrowserMatrixStepInventorySHA256 = "f528631ebbe5b8d0118185a6582912cb28c8f0c55c04d8943389b57ffebe686d"
-const releaseCandidateStepInventorySHA256 = "d7e04daf454968e583c76f65524e8ef0b447b58db7d5728f304d50a8daa7918d"
+const setupVerifiedNPMActionSHA256 = "7061c3e51b73834c1a6e16122e8ee5cff8920815e312c3bfdbbe28a8f09971d1"
+const ciSourceQualityStepInventorySHA256 = "6c1ed0f3a686dc739c0276d7f0b32193c9a0dba720fdda02afddbbb3e5ef03d7"
+const ciBrowserRuntimeStepInventorySHA256 = "28a79ffb08f0b4deed350d8034a5fb8ff80a0a0f2aaa0e159e119e6854b3c1c6"
+const ciBrowserVisualStepInventorySHA256 = "6fac114b5a7a2e12c92fa4c4621c7d939dc86c8fd1d77869855c8cd58f2d01de"
+const ciBrowserMatrixStepInventorySHA256 = "25bd40d43af72d83018cc01ea20f0636e1f6bf1cb9a2adf19191b6ae777a250f"
+const releaseCandidateStepInventorySHA256 = "07e8a0263029b7cb593e07b87d0eb9f40202ffbf713d3316b95305fe6ad1e7be"
 
 type packageGateWorkflowExpectation struct {
 	label                              string
@@ -2005,9 +2005,9 @@ func platformSmokeSetupSteps() []githubStep {
 		},
 		{
 			Name: "Setup Node",
-			Uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+			Uses: "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
 			With: map[string]any{
-				"node-version":          "26.11.1",
+				"node-version":          "26.15.1",
 				"package-manager-cache": false,
 			},
 		},
@@ -2026,7 +2026,7 @@ func platformSmokeSetupSteps() []githubStep {
 		{
 			Name: "Setup Python",
 			Uses: pinnedSetupPythonUses,
-			With: map[string]any{"python-version": "3.15.0"},
+			With: map[string]any{"python-version": "3.15.3"},
 		},
 	}
 }
