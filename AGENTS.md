@@ -141,9 +141,9 @@ For runtime, package, CLI, workflow, or specification changes:
 npm run check
 ```
 
-Use narrower owner-valid gates first when iterating, then run the closeout gate
-against the final committed object before push or merge whenever the change is
-publishable.
+Use narrower owner-valid gates when iterating. Before push or merge, run the
+full closeout gate on every publishable object at its final commit. A passing
+verdict from a parent commit cannot satisfy a required step.
 
 Skipped gates must state the exact blocker and must not be reported as success.
 
