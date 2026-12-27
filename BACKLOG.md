@@ -48,7 +48,79 @@ records, generated release manifests, or the owning docs named above.
 
 | Status | ID | Scope | Completion condition |
 |---|---|---|---|
-| DEFERRED | GATE-DIFF-01 | Let a closeout gate inherit the verdicts of unchanged steps from a passing parent tree instead of rerunning every step. Inheritance is unsound today: `proofkit/witness-plan.json` input selectors do not declare every path some gate steps read (`go:test` and `self:coverage` read every tracked file, and `browser:check` and the Go format, vet and staticcheck steps read paths outside their selectors), and `go:vulncheck` is not deterministic because it consults a network vulnerability database. Deferred on its measured cost (2026-10-24). Over 40 consecutive first-parent commits, the rules of this row would have saved a mean of at most 2.1 s per commit, 0.2 % of a 22.7-minute hosted gate, even with an admitted traced receipt for every parent and a free trace check: 34 of the 40 commits change a gate-definition file or an input of `self:receipt` or `release:closeout` and so run the full gate (32, for a mean saving of 2.2 s, without the `release:closeout` inputs, which no selector declares yet), and the costliest steps cannot be inherited. The trace check that every gate needs multiplied median wall time by 1.5 for file reads and by 11 for process spawns in Linux micro-benchmarks, in its cheapest mode that sees reads, enumerations and failed lookups (`strace --seccomp-bpf`). Premises found false: `browser:check` lists the whole worktree with `git status` and reads the commit identity, the `./...` steps (`go:test`, `go:vet`, staticcheck and govulncheck) enumerate every directory, and the compact, receipt and boundary contract steps build the CLI with Go's VCS stamping, which runs `git status` too, so none of these steps can have narrow selectors; `browser:check` and `boundary-contract:check` each gave both verdicts on one unchanged tree, on three and five trees; on macOS the only unprivileged mechanism found that also covers failed lookups, `sandbox-exec`, hangs Firefox unless Firefox's own sandboxes are disabled, so it cannot trace `browser:check` unchanged; `release:closeout` has no witness command and so no selector for the full-gate trigger to match; the toolchain list named only Go, Node, npm and the browser engines, while gate steps also run git, Python and the shellcheck found on `PATH` and look up pyflakes there; and the full gate replayed cached `go:test` verdicts until `go:test` ran with `-count=1`. The known causes of the `boundary-contract:check` flips are fixed since: an early-refusal EPIPE race by the shared CLI transport assertion, and a lost macOS Unix-socket wake-up behind `spawnSync`'s `input` option by giving spawned CLI children their input as a file. In the `browser:check` flips, twice a WebKit navigation in one test of `tests/browser/workspace.spec.mjs` did not reach its target document and six page operations did not complete (three clicks, a page evaluation and a focus assertion in Firefox, one click in Chromium), each at the 30-second test timeout with zero retries and in a local full gate whose browser tests took 2.6 to 4.6 times as long as on the passing rerun of the same tree; no load was sampled during those runs, so none of these failures is known to lie inside the reopen condition's load envelope. | Reopen only when all of these hold: 20 consecutive full gates of one unchanged tree pass `browser:check` and `boundary-contract:check` with zero retries inside a load envelope, at least five of them with a median load per CPU of at least 3; fewer than half of the last 40 first-parent commits hit a full-gate trigger; and a trace overhead measured on the real hosted gate is below the mean saving then measured. Load per CPU is the 1-minute load average divided by the logical CPU count, sampled at least once a minute during those two steps and kept with the gate's record; inside the envelope its median is at most 6 and its maximum at most 12. A failure inside the envelope restarts the count; a gate that leaves the envelope is recorded with its verdict and samples and neither counts nor restarts the count; no timeout is raised, no retry is added and no CSP, console or security-policy check is weakened. A reopened row first traces every step's file reads, directory enumerations and failed lookups on its own tree, recomputes the saving over its own recent first-parent commits and resolves each false premise in its scope. Its requirement: every gate, full or differential, traces each step it runs and fails when a file read, directory enumeration or failed path lookup is not covered by that step's declared selectors (an enumerated directory only by a selector over its whole subtree, a failed lookup only by a selector that matches the probed path), and every step declares in its `proofkit/witness-plan.json` policy, validated by `witness-scheduler-plan`, whether its verdict is a deterministic function of its inputs, pinned toolchain and platform; the witness plan's cache policies, environment-class vocabulary and reuse non-claims are reconciled with that reuse in the same change. Only then does `AGENTS.md` admit differential closeout: a step's verdict is inherited from the parent's passing gate, run on a clean materialization of the parent's exact tree, only when the run that produced it passed that trace check, the step is deterministic, none of its selectors matches a changed path (a rename counts both paths), and the toolchain (Go, Node, npm, Python, git, shellcheck, pyflakes and the browser engines), operating system, architecture and the step's environment are identical; nondeterministic steps and steps without selectors always run, and the full gate runs for release objects, for changes to the gate definition (`package.json`, `package-lock.json`, `go.mod`, `go.sum`, `go.work`, `proofkit/witness-plan.json`, `playwright.config.mjs`, `tsconfig.browser.json`, `.github` and the sources of the trace check and the inheritance decision) and for changes that match a selector of `self:receipt` or of a witness command for `release:closeout`, which must first be added; both run only in a full gate. Mutation tests show that an undeclared read, a new file in an enumerated directory, a previously absent probed path (for example `vendor/modules.txt`), a read added by a step rerun in a differential gate, a rename, a nondeterministic step, a step without selectors, a toolchain or platform change, a gate-definition change, a change to a `self:receipt` input and a release object each force a rerun or the full gate. Until then every publishable object runs the full gate. |
-| BLOCKED | GOVERNANCE-01 | Evaluate a generic explicit-inventory governance-observation command without promoting one consumer's policy into Proofkit; detailed candidate contract is retained in [issue #64](https://github.com/research-engineering/agentic-proofkit/issues/64). | A sanitized reproducible fixture detects one named failure without classifying its false-positive counterexample, existing owners are proven insufficient, and either a second independent consumer reproduces the predicate or the owner admits recurring first-consumer cost; otherwise retire the candidate. |
-| DEFERRED | VALUE-01 | Admit exact value-evidence comparisons only after a real producer and downstream consumer establish the public record boundary; detailed candidate contract is retained in [issue #65](https://github.com/research-engineering/agentic-proofkit/issues/65). | A real execution-receipt projection, baseline producer, and downstream consumer prove an exact producer-output-to-admission round trip plus compact/full-graph inclusion or an intentional omission non-claim; otherwise no public command is added. |
-| BLOCKED | RELOCATION-01 | Add provenance-bounded witness relocation candidates without introducing a second binding path or trusting a caller-authored prior digest; detailed candidate contract is retained in [issue #66](https://github.com/research-engineering/agentic-proofkit/issues/66). | An owner-admitted content-addressed baseline binds witness id, prior path and digest, source revision, evidence class, authentication non-claims, and freshness non-claims; the scanner then proves the zero/one/many match partition while remaining non-current until fresh execution evidence exists. |
+| DEFERRED | GATE-DIFF-01 | Evaluate reuse of individual step verdicts from a passing parent. The full gate remains mandatory for every publishable object. | All [reopening and acceptance conditions](#gate-diff-01) must hold before allowing inheritance. |
+| DEFERRED | VALUE-01 | Admit exact value-evidence comparisons only for a real producer and downstream decision. [Proposal #65](https://github.com/research-engineering/agentic-proofkit/issues/65) retains the candidate contract. | Demonstrate one real execution-receipt projection binding witness and metric identities, a real baseline producer and a downstream consumer admitting the emitted projection unchanged for that same comparison. Exercise a decision-changing value and a mismatched reference. Prove inclusion or explicitly document intentional omission in both compact and full graph projections. Otherwise add no public command. |
+| BLOCKED | RELOCATION-01 | Find candidates for a moved witness while keeping a single authoritative binding path. [Proposal #66](https://github.com/research-engineering/agentic-proofkit/issues/66) retains the candidate contract. | First require an owner-admitted, content-addressed baseline binding witness ID, prior path and digest, source revision, evidence class and authentication and freshness non-claims. A scanner must resolve that reference to one binding and reject caller-authored prior digests. Separate absent candidates from zero, one and multiple matches among readable files. Fail on unsafe or unreadable existing paths. No match count establishes current proof. Require fresh execution evidence at the new path. |
+
+### GATE-DIFF-01
+
+**Why the present design cannot save work on ordinary edits.** Both
+`self:receipt` and `release:closeout` validate the package execution against
+the [source snapshot](internal/tools/repositorysnapshot/snapshot.go).
+The snapshot [reads each included file](internal/tools/repositorysnapshot/filesystem.go).
+A complete selector set must therefore cover every such path. The proposed
+full-gate trigger below then fires even for a change to one tracked document.
+An empty diff also cannot renew an execution record for a different revision.
+The [record validator](internal/tools/packageartifactrecord/record.go)
+checks both revision and content.
+
+At `1ea9ace`, 27 of the last 40 first-parent changes touched a gate
+definition and 25 matched the declared `self:receipt` inputs. With 23 in
+both sets, at least 29 would trigger the full gate. The limit is 19.
+All 40 changed a tracked regular file. With complete snapshot selectors,
+all 40 would trigger it. This bound follows from dependencies alone.
+Hosted tracing overhead remains unmeasured. The plan still lacks a
+separate `release:closeout` witness.
+See [the earlier cost study](https://github.com/research-engineering/agentic-proofkit/pull/235)
+for the previous window and the tracing and toolchain limitations.
+
+**Reopen only when all three conditions hold.**
+
+1. On one unchanged tree, 20 consecutive in-envelope full gates pass
+   `browser:check` and `boundary-contract:check` with zero retries. Record
+   the one-minute load average divided by logical CPU count at least once
+   a minute during both steps and retain samples with each gate record.
+   Median load must be at most 6 and maximum load at most 12.
+   Five or more qualifying gates must have a median of at least 3.
+   An in-envelope failure resets the count. Retain the verdict
+   and samples for an out-of-envelope run without counting it or resetting
+   the count. Do not extend timeouts, add retries or weaken CSP, console
+   or security-policy checks.
+2. Fewer than 20 of the latest 40 first-parent changes hit a full-gate
+   trigger. Count both paths of a rename.
+3. Measured tracing overhead on the real hosted gate is below the mean
+   saving measured for that window.
+
+**Before admitting reuse**, trace each step on its own tree, recompute
+the saving and resolve the outstanding premises from the cost study.
+Every full or differential gate must trace every step it runs and fail
+on any file read, directory enumeration or failed path lookup outside
+that step's declared selectors. A directory requires coverage of its
+entire subtree. A failed lookup requires a selector matching the probed
+path.
+
+Each step's policy in `proofkit/witness-plan.json` must declare whether
+its verdict is a deterministic function of its inputs, pinned toolchain
+and platform. Validate the declaration in `witness-scheduler-plan` and
+reconcile cache policies, environment classes and reuse non-claims in
+the same change. Only then may `AGENTS.md` authorize inheritance from a
+passing gate on a clean materialization of the exact parent tree. Require
+the producing run to have passed the trace check, no changed path to
+match the step's selectors and identical OS, architecture, step environment
+and toolchain (Go, Node, npm, Python, Git, ShellCheck, pyflakes and browser
+engines). Always rerun nondeterministic steps and steps without selectors.
+
+Release objects, gate-definition changes and changes matching inputs of
+`self:receipt` or `release:closeout` require a full gate. Both steps run
+only in a full gate. Add the missing release witness and its selectors
+before evaluating that trigger. Gate definitions include `package.json`,
+`package-lock.json`, `go.mod`, `go.sum`, `go.work`, `proofkit/witness-plan.json`,
+`playwright.config.mjs`, `tsconfig.browser.json`, `.github` and the sources
+of the trace check and inheritance decision.
+
+Mutation tests must detect an undeclared read, including one added by a
+rerun step in a differential gate. Require a rerun or full gate for a new
+file in an enumerated directory, a newly present probed path such as
+`vendor/modules.txt`, a matching rename, nondeterminism, missing selectors
+or a toolchain, platform or environment change. Test each full-gate trigger
+independently, including a release object and a changed receipt input.

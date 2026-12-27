@@ -124,6 +124,21 @@ func TestValidateCurrentBindsSourceAndArtifactSnapshots(t *testing.T) {
 	if err := ValidateCurrent(root, record); err == nil || !strings.Contains(err.Error(), "artifact snapshot is stale") {
 		t.Fatalf("ValidateCurrent() artifact mutation error = %v", err)
 	}
+
+	// Isolate the revision check from both byte digests. A clean commit can
+	// change HEAD without changing a single path in the source snapshot.
+	writeFixture(t, root, "artifacts/package/package.tgz", "artifact-v1")
+	if err := ValidateCurrent(root, record); err != nil {
+		t.Fatalf("restored snapshots: %v", err)
+	}
+	runGit(t, root, "commit", "--allow-empty", "-m", "same tree")
+	nextRevision, nextDigest, err := SourceSnapshot(root)
+	if err != nil || nextRevision == revision || nextDigest != sourceDigest {
+		t.Fatalf("expected a new revision with identical source bytes, got %q %q: %v", nextRevision, nextDigest, err)
+	}
+	if err := ValidateCurrent(root, record); err == nil || !strings.Contains(err.Error(), "source snapshot is stale") {
+		t.Fatalf("previous revision with unchanged files: %v", err)
+	}
 }
 
 func TestCanonicalArgvAccessorsReturnMutationIsolatedCopies(t *testing.T) {

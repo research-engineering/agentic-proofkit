@@ -493,6 +493,23 @@ IDs stable when a test is renamed or an implementation changes language, and
 review the changed native bindings. Public bindings carry scenario identity
 and routing, not a complete language-independent scenario body.
 
+Two tests can use the same command and environment to check distinct
+obligations. Grouping by witness kind, command IDs and environment classes
+can hide that distinction. Before consolidating routes, compare the
+requirement statements, paths and selectors. For example, replacing a
+specialized selector with another route's selector can leave the binding
+count and all those groups unchanged. Check the expected selector for
+each obligation directly in the consuming repository.
+
+When a test moves, inspect the old and new files and the selected test
+itself. A file can be split while the old path still exists. Identical
+copies can also give more than one candidate for a single Git rename.
+For a materialized binding, locate the exact
+`(requirementId, scenarioId, witnessId)` tuple and replace its
+`witnessPath` and affected selectors together. Keep other routes intact.
+Check the selection for both paths with `proof-slice`, run the witness at
+the new location and admit fresh receipts before claiming current proof.
+
 Read the two kinds of result separately:
 
 | Question | Current result and boundary |
