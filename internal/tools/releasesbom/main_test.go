@@ -95,6 +95,32 @@ func TestSBOMConfinesOutput(t *testing.T) {
 		if info, err := os.Lstat(sbomPath); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 			t.Fatalf("replacement SBOM permissions: %v, %v", info, err)
 		}
+
+		t.Run("unreadable final binary", func(t *testing.T) {
+			paths, err := releaseFilePaths()
+			if err != nil || len(paths) < 2 {
+				t.Fatalf("need a valid prefix and a final binary: %v, %v", paths, err)
+			}
+			// Start with the same complete set that produced the valid SBOM.
+			writeFile(t, paths[len(paths)-1], string(binary[:16]))
+			files, inventories, err := releaseFileEvidence(packageJSON{}, paths, nil)
+			assertUnreadableBuildInfo(t, err)
+			if files != nil || inventories != nil {
+				t.Fatal("late failure returned partial release evidence")
+			}
+
+			assertUnreadableBuildInfo(t, run())
+			if got, err := os.ReadFile(sbomPath); err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("late failure changed the previous SBOM: %v", err)
+			}
+			if err := os.Remove(sbomPath); err != nil {
+				t.Fatal(err)
+			}
+			assertUnreadableBuildInfo(t, run())
+			if _, err := os.Lstat(sbomPath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected no SBOM after late failure, got %v", err)
+			}
+		})
 	})
 }
 
@@ -229,11 +255,11 @@ func TestDependencyFreeGoBinaryBuildInfo(t *testing.T) {
 				assertUnreadableBuildInfo(t, err)
 			})
 
-			for _, mutation := range []string{"identity swap", "in-place mutation"} {
+			for _, mutation := range []string{"identity swap", "in-place mutation", "in-place mutation with restored mtime"} {
 				t.Run(mutation, func(t *testing.T) {
 					selectedPath := filepath.Join(t.TempDir(), "agentic-proofkit")
 					writeFile(t, selectedPath, string(content))
-					_, _, _, err := admitReleaseFile(packageJSON{}, selectedPath, map[string]struct{}{selectedPath: {}}, func(selected string) error {
+					component, modules, isBinary, err := admitReleaseFile(packageJSON{}, selectedPath, map[string]struct{}{selectedPath: {}}, func(selected string) error {
 						if mutation == "identity swap" {
 							replacement := filepath.Join(t.TempDir(), "replacement")
 							writeFile(t, replacement, string(content))
@@ -241,10 +267,31 @@ func TestDependencyFreeGoBinaryBuildInfo(t *testing.T) {
 						}
 						changed := bytes.Clone(content)
 						changed[len(changed)-1] ^= 1
-						return os.WriteFile(selected, changed, 0o600)
+						if mutation == "in-place mutation" {
+							return os.WriteFile(selected, changed, 0o600)
+						}
+						// Isolate content drift from identity, size and modification time.
+						before, err := os.Stat(selected)
+						if err != nil {
+							return err
+						}
+						if err := os.WriteFile(selected, changed, 0o600); err != nil {
+							return err
+						}
+						if err := os.Chtimes(selected, before.ModTime(), before.ModTime()); err != nil {
+							return err
+						}
+						after, err := os.Stat(selected)
+						if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+							t.Fatalf("in-place fixture changed identity, size or modification time: %v", err)
+						}
+						return nil
 					})
 					if err == nil || !strings.Contains(err.Error(), "changed during admission") {
 						t.Fatalf("admitReleaseFile() error=%v, want %s rejection", err, mutation)
+					}
+					if !reflect.DeepEqual(component, cyclonedxComponent{}) || modules != nil || isBinary {
+						t.Fatalf("%s returned partial binary evidence", mutation)
 					}
 				})
 			}
