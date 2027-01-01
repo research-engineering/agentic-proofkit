@@ -770,29 +770,32 @@ rendered output canonical truth.
 
 ## Bounded Comparison Note
 
-On 2026-10-11 an agent executed the same seven tasks (authoring, hierarchy,
-coverage, change review, validation errors, rendering, reduced authoring) on
-one synthetic fixture of four requirements, eight scenarios and three tests
-with pinned OpenSpec and StrictDoc releases, which were not the newest
-available on that date, and the Proofkit source of that date, recording 109
-runs. The observations below explain changes made here; they are not a
-ranking.
+On 2026-10-11 an agent compared Proofkit at commit `2cbc549`, OpenSpec
+1.13.2 and StrictDoc 0.30.1 on one synthetic fixture with four requirements,
+eight scenarios and three tests. The log records 109 command invocations,
+including corrections and negative controls. Of these, 56 used Proofkit,
+31 used StrictDoc, 20 used OpenSpec and two ran native tests.
+
+All three tools had recorded commands for authoring, hierarchy, change
+review and validation errors. The coverage and rendering tasks included
+Proofkit and StrictDoc. Only Proofkit was exercised for reduced authoring.
+An untested task says nothing about a tool's support for it.
 
 | Area | Observation in that run | Consequence here |
 |---|---|---|
-| Authoring size | Proofkit's source was largest (5398 non-whitespace characters against 2027 and 1750); a profile cut 16% | materialization help shows a profile; scenario arrays stay explicit for one canonical representation |
+| Authoring size | Non-whitespace characters totaled 5398 for Proofkit, 2027 for StrictDoc and 1750 for OpenSpec. A profile reduced Proofkit's count by 16%. | materialization help shows a profile; scenario arrays stay explicit for one canonical representation |
 | Validation feedback | Proofkit reported one fault per run and JSON syntax errors without a position; OpenSpec reported all faults in one run | source admission describes up to eight independent faults; `--input` syntax rejections report line, column and byte offset, except for commands whose frozen predecessor streams pin exact stderr |
 | Change review | Proofkit summarized scenario edits in a requirement review digest | `requirement-semantic-diff` lists scenario additions, removals and field edits |
 | Reading | source views listed scenarios apart from requirements; the workspace hid deferral facts | each requirement lists its scenarios; a scenario's record renders once, under its only requirement or in a shared section; the workspace shows deferral facts and counts |
 | Gating | Proofkit rejected a dangling reference and a missing declared test route with exit 1 | unchanged fail-closed behavior |
 | Not offered | code line-range trace matrices, JUnit result ingestion and ReqIF, RST or XLSX export were available elsewhere | not added without a named consumer need |
 
-Non-claims: one synthetic fixture, one run per task, an agent author with
-helper-generated inputs, no user study, an automated axe subset only, and tool
-versions pinned on that date. No claim of general superiority, lower adoption
-cost or fitness for another repository follows. The run log, the summary that
-records the exact tool versions, and the scripts are retained as private review
-evidence and are not shipped in the package.
+This single exercise used helper-generated inputs and only an automated
+subset of axe checks. Newer OpenSpec and StrictDoc releases were available
+at the time. The exercise included no user study. The observations cannot
+establish general superiority, lower adoption cost or fitness for another
+repository. The run log, version summary and scripts remain private review
+evidence outside the package.
 
 ## Agent Guidance
 
