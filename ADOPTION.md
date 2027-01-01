@@ -770,11 +770,11 @@ rendered output canonical truth.
 
 ## Bounded Comparison Note
 
-On 2026-10-11 an agent compared Proofkit at commit `2cbc549`, OpenSpec
-1.13.2 and StrictDoc 0.30.1 on one synthetic fixture with four requirements,
-eight scenarios and three tests. The log records 109 command invocations,
-including corrections and negative controls. Of these, 56 used Proofkit,
-31 used StrictDoc, 20 used OpenSpec and two ran native tests.
+On 2026-10-11 an agent compared Proofkit, OpenSpec and StrictDoc on one
+synthetic fixture with four requirements, eight scenarios and three tests.
+The log records 109 command invocations, including corrections and negative
+controls. Of these, 56 used Proofkit, 31 used StrictDoc, 20 used OpenSpec
+and two ran native tests.
 
 All three tools had recorded commands for authoring, hierarchy, change
 review and validation errors. The coverage and rendering tasks included
